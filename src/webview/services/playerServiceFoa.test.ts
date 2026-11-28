@@ -28,15 +28,6 @@ class FakeFoaGraph {
   readonly input = { connect: jest.fn(), disconnect: jest.fn() };
   readonly setMode = jest.fn((mode: FoaMonitorMode) => {
     this.mode = mode;
-    if (mode === "binaural") {
-      if (this.stage !== "binaural") {
-        this.stage = "loading";
-      }
-    } else if (mode === "off") {
-      this.stage = "source";
-    } else {
-      this.stage = "stereo";
-    }
   });
   readonly setLayout = jest.fn();
   readonly setPose = jest.fn();
@@ -47,12 +38,41 @@ class FakeFoaGraph {
   );
 
   mode: FoaMonitorMode;
-  stage: "source" | "loading" | "stereo" | "binaural" | "unavailable";
+  /**
+   * Renderer state, mirroring the core's `_binauralState`.
+   *
+   * `stage` is *derived* from mode + state, exactly like `FoaMonitorGraph.stage`:
+   * a load that completes after the user switched away reports the new program,
+   * not Binaural. Modelling this is what makes the "late HRIR completion against
+   * current Stereo settings" regression meaningful.
+   */
+  private _binaural: "idle" | "loading" | "ready" | "failed" = "idle";
   private _pending: ((ok: boolean) => void) | null = null;
 
   constructor(readonly options: FoaRenderGraphOptions) {
     this.mode = options.mode ?? "stereo";
-    this.stage = this.mode === "binaural" ? "loading" : "stereo";
+    if (this.mode === "binaural") {
+      this._binaural = "loading";
+    }
+  }
+
+  get stage(): "source" | "loading" | "stereo" | "binaural" | "unavailable" {
+    if (this.mode === "off") {
+      return "source";
+    }
+    if (this.mode !== "binaural") {
+      // Stereo is audible regardless of what the HRIR branch is doing.
+      return "stereo";
+    }
+    if (this._binaural === "failed") {
+      return "unavailable";
+    }
+    return this._binaural === "ready" ? "binaural" : "loading";
+  }
+
+  /** Whether an HRIR attempt is currently outstanding. */
+  get loading(): boolean {
+    return this._binaural === "loading";
   }
 
   /** The real graph exposes its context; the output helper needs it. */
@@ -62,22 +82,28 @@ class FakeFoaGraph {
 
   /** The core graph's `prepareBinaural()` promise: resolves on demand. */
   private _newAttempt(): Promise<boolean> {
+    this._binaural = "loading";
     return new Promise<boolean>((resolve) => {
       this._pending = (ok: boolean) => {
-        this.stage = ok ? "binaural" : "unavailable";
+        this._binaural = ok ? "ready" : "failed";
         resolve(ok);
       };
     });
   }
 
-  /** Finish the in-flight HRIR load (success or failure). */
+  /**
+   * Finish the in-flight HRIR load (success or failure).
+   *
+   * Mirrors the core: the renderer state settles even if the player has already
+   * moved the graph to another mode, and `stage` reflects the current mode.
+   */
   settleBinaural(ok: boolean): void {
     const pending = this._pending;
     this._pending = null;
     if (pending) {
       pending(ok);
     } else {
-      this.stage = ok ? "binaural" : "unavailable";
+      this._binaural = ok ? "ready" : "failed";
     }
   }
 }
@@ -742,6 +768,230 @@ describe("FOA binaural fallback and async guards", () => {
 
     expect(rig.player.foaRoute?.stage).toBe("stereo");
     expect(rig.player.effectiveFoaProgram).toBe("stereo");
+  });
+});
+
+describe("FOA pending-route corner cases", () => {
+  let rig: Rig;
+
+  afterEach(() => {
+    rig?.player.dispose();
+    rig?.analyzeSettings.dispose();
+    jest.restoreAllMocks();
+  });
+
+  test("Off → pending Binaural → Stereo: late HRIR success never attaches Binaural", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+
+    // Start the pending load from the raw passthrough.
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    expect(graph.mode).toBe("binaural");
+    expect(graph.loading).toBe(true);
+    expect(rig.player.foaRoute?.stage).toBe("loading");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+
+    // Switch to Stereo while the renderer is still loading. The existing graph
+    // must be synchronized; `_ensureFoaGraph` would otherwise hand it back with
+    // mode=binaural and its completion could attach Binaural.
+    enableFoa(rig, "stereo");
+    expect(graph.setMode).toHaveBeenCalledWith("stereo");
+    expect(graph.mode).toBe("stereo");
+    expect(rig.player.foaRoute?.stage).toBe("stereo");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+
+    // The late HRIR success must be ignored: the user is on Stereo.
+    graph.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rig.player.foaRoute?.stage).toBe("stereo");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+    expect(rig.headInputs()).not.toContain(rig.sources[0]);
+  });
+
+  test("Off → pending Binaural → Stereo: late HRIR failure does not drop to raw", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    enableFoa(rig, "stereo");
+    expect(rig.player.foaRoute?.stage).toBe("stereo");
+
+    graph.settleBinaural(false);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // A stale failure must not abandon the program the user chose afterwards.
+    expect(rig.player.foaRoute?.stage).toBe("stereo");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+  });
+
+  test("layout and pose edits while raw is pending reach the existing graph", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+
+    // Pending from Off: the source stays on the raw passthrough, but the graph
+    // already exists and must still receive the edits.
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    expect(graph.loading).toBe(true);
+
+    rig.playerSettings.updateFoaMonitorSettings({ order: "WXYZ" });
+    rig.playerSettings.updateFoaMonitorSettings({ normalization: "N3D" });
+    rig.playerSettings.updateFoaMonitorSettings({ yawDeg: 40, pitchDeg: -12 });
+
+    expect(graph.setLayout).toHaveBeenLastCalledWith("WXYZ", "N3D");
+    expect(graph.setPose).toHaveBeenLastCalledWith(40, -12);
+
+    // And the edits survive to the handoff: the load is not restarted.
+    graph.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rig.player.foaRoute?.stage).toBe("binaural");
+    expect(rig.player.foaRoute?.settings.order).toBe("WXYZ");
+    expect(rig.player.foaRoute?.settings.yawDeg).toBe(40);
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+  });
+
+  test("repeated edits while pending start only one HRIR attempt", () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    const callsAfterStart = graph.prepareBinaural.mock.calls.length;
+
+    rig.playerSettings.updateFoaMonitorSettings({ yawDeg: 10 });
+    rig.playerSettings.updateFoaMonitorSettings({ yawDeg: 20 });
+    rig.playerSettings.updateFoaMonitorSettings({ order: "WXYZ" });
+
+    expect(graph.prepareBinaural.mock.calls).toHaveLength(callsAfterStart);
+  });
+
+  test("warmed Binaural → Stereo → Binaural reports Binaural again", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    graph.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rig.player.foaRoute?.stage).toBe("binaural");
+
+    enableFoa(rig, "stereo");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+
+    // The renderer is still ready, so `prepareBinaural()` is skipped — but the
+    // tracked program must follow the now-audible Binaural branch.
+    const callsBefore = graph.prepareBinaural.mock.calls.length;
+    enableFoa(rig, "binaural");
+
+    expect(graph.prepareBinaural.mock.calls).toHaveLength(callsBefore);
+    expect(rig.player.foaRoute?.stage).toBe("binaural");
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+  });
+});
+
+/**
+ * Meter resets must follow the real audible-program handoff.
+ *
+ * `_publishFoaRoute` is the only place that decides this, and the bug it had was
+ * comparing a previous `loading` stage against the *already updated* program.
+ * These tests observe the reset counter directly rather than going through the
+ * level meter, so they isolate the publisher's logic.
+ */
+describe("FOA effective-program reset accounting", () => {
+  let rig: Rig;
+
+  /** Wrap the private reset so its calls can be counted. */
+  function watchResets(player: PlayerService): jest.SpyInstance {
+    return jest.spyOn(
+      player as unknown as { _resetLiveMeteringState(): void },
+      "_resetLiveMeteringState",
+    );
+  }
+
+  afterEach(() => {
+    rig?.player.dispose();
+    rig?.analyzeSettings.dispose();
+    jest.restoreAllMocks();
+  });
+
+  test("resets exactly once on the initial raw → Binaural handoff", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    const spy = watchResets(rig.player);
+    spy.mockClear();
+    expect(spy).not.toHaveBeenCalled();
+
+    enableFoa(rig, "binaural");
+    // Loading does not change the audible program (raw keeps playing).
+    expect(spy).not.toHaveBeenCalled();
+
+    rig.graphs[0].settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("resets once on the Stereo → Binaural handoff", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "stereo");
+    const spy = watchResets(rig.player);
+    spy.mockClear();
+
+    enableFoa(rig, "binaural");
+    expect(spy).not.toHaveBeenCalled();
+
+    rig.graphs[0].settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not reset for a harmless pose drag or repeated loading publishes", () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "stereo");
+    const spy = watchResets(rig.player);
+    spy.mockClear();
+
+    // Pose and layout edits republish but keep the same audible program.
+    rig.playerSettings.updateFoaMonitorSettings({ yawDeg: 15 });
+    rig.playerSettings.updateFoaMonitorSettings({ pitchDeg: 5 });
+    rig.playerSettings.updateFoaMonitorSettings({ order: "WXYZ" });
+    // Re-entering the same requested mode must not reset either.
+    enableFoa(rig, "stereo");
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+  });
+
+  test("a failed init resets once when Stereo drops to raw", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "stereo");
+    const spy = watchResets(rig.player);
+    spy.mockClear();
+
+    enableFoa(rig, "binaural");
+    rig.graphs[0].settleBinaural(false);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });
 

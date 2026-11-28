@@ -29,6 +29,7 @@ import {
 import {
   FOA_MONITOR_CHANNEL_COUNT,
   foaRoute,
+  type FoaMonitorSettings,
   type FoaPlaybackRoute,
   type FoaPlaybackRouteStage,
 } from "../types/foaMonitor";
@@ -226,8 +227,7 @@ export default class PlayerService extends Service implements ISeekTransport {
   private _foaRouteDetail: string | undefined;
   /** A binaural attempt failed; the flag holds until a retry or mode change. */
   private _foaBinauralFailed = false;
-  /**
-   * Program the listener is actually hearing.
+  /** Program the listener is actually hearing.
    *
    * `loading` and `unavailable` are states, not programs: while HRIRs load the
    * previous program stays audible, and a failed init drops back to `source`.
@@ -236,6 +236,17 @@ export default class PlayerService extends Service implements ISeekTransport {
    * assumed while a binaural attempt is still unresolved.
    */
   private _effectiveProgram: FoaEffectiveProgram = "source";
+  /** Graph whose `prepareBinaural()` is in flight, so a re-entry cannot restart it. */
+  private _pendingBinauralPrepare: FoaMonitorGraph | null = null;
+  /**
+   * Audible program recorded with the last *published* route.
+   *
+   * Meter resets compare against this instead of re-deriving from the previous
+   * stage, because by the time a `loading` route completes `_effectiveProgram`
+   * already holds the new program — re-deriving would report "no change" and
+   * skip the reset on a real raw/stereo → Binaural handoff.
+   */
+  private _publishedProgram: FoaEffectiveProgram = "source";
 
   constructor(
     audioContext: AudioContext,
@@ -569,6 +580,7 @@ export default class PlayerService extends Service implements ISeekTransport {
   private _disposeFoaGraph(): void {
     this._foaLoadGeneration++;
     this._foaFedSource = null;
+    this._pendingBinauralPrepare = null;
     this._detachFoaOutput();
     const graph = this._foaGraph;
     this._foaGraph = null;
@@ -651,7 +663,10 @@ export default class PlayerService extends Service implements ISeekTransport {
     const loadingBinaural =
       graph.mode === "binaural" && graph.stage !== "binaural";
 
-    if (loadingBinaural && audible !== "stereo") {
+    if (
+      loadingBinaural &&
+      this._audibleBeforePending(graph, audible) !== "stereo"
+    ) {
       // Entering binaural from Off (or from rest): keep the raw program audible
       // until the renderer is ready. The graph is prepared but its input stays
       // unconnected, so no partial decode leaks into the chain head.
@@ -664,15 +679,51 @@ export default class PlayerService extends Service implements ISeekTransport {
 
     // The monitor drives the chain head from here on. The stereo branch is
     // unity whenever the graph is not yet on binaural, which is exactly the
-    // "keep Stereo audible while loading" contract.
-    this._feedMonitor(
-      graph,
-      head,
-      graph.mode === "binaural" ? audible : "stereo",
-    );
+    // "keep Stereo audible while loading" contract. The program recorded here
+    // comes from the graph's real state, so a warmed renderer (stage already
+    // `binaural` when this is called) is reported as Binaural rather than
+    // inheriting whatever was audible before the switch.
+    this._feedMonitor(graph, head, this._graphAudibleProgram(graph, audible));
     if (graph.mode === "binaural") {
       this._prepareFoaBinaural(graph);
     }
+  }
+
+  /**
+   * What the graph is currently auditioning, given the program before this call.
+   *
+   * A settled renderer keeps its program even if this method is reached while
+   * another program was audible a moment ago: after Binaural → Stereo → Binaural
+   * the HRIR branch can still be ready, and skipping `prepareBinaural()` for it
+   * must not leave the tracked program stale.
+   */
+  private _graphAudibleProgram(
+    graph: FoaMonitorGraph,
+    previous: FoaEffectiveProgram,
+  ): FoaEffectiveProgram {
+    if (graph.mode !== "binaural") {
+      return "stereo";
+    }
+    if (graph.stage === "binaural") {
+      return "binaural";
+    }
+    if (graph.stage === "unavailable") {
+      return "source";
+    }
+    // Still loading: whatever was audible continues.
+    return previous;
+  }
+
+  /** Audible program to use for the "keep something playing" decision. */
+  private _audibleBeforePending(
+    graph: FoaMonitorGraph,
+    previous: FoaEffectiveProgram,
+  ): FoaEffectiveProgram {
+    // A warmed renderer is already binaural; there is nothing to wait for.
+    if (graph.stage === "binaural") {
+      return "binaural";
+    }
+    return previous;
   }
 
   /**
@@ -727,6 +778,11 @@ export default class PlayerService extends Service implements ISeekTransport {
    *
    * Layout and pose are in-place updates and mode is retargeted with the core's
    * 10 ms complementary fade, so nothing here rebuilds the source or the cue.
+   *
+   * The graph is synchronized *before* any attach decision: a graph left pending
+   * by an earlier request (e.g. Off → Binaural → Stereo while raw was still
+   * audible) must never complete against stale settings, and layout/pose edits
+   * must land even while the source is still on the raw passthrough.
    */
   private _applyFoaSettings(): void {
     if (this._isDisposed) {
@@ -761,42 +817,61 @@ export default class PlayerService extends Service implements ISeekTransport {
       return;
     }
 
-    if (this._programPath !== "foa" || !this._foaGraph) {
-      // Entering the monitor from the raw path: rebuild with current settings,
-      // then move only the connection (the source keeps its clock and cue).
-      // The program that was audible before is passed through, so a binaural
-      // request still keeps the raw four channels playing while it loads.
+    // Synchronize first, attach second. `_ensureFoaGraph` returns an existing
+    // graph unchanged, so an unfed pending graph would otherwise keep the mode
+    // it was created with and complete against a program the user has left.
+    const graph = this._ensureFoaGraph();
+    this._syncFoaGraphToSettings(graph, settings);
+
+    if (this._programPath !== "foa") {
+      // Raw passthrough is audible: attach now, or keep raw while a binaural
+      // renderer loads (the freshly synchronized mode decides which).
       this._routeSourceToProgram();
       this._publishFoaRoute();
       return;
     }
 
-    const graph = this._foaGraph;
-    graph.setLayout(settings.order, settings.normalization);
-    graph.setPose(settings.yawDeg, settings.pitchDeg);
-    if (graph.mode !== settings.mode) {
-      graph.setMode(settings.mode);
-      this._foaRouteDetail = undefined;
-      this._foaBinauralFailed = false;
-      if (settings.mode === "binaural") {
-        // The stereo decode is already the audible program here; it stays
-        // audible (and reported) until the renderer is ready.
-        this._setEffectiveProgram("stereo");
-      } else if (settings.mode === "stereo") {
-        this._setEffectiveProgram("stereo");
-      } else {
-        this._setEffectiveProgram("source");
-      }
-      // Leaving Binaural invalidates an in-flight load: the user asked for a
-      // different program, so a late success must not flip the route back.
-      if (settings.mode !== "binaural") {
-        this._foaLoadGeneration++;
-      }
-    }
-    if (settings.mode === "binaural") {
+    if (graph.mode === "binaural") {
       this._prepareFoaBinaural(graph);
     }
     this._publishFoaRoute();
+  }
+
+  /**
+   * Make an existing monitor graph match the current settings.
+   *
+   * Layout and pose are always pushed, so edits made while the source is still on
+   * the raw passthrough are not lost. A mode change is applied once and does two
+   * things beyond `setMode`:
+   *
+   * - leaving Binaural bumps the load generation, so a renderer that finishes
+   *   afterwards cannot flip the route back;
+   * - the tracked audible program follows the program that is now settling.
+   */
+  private _syncFoaGraphToSettings(
+    graph: FoaMonitorGraph,
+    settings: Readonly<FoaMonitorSettings>,
+  ): void {
+    graph.setLayout(settings.order, settings.normalization);
+    graph.setPose(settings.yawDeg, settings.pitchDeg);
+    if (graph.mode === settings.mode) {
+      return;
+    }
+    graph.setMode(settings.mode);
+    this._foaRouteDetail = undefined;
+    this._foaBinauralFailed = false;
+    if (settings.mode !== "binaural") {
+      // The user asked for a different program; a late HRIR success is stale.
+      // Clearing the in-flight marker lets a later Binaural request start a new
+      // attempt immediately instead of waiting for the abandoned one to settle.
+      this._foaLoadGeneration++;
+      this._pendingBinauralPrepare = null;
+      if (this._programPath === "foa") {
+        this._setEffectiveProgram(
+          settings.mode === "stereo" ? "stereo" : "source",
+        );
+      }
+    }
   }
 
   /**
@@ -814,18 +889,32 @@ export default class PlayerService extends Service implements ISeekTransport {
     if (!graph) {
       return;
     }
-    // `prepareBinaural()` is idempotent in the core, so only skip the calls
-    // that cannot make progress: an already-audible render, or a failure that
-    // only `retryFoaBinaural()` may restart (`force`).
-    if (
-      !force &&
-      (graph.stage === "binaural" || graph.stage === "unavailable")
-    ) {
+    if (graph.stage === "binaural") {
+      // Warmed renderer: there is nothing to load, but the tracked program must
+      // still reflect what is now audible (Binaural → Stereo → Binaural can
+      // reach here with the HRIR branch already built).
+      if (this._programPath === "foa") {
+        this._setEffectiveProgram("binaural");
+      }
+      return;
+    }
+    if (!force && graph.stage === "unavailable") {
+      // Only `retryFoaBinaural()` may restart a failed attempt.
+      return;
+    }
+    if (!force && this._pendingBinauralPrepare === graph) {
+      // A load for this graph is already in flight; re-entering (e.g. a
+      // layout/pose edit while raw is still audible) must not restart it and
+      // burn the generation that the in-flight completion is checked against.
       return;
     }
     const generation = ++this._foaLoadGeneration;
     const sourceGeneration = this._sourceGeneration;
+    this._pendingBinauralPrepare = graph;
     void graph.prepareBinaural().then((ready) => {
+      if (this._pendingBinauralPrepare === graph) {
+        this._pendingBinauralPrepare = null;
+      }
       if (
         this._isDisposed ||
         generation !== this._foaLoadGeneration ||
@@ -958,13 +1047,19 @@ export default class PlayerService extends Service implements ISeekTransport {
       stage = this._foaBinauralFailed ? "unavailable" : "source";
     }
     const route = foaRoute(stage, settings, channels, this._foaRouteDetail);
+
+    // Resolve the program this route stands for *now*, then compare with the
+    // program recorded on the previous published route. Deriving the previous
+    // side from `previous.stage` would interpret a completed `loading` with the
+    // already-updated program and miss the reset on raw/stereo → Binaural.
+    const currentProgram = this._effectiveProgramFor(stage);
     const previous = this._foaRoute;
     const programChanged =
-      this._effectiveProgramFor(previous?.stage ?? "source") !==
-      this._effectiveProgramFor(route.stage);
+      previous !== null && this._publishedProgram !== currentProgram;
     const identityChanged =
       !previous || this._foaRouteKey(previous) !== this._foaRouteKey(route);
     this._foaRoute = route;
+    this._publishedProgram = currentProgram;
     if (programChanged) {
       this._resetLiveMeteringState();
     }
