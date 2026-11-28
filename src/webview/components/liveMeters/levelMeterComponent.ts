@@ -3,6 +3,7 @@ import Component from "../../component";
 import type { LivePlayback } from "./liveAnalysisInput";
 import type { LiveSettings } from "./liveAnalysisInput";
 import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
+import type { FoaEffectiveProgram } from "../../utils/foaLiveProgram";
 import {
   emaDecayFromTimeConstant,
   releaseTimeConstantSec,
@@ -394,24 +395,18 @@ export default class LevelMeterComponent extends Component {
   /**
    * Program identity used to decide whether the peak history still applies.
    *
-   * `loading` is deliberately folded onto `stereo`: binaural loading keeps the
-   * stereo decode audible, so the signal does not change when it starts.
+   * Mirrors the player's tracked effective program: `loading` keeps whatever was
+   * audible, and `unavailable` is the raw passthrough — never an assumed Stereo.
+   * Hosts without a route (SDK/comparison) are always `source`.
    */
-  private _currentProgramKey(): string {
-    const route = this._playerService.foaRoute;
-    if (!route) {
-      return "source";
+  private _currentProgramKey(): FoaEffectiveProgram {
+    const host = this._playerService as {
+      effectiveFoaProgram?: FoaEffectiveProgram;
+    };
+    if (host.effectiveFoaProgram) {
+      return host.effectiveFoaProgram;
     }
-    switch (route.stage) {
-      case "binaural":
-        return "binaural";
-      case "stereo":
-      case "loading":
-      case "unavailable":
-        return "stereo";
-      default:
-        return "source";
-    }
+    return "source";
   }
 
   /** Drop held peaks/session maxima when the audible program actually changed. */

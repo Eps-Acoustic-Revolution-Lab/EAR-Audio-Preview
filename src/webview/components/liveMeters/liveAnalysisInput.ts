@@ -1,5 +1,6 @@
 import type { AnalysisAnalyser } from "../../../sdk/core";
 import type { FoaPlaybackRoute } from "../../types/foaMonitor";
+import type { FoaEffectiveProgram } from "../../utils/foaLiveProgram";
 
 export interface LivePlayback extends EventTarget {
   readonly isPlaying: boolean;
@@ -14,6 +15,13 @@ export interface LivePlayback extends EventTarget {
    * meters render no route badge.
    */
   readonly foaRoute?: FoaPlaybackRoute | null;
+  /**
+   * Program actually audible now (`source`/`stereo`/`binaural`).
+   *
+   * Optional so comparison/SDK hosts need no change; when present, meters key
+   * their peak history off it instead of guessing from the requested mode.
+   */
+  readonly effectiveFoaProgram?: FoaEffectiveProgram;
   retryFoaBinaural?(): void;
 }
 /** Display-only settings shared by EAR and standalone visualizations. */

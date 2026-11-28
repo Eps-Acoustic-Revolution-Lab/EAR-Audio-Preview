@@ -3,9 +3,14 @@
  *
  * The badge answers one question in one glance: *what am I hearing right now?*
  * The user's **requested** program lives in `FoaMonitorSettings.mode`, while the
- * **effective** program is what the graph is actually auditioning. Binaural
- * loads asynchronously and can fail, so those two can legitimately differ; the
- * badge shows the effective program first and spells out the divergence.
+ * **effective** program is what the chain head is actually carrying. Two states
+ * are not programs at all and must never be presented as one:
+ *
+ * - `loading` — the binaural renderer is building. Whatever was already audible
+ *   keeps playing (raw four channels when entering from Off, the fixed stereo
+ *   decode when the monitor was already running).
+ * - `unavailable` — a failed binaural init always drops back to the untouched
+ *   source passthrough, even from Stereo.
  *
  * Only a four-channel document has an ambiguous route. Mono/stereo playback has
  * a single obvious path, and hosts that never expose a route (the comparison
@@ -16,9 +21,12 @@ import {
   FOA_MONITOR_CHANNEL_COUNT,
   foaSourceAxes,
   type FoaPlaybackRoute,
-  type FoaPlaybackRouteStage,
   type FoaMonitorSettings,
 } from "../../types/foaMonitor";
+import {
+  foaEffectiveProgramFor,
+  type FoaEffectiveProgram,
+} from "../../utils/foaLiveProgram";
 
 /** Visual family of the badge; the label alone is ambiguous in the small UI. */
 export type FoaRouteBadgeTone =
@@ -62,18 +70,13 @@ function requestedLabel(settings: Readonly<FoaMonitorSettings>): string {
   }
 }
 
-/** Effective program as the listener experiences it. */
-function effectiveLabel(stage: FoaPlaybackRouteStage): string {
-  switch (stage) {
+/** Label for a program that is genuinely audible. */
+function programLabel(program: FoaEffectiveProgram): string {
+  switch (program) {
     case "binaural":
       return "FOA Binaural";
     case "stereo":
       return "FOA Stereo";
-    case "loading":
-      // Loading is not a program: stereo keeps playing until HRIRs are ready.
-      return "FOA Binaural → Stereo";
-    case "unavailable":
-      return "FOA Binaural → Stereo";
     default:
       return `Raw ${FOA_MONITOR_CHANNEL_COUNT}ch`;
   }
@@ -87,33 +90,40 @@ function rawDetail(settings: Readonly<FoaMonitorSettings>): string {
 /**
  * Describe the live FOA route for a badge.
  *
- * `undefined`/`null` means the host has no route (comparison view, SDK,
- * mono/stereo document) and hides the badge.
+ * `route` is `undefined`/`null` when the host has no monitor (comparison view,
+ * SDK, mono/stereo document) and the badge hides. `effective` is the program
+ * the player reports as audible; without it (a caller that only has a stage) the
+ * previous program is assumed to be `source`, i.e. the raw passthrough, which is
+ * the only honest default for a monitor that is not settled.
  */
 export function describeFoaRoute(
   route: FoaPlaybackRoute | null | undefined,
+  effective?: FoaEffectiveProgram,
 ): FoaRouteBadgeModel {
   if (!route) {
     return HIDDEN;
   }
-  const { stage, settings } = route;
-  const requested = requestedLabel(settings);
-  const effective = effectiveLabel(stage);
-
   if (route.channelCount !== FOA_MONITOR_CHANNEL_COUNT) {
     return HIDDEN;
   }
 
-  const mismatch = stage === "source" || requested !== effective;
+  const { stage, settings } = route;
+  const requested = requestedLabel(settings);
+  const audible = foaEffectiveProgramFor(stage, effective ?? "source");
+  // While a binaural request is unresolved the badge names the program that is
+  // actually audible, then says which one is pending/failed.
+  const label = programLabel(audible);
 
   if (stage === "unavailable") {
     return {
       visible: true,
-      label: effective,
-      detail: route.detail ?? "Binaural renderer unavailable",
+      label,
+      detail:
+        route.detail ??
+        "Binaural renderer unavailable — playing the four channels unchanged",
       title:
-        "Binaural rendering could not start. Stereo decode keeps playing; " +
-        "click to retry.",
+        "Binaural rendering could not start, so the original four channels are " +
+        "playing unchanged. Click to retry.",
       tone: "unavailable",
       retryable: true,
     };
@@ -122,24 +132,30 @@ export function describeFoaRoute(
   if (stage === "loading") {
     return {
       visible: true,
-      label: effective,
-      detail: "Loading HRIRs — stereo decode audible",
+      label,
+      detail:
+        audible === "stereo"
+          ? `Stereo decode audible · loading ${requested}`
+          : `Channels as-is · loading ${requested}`,
       title:
-        "The binaural renderer is loading. The stereo decode stays audible " +
-        "until it is ready, so playback never drops out.",
-      tone: "stereo",
+        "The binaural renderer is loading. The program that was already " +
+        "audible keeps playing until it is ready, so playback never drops out.",
+      tone: audible === "stereo" ? "stereo" : "source",
       retryable: false,
     };
   }
 
-  if (stage === "source") {
+  if (audible === "source") {
+    // Off, or a document whose program is not eligible: the four channels are
+    // untouched. Y/W/Z/X axes are deliberately *not* printed here — nothing has
+    // declared this file to be ambisonic yet.
     return {
       visible: true,
-      label: effective,
+      label,
       detail:
         settings.mode === "off"
-          ? rawDetail(settings)
-          : `${rawDetail(settings)} · armed ${requested}`,
+          ? "not decoded · 4 channels as-is"
+          : `not decoded · ${requested} armed`,
       title:
         route.detail ??
         (settings.mode === "off"
@@ -153,16 +169,17 @@ export function describeFoaRoute(
     };
   }
 
+  const mismatch = requested !== programLabel(audible);
   return {
     visible: true,
-    label: effective,
-    detail: mismatch ? `requested ${requested}` : "",
+    label,
+    detail: mismatch ? `requested ${requested}` : rawDetail(settings),
     title:
-      stage === "binaural"
+      audible === "binaural"
         ? "Omnitone binaural render of the decoded first-order ambisonic " +
           "program, following the head pose."
         : "Fixed FOA stereo decode L/R = .5W + .25X ± .25Y (Z unused).",
-    tone: stage === "binaural" ? "binaural" : "stereo",
+    tone: audible === "binaural" ? "binaural" : "stereo",
     retryable: false,
   };
 }

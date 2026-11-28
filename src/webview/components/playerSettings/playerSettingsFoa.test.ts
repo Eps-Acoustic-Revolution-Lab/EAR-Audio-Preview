@@ -5,6 +5,7 @@ import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import PlayerSettingsService from "../../services/playerSettingsService";
 import PlayerSettingsComponent from "./playerSettingsComponent";
 import type { FoaPlaybackRoute } from "../../types/foaMonitor";
+import type { FoaEffectiveProgram } from "../../utils/foaLiveProgram";
 
 const basePlayerDefault = () => ({
   volumeUnitDb: true,
@@ -35,14 +36,38 @@ const baseAnalyzeDefault = () => ({
 });
 
 /** Playback host stand-in: only the FOA surface the panel reads. */
-function makeHost(route: FoaPlaybackRoute | null) {
-  return Object.assign(new EventTarget(), {
+function makeHost(
+  route: FoaPlaybackRoute | null,
+  effective?: FoaEffectiveProgram,
+) {
+  const host = Object.assign(new EventTarget(), {
     isPlaying: false,
     sampleRate: 48000,
     getAnalysers: () => null,
     foaRoute: route,
     retryFoaBinaural: jest.fn(),
+  }) as EventTarget & {
+    foaRoute: FoaPlaybackRoute | null;
+    readonly effectiveFoaProgram?: FoaEffectiveProgram;
+    retryFoaBinaural: jest.Mock;
+  };
+  // Mirrors PlayerService: `unavailable` is raw passthrough, not Stereo.
+  Object.defineProperty(host, "effectiveFoaProgram", {
+    get: (): FoaEffectiveProgram => {
+      if (effective) {
+        return effective;
+      }
+      const stage = host.foaRoute?.stage;
+      if (stage === "binaural") {
+        return "binaural";
+      }
+      if (stage === "stereo") {
+        return "stereo";
+      }
+      return "source";
+    },
   });
+  return host;
 }
 
 function route(
@@ -207,10 +232,13 @@ describe("playerSettings FOA panel", () => {
       ) as HTMLElement;
       expect(routeEl.textContent).toContain("Requested Binaural");
       expect(routeEl.textContent).toContain("effective Raw 4ch");
+      // Raw passthrough is not decoded, so no ambisonic axes are claimed.
+      expect(routeEl.textContent).toContain("not decoded");
 
       host.foaRoute = route("unavailable", "binaural");
       host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
       expect(routeEl.textContent).toContain("Binaural unavailable");
+      expect(routeEl.textContent).toContain("effective Raw 4ch");
       const retry = rig.panel.querySelector(
         ".js-foaMonitorRetry",
       ) as HTMLButtonElement;
@@ -224,8 +252,25 @@ describe("playerSettings FOA panel", () => {
     }
   });
 
+  test("loading reports the program that is still audible", () => {
+    const host = makeHost(route("loading", "binaural"), "stereo");
+    const rig = mountPanel(4, host);
+    try {
+      rig.playerSettingsService.updateFoaMonitorSettings({ mode: "binaural" });
+      const routeEl = rig.panel.querySelector(
+        ".js-foaMonitorRoute",
+      ) as HTMLElement;
+      expect(routeEl.textContent).toContain("effective Stereo");
+      expect(routeEl.textContent).toContain("Binaural loading");
+    } finally {
+      rig.component.dispose();
+      rig.analyzeService.dispose();
+      rig.analyzeSettingsService.dispose();
+    }
+  });
+
   test("an effective route change switches the readout without a reload", () => {
-    const host = makeHost(route("source", "stereo"));
+    const host = makeHost(route("source", "off"));
     const rig = mountPanel(4, host);
     try {
       rig.playerSettingsService.updateFoaMonitorSettings({ mode: "stereo" });
@@ -233,11 +278,13 @@ describe("playerSettings FOA panel", () => {
         ".js-foaMonitorRoute",
       ) as HTMLElement;
       expect(routeEl.textContent).toContain("Raw 4ch");
+      expect(routeEl.textContent).toContain("not decoded");
 
       host.foaRoute = route("stereo", "stereo");
       host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
       expect(routeEl.textContent).toContain("Effective Stereo");
       expect(routeEl.textContent).toContain("WYZX");
+      expect(routeEl.textContent).not.toContain("not decoded");
     } finally {
       rig.component.dispose();
       rig.analyzeService.dispose();

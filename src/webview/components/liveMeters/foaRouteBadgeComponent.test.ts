@@ -1,6 +1,7 @@
 import { EventType } from "../../events";
 import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
 import type { FoaPlaybackRoute } from "../../types/foaMonitor";
+import type { FoaEffectiveProgram } from "../../utils/foaLiveProgram";
 
 function makeRoute(
   stage: FoaPlaybackRoute["stage"],
@@ -25,11 +26,25 @@ function makeRoute(
 function makeHost(withRoute: boolean) {
   const host = new EventTarget() as EventTarget & {
     foaRoute?: FoaPlaybackRoute | null;
+    readonly effectiveFoaProgram?: FoaEffectiveProgram;
     retryFoaBinaural?: jest.Mock;
   };
   if (withRoute) {
     host.foaRoute = makeRoute("stereo", "stereo");
     host.retryFoaBinaural = jest.fn();
+    // Mirrors PlayerService: `unavailable` is raw passthrough, not Stereo.
+    Object.defineProperty(host, "effectiveFoaProgram", {
+      get: (): FoaEffectiveProgram => {
+        const stage = host.foaRoute?.stage;
+        if (stage === "binaural") {
+          return "binaural";
+        }
+        if (stage === "stereo") {
+          return "stereo";
+        }
+        return "source";
+      },
+    });
   }
   return host;
 }
@@ -114,7 +129,9 @@ describe("FoaRouteBadgeComponent compact mode", () => {
     expect(el.title.length).toBeGreaterThan(0);
     // The detail text is still rendered (hidden by CSS), so switching hosts
     // never needs a different component.
-    expect(el.querySelector(".foaRouteBadge__detail")?.textContent).toBe("");
+    expect(el.querySelector(".foaRouteBadge__detail")?.textContent).toContain(
+      "W Y Z X",
+    );
 
     badge.dispose();
     mount.remove();

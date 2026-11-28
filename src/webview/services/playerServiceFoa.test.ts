@@ -93,6 +93,14 @@ interface Rig {
   mergerTargets: AudioNode[];
   /** Each monitor output merger, in creation order. */
   mergers: unknown[];
+  /**
+   * Live connection ledger: `from → to`. Each entry is the set of nodes a node
+   * is currently connected to, so tests can assert what the chain head actually
+   * receives instead of trusting a flag.
+   */
+  edges(): Array<{ from: unknown; to: unknown }>;
+  /** What the chain head (the session gain node) is connected from. */
+  headInputs(): unknown[];
 }
 
 function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
@@ -110,6 +118,42 @@ function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
   const mergerTargets: AudioNode[] = [];
   const mergers: unknown[] = [];
   const sources: AudioBufferSourceNode[] = [];
+  const ledger = new Map<unknown, Set<unknown>>();
+  const record = (from: unknown, to: unknown) => {
+    const set = ledger.get(from) ?? new Set();
+    set.add(to);
+    ledger.set(from, set);
+  };
+  const forget = (from: unknown, to?: unknown) => {
+    if (to === undefined) {
+      ledger.delete(from);
+      return;
+    }
+    ledger.get(from)?.delete(to);
+  };
+
+  /** Every node the mock context creates gets a tracked connect/disconnect. */
+  const track = <T extends object>(node: T): T => {
+    const target = node as unknown as {
+      connect(destination: unknown, output?: number, input?: number): unknown;
+      disconnect(destination?: unknown): void;
+    };
+    const connect = target.connect.bind(node);
+    target.connect = (
+      destination: unknown,
+      output?: number,
+      input?: number,
+    ) => {
+      record(node, destination);
+      return connect(destination, output, input);
+    };
+    const disconnect = target.disconnect.bind(node);
+    target.disconnect = (destination?: unknown) => {
+      forget(node, destination);
+      disconnect(destination);
+    };
+    return node;
+  };
 
   const factory: FoaMonitorGraphFactory = (opts) => {
     const graph = new FakeFoaGraph(opts);
@@ -119,7 +163,7 @@ function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
 
   const createSource = context.createBufferSource.bind(context);
   jest.spyOn(context, "createBufferSource").mockImplementation(() => {
-    const source = createSource();
+    const source = track(createSource());
     jest.spyOn(source, "start");
     jest.spyOn(source, "stop");
     sources.push(source);
@@ -128,7 +172,7 @@ function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
 
   const createMerger = context.createChannelMerger.bind(context);
   jest.spyOn(context, "createChannelMerger").mockImplementation((n) => {
-    const merger = createMerger(n);
+    const merger = track(createMerger(n));
     mergers.push(merger);
     const connect = merger.connect.bind(merger) as (
       target: AudioNode,
@@ -139,6 +183,11 @@ function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
     }) as typeof merger.connect;
     return merger;
   });
+
+  const createGain = context.createGain.bind(context);
+  jest
+    .spyOn(context, "createGain")
+    .mockImplementation(() => track(createGain()));
 
   const player = new PlayerService(
     context,
@@ -157,6 +206,14 @@ function makeRig(channels: number, options?: PlayerServiceOptions): Rig {
     sources,
     mergerTargets,
     mergers,
+    edges: () =>
+      [...ledger.entries()].flatMap(([from, set]) =>
+        [...set].map((to) => ({ from, to })),
+      ),
+    headInputs: () =>
+      [...ledger.entries()]
+        .filter(([, set]) => set.has(player["_programHeadNode"] ?? null))
+        .map(([from]) => from),
   };
 }
 
@@ -275,15 +332,62 @@ describe("FOA program routing", () => {
     expect(rig.sources).toHaveLength(1);
   });
 
-  test("the processed edit-listen render is never monitored", () => {
+  test("a 4-channel processed preview is monitored in realtime, buffer untouched", () => {
     rig = makeRig(4);
-    const processed = rig.context.createBuffer(2, 4800, 48000);
+    // A 4-channel processed render is eligible: the monitor applies to its
+    // realtime output exactly like Dry audition.
+    const processed = rig.context.createBuffer(4, 4 * 480, 48000);
+    for (let ch = 0; ch < 4; ch++) {
+      processed.getChannelData(ch).fill(0.123 + ch * 0.01);
+    }
+    const before = [0, 1, 2, 3].map((ch) =>
+      Array.from(processed.getChannelData(ch)),
+    );
+
     enableFoa(rig, "stereo");
     rig.player.setEditListenState({
       active: true,
       mode: "processed",
       regionStart: 0,
-      regionEnd: 0.1,
+      regionEnd: 0.01,
+      processedBuffer: processed,
+    });
+
+    rig.player.play();
+
+    expect(rig.graphs).toHaveLength(1);
+    expect(rig.player.foaRoute?.stage).toBe("stereo");
+    expect(rig.player.foaRoute?.channelCount).toBe(4);
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+
+    // The monitor's decoded pair feeds the session gain, so LO/HP/mute and
+    // hearing protection still act downstream of the listening program.
+    expect(rig.mergerTargets).toHaveLength(1);
+    const gainNode = rig.mergerTargets[0] as unknown as {
+      gain: { value: number };
+    };
+    expect(typeof gainNode.gain.value).toBe("number");
+    rig.player.volume = 0.5;
+    expect(gainNode.gain.value).toBeCloseTo(0.5, 5);
+
+    // The processed buffer is a render product: FOA is realtime-only, so its
+    // samples must be byte-identical after audition, and the export path never
+    // sees the monitor.
+    for (let ch = 0; ch < 4; ch++) {
+      expect(Array.from(processed.getChannelData(ch))).toEqual(before[ch]);
+    }
+  });
+
+  test("an ineligible processed preview shows source only", () => {
+    rig = makeRig(4);
+    // A mono processed render cannot be decoded as FOA even with the monitor on.
+    const processed = rig.context.createBuffer(1, 480, 48000);
+    enableFoa(rig, "stereo");
+    rig.player.setEditListenState({
+      active: true,
+      mode: "processed",
+      regionStart: 0,
+      regionEnd: 0.01,
       processedBuffer: processed,
     });
 
@@ -291,7 +395,7 @@ describe("FOA program routing", () => {
 
     expect(rig.graphs).toHaveLength(0);
     expect(rig.player.foaRoute?.stage).toBe("source");
-    expect(rig.player.foaRoute?.detail).toContain("not monitored");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
   });
 
   test("dry region monitoring does follow the monitor", () => {
@@ -421,25 +525,70 @@ describe("FOA binaural fallback and async guards", () => {
     jest.restoreAllMocks();
   });
 
-  test("a failed load reports unavailable + reason and keeps stereo audible", async () => {
+  test("Stereo → loading → failure returns to raw passthrough with retry", async () => {
     rig = makeRig(4);
     rig.player.play();
     enableFoa(rig, "stereo");
     const graph = rig.graphs[0];
+    const head = rig.player["_programHeadNode"];
+    // Stereo is audible: the chain head is fed by the monitor merger only.
+    expect(rig.headInputs()).toEqual([rig.mergers[0]]);
 
     const seen = routes(rig.player);
     enableFoa(rig, "binaural");
+    // Still Stereo while HRIRs load — the previous program is not discarded.
+    expect(rig.player.foaRoute?.stage).toBe("loading");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
+    expect(rig.headInputs()).toEqual([rig.mergers[0]]);
+
     graph.settleBinaural(false);
     await Promise.resolve();
     await Promise.resolve();
 
+    // Failure always returns to the original source passthrough, even from
+    // Stereo, and the route says Source/unavailable with a retry.
     expect(rig.player.foaRoute?.stage).toBe("unavailable");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
     expect(rig.player.foaRoute?.detail).toMatch(/unavailable/i);
     expect(seen.at(-1)?.stage).toBe("unavailable");
-    // Stereo was already audible, so it stays audible instead of going silent.
-    expect(rig.player.foaRoute?.detail).toMatch(
-      /staying on the stereo decode/i,
+    expect(head).toBeDefined();
+    // The source itself feeds the head again: no merger, no double bus.
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+    expect(graph.dispose).toHaveBeenCalledTimes(1);
+    expect(rig.sources).toHaveLength(1);
+    expect((rig.sources[0].start as jest.Mock).mock.calls).toHaveLength(1);
+    expect((rig.sources[0].stop as jest.Mock).mock.calls).toHaveLength(0);
+  });
+
+  test("Off → single click to Binaural keeps raw audible while loading", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    expect(rig.graphs).toHaveLength(0);
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+
+    enableFoa(rig, "binaural");
+
+    // Raw four channels stay on the head; the monitor is prepared but unfed.
+    expect(rig.player.foaRoute?.stage).toBe("loading");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+    const graph = rig.graphs[0];
+    expect(graph.input.connect).not.toHaveBeenCalledWith(
+      expect.objectContaining({}),
     );
+    expect(rig.mergerTargets).toHaveLength(0);
+
+    graph.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Once ready the single source moves onto the monitor, exactly once.
+    expect(rig.player.foaRoute?.stage).toBe("binaural");
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
+    expect(rig.headInputs()).toEqual([rig.mergers[0]]);
+    expect(rig.sources).toHaveLength(1);
+    expect((rig.sources[0].start as jest.Mock).mock.calls).toHaveLength(1);
+    expect((rig.sources[0].stop as jest.Mock).mock.calls).toHaveLength(0);
   });
 
   test("a successful load switches the reported stage to binaural", async () => {
@@ -450,14 +599,16 @@ describe("FOA binaural fallback and async guards", () => {
 
     enableFoa(rig, "binaural");
     expect(rig.player.foaRoute?.stage).toBe("loading");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
     graph.settleBinaural(true);
     await Promise.resolve();
     await Promise.resolve();
 
     expect(rig.player.foaRoute?.stage).toBe("binaural");
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
   });
 
-  test("retry after a failure starts a fresh attempt", async () => {
+  test("failed retry: raw stays on the head and a later retry can succeed", async () => {
     rig = makeRig(4);
     rig.player.play();
     enableFoa(rig, "stereo");
@@ -467,23 +618,40 @@ describe("FOA binaural fallback and async guards", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(rig.player.foaRoute?.stage).toBe("unavailable");
-    // Stereo is still audible, so the working graph is kept and the retry
-    // re-runs the renderer attempt on it.
-    expect(first.dispose).not.toHaveBeenCalled();
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
 
-    first.stage = "unavailable";
+    // The failed graph was released, so the retry builds a fresh one and keeps
+    // the raw passthrough audible until it resolves.
     rig.player.retryFoaBinaural();
-    expect(first.prepareBinaural).toHaveBeenCalled();
-    first.settleBinaural(true);
+    expect(rig.graphs).toHaveLength(2);
+    expect(rig.player.foaRoute?.stage).toBe("loading");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+
+    const second = rig.graphs[1];
+    second.settleBinaural(false);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(rig.player.foaRoute?.stage).toBe("binaural");
+    // A failed retry is still raw passthrough, still retryable, one clock.
+    expect(rig.player.foaRoute?.stage).toBe("unavailable");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
     expect(rig.sources).toHaveLength(1);
-    expect(rig.graphs).toHaveLength(1);
+    expect((rig.sources[0].start as jest.Mock).mock.calls).toHaveLength(1);
+
+    // A third attempt can still succeed.
+    rig.player.retryFoaBinaural();
+    const third = rig.graphs[2];
+    third.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rig.player.foaRoute?.stage).toBe("binaural");
+    expect(rig.player.effectiveFoaProgram).toBe("binaural");
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
   });
 
-  test("a failed binaural load with nothing FOA audible returns to the raw path", async () => {
+  test("a failed binaural load from Off returns to the raw path", async () => {
     rig = makeRig(4);
     rig.player.play();
     enableFoa(rig, "binaural");
@@ -496,10 +664,50 @@ describe("FOA binaural fallback and async guards", () => {
     // The source is back on the untouched four channels, and the route keeps
     // reporting the error plus the retry affordance.
     expect(rig.player.foaRoute?.stage).toBe("unavailable");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
     expect(rig.player.foaRoute?.detail).toMatch(/playing the four channels/i);
     expect(graph.dispose).toHaveBeenCalled();
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
     expect(rig.sources).toHaveLength(1);
     expect((rig.sources[0].stop as jest.Mock).mock.calls).toHaveLength(0);
+  });
+
+  test("never mixes raw and decoded buses into the chain head", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "binaural");
+    const graph = rig.graphs[0];
+    graph.settleBinaural(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Exactly one bus at the head at each step.
+    expect(rig.headInputs()).toHaveLength(1);
+    enableFoa(rig, "off");
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
+    enableFoa(rig, "stereo");
+    expect(rig.headInputs()).toHaveLength(1);
+    expect(rig.headInputs()).toEqual([rig.mergers.at(-1)]);
+    // The raw source no longer feeds the head directly.
+    expect(rig.headInputs()).not.toContain(rig.sources[0]);
+  });
+
+  test("switching to Off after a failed binaural stops reporting unavailable", async () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "binaural");
+    rig.graphs[0].settleBinaural(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rig.player.foaRoute?.stage).toBe("unavailable");
+
+    enableFoa(rig, "off");
+
+    // Off is a clean raw route, not a stale failure state.
+    expect(rig.player.foaRoute?.stage).toBe("source");
+    expect(rig.player.foaRoute?.detail).toBeUndefined();
+    expect(rig.player.effectiveFoaProgram).toBe("source");
+    expect(rig.headInputs()).toEqual([rig.sources[0]]);
   });
 
   test("a load that settles after stop is discarded", async () => {
@@ -517,6 +725,7 @@ describe("FOA binaural fallback and async guards", () => {
     // Pause disposed the graph; the stale resolution must not resurrect it.
     expect(graph.dispose).toHaveBeenCalled();
     expect(rig.player.foaRoute?.stage).toBe("source");
+    expect(rig.player.effectiveFoaProgram).toBe("source");
   });
 
   test("a load that settles after the mode changed back is discarded", async () => {
@@ -532,6 +741,7 @@ describe("FOA binaural fallback and async guards", () => {
     await Promise.resolve();
 
     expect(rig.player.foaRoute?.stage).toBe("stereo");
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
   });
 });
 
@@ -568,6 +778,19 @@ describe("FOA route publication", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].stage).toBe("stereo");
     expect(Object.isFrozen(seen[0])).toBe(true);
+  });
+
+  test("loading does not emit a program change when the program stays put", () => {
+    rig = makeRig(4);
+    rig.player.play();
+    enableFoa(rig, "stereo");
+    const seen = routes(rig.player);
+
+    // Stereo → Binaural loading: the audible program is still Stereo, so the
+    // event fires for the stage change but the meter program does not reset.
+    enableFoa(rig, "binaural");
+    expect(seen.map((r) => r.stage)).toEqual(["loading"]);
+    expect(rig.player.effectiveFoaProgram).toBe("stereo");
   });
 
   test("pausing returns the route to source and tears the monitor down", () => {

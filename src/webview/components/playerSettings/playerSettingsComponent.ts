@@ -330,7 +330,13 @@ export default class PlayerSettingsComponent extends Component {
     sync();
   }
 
-  /** Requested → effective line, so a fallback is never silently hidden. */
+  /**
+   * Requested → effective line, so a fallback is never silently hidden.
+   *
+   * The effective side is the program the source is actually connected to:
+   * a pending binaural load reports the program that is still audible, and a
+   * failure reports the raw passthrough rather than an assumed Stereo.
+   */
   private _foaRouteText(settings: Readonly<FoaMonitorSettings>): string {
     const requested =
       settings.mode === "off"
@@ -338,26 +344,41 @@ export default class PlayerSettingsComponent extends Component {
         : settings.mode === "binaural"
           ? "Binaural"
           : "Stereo";
-    const route = this._playerService?.foaRoute ?? null;
-    if (!route) {
+    const host = this._playerService as
+      | (typeof this._playerService & {
+          effectiveFoaProgram?: import("../../utils/foaLiveProgram").FoaEffectiveProgram;
+        })
+      | undefined;
+    const route = host?.foaRoute ?? null;
+    if (!route || !host?.effectiveFoaProgram) {
       return `Requested ${requested} · ${settings.order}/${settings.normalization}`;
     }
-    const effective =
-      route.stage === "binaural"
+
+    const audible =
+      host.effectiveFoaProgram === "binaural"
         ? "Binaural"
-        : route.stage === "loading"
-          ? "Binaural loading (Stereo audible)"
-          : route.stage === "unavailable"
-            ? "Stereo (Binaural unavailable)"
-            : route.stage === "stereo"
-              ? "Stereo"
-              : `Raw ${FOA_MONITOR_CHANNEL_COUNT}ch`;
-    const axes = foaSourceAxes(settings.order).join(" ");
-    const suffix = `${settings.order} (${axes}) · ${settings.normalization}`;
-    if (requested === effective) {
-      return `Effective ${effective} · ${suffix}`;
+        : host.effectiveFoaProgram === "stereo"
+          ? "Stereo"
+          : `Raw ${FOA_MONITOR_CHANNEL_COUNT}ch`;
+
+    const notes: string[] = [];
+    if (route.stage === "loading") {
+      notes.push("Binaural loading");
+    } else if (route.stage === "unavailable") {
+      notes.push("Binaural unavailable");
     }
-    return `Requested ${requested} → effective ${effective} · ${suffix}`;
+    const note = notes.length > 0 ? ` (${notes.join(" · ")})` : "";
+    const effective = `${audible}${note}`;
+
+    const suffix = `${settings.order} · ${settings.normalization}`;
+    const axes =
+      host.effectiveFoaProgram === "source"
+        ? " · not decoded"
+        : ` (${foaSourceAxes(settings.order).join(" ")})`;
+    if (requested === audible) {
+      return `Effective ${effective} · ${suffix}${axes}`;
+    }
+    return `Requested ${requested} → effective ${effective} · ${suffix}${axes}`;
   }
 
   private initHearingProtectionUI(): void {

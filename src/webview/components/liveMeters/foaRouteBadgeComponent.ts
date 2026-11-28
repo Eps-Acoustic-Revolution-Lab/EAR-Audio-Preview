@@ -4,12 +4,14 @@ import { describeFoaRoute, type FoaRouteBadgeModel } from "./foaRouteBadge";
 /**
  * Host surface the badge needs.
  *
- * `foaRoute` and `retryFoaBinaural` are optional on purpose: the comparison view
- * and the standalone SDK expose a plain playback source with no FOA monitor, so
- * no badge is rendered there.
+ * `foaRoute`, `effectiveFoaProgram` and `retryFoaBinaural` are optional on
+ * purpose: the comparison view and the standalone SDK expose a plain playback
+ * source with no FOA monitor, so no badge is rendered there.
  */
 export interface FoaRouteBadgeHost extends EventTarget {
   readonly foaRoute?: import("../../types/foaMonitor").FoaPlaybackRoute | null;
+  /** Program actually audible; keeps `loading`/`unavailable` honest. */
+  readonly effectiveFoaProgram?: import("../../utils/foaLiveProgram").FoaEffectiveProgram;
   retryFoaBinaural?(): void;
 }
 
@@ -95,7 +97,7 @@ export class FoaRouteBadgeComponent {
       return;
     }
     const route = this._supportsRoute() ? this._host.foaRoute ?? null : null;
-    const model = describeFoaRoute(route);
+    const model = describeFoaRoute(route, this._host.effectiveFoaProgram);
     this._model = model;
     this._el.classList.toggle("hidden", !model.visible);
     this._el.dataset.tone = model.tone;

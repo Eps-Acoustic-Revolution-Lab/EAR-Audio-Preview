@@ -38,66 +38,131 @@ describe("describeFoaRoute", () => {
     expect(describeFoaRoute(undefined).visible).toBe(false);
   });
 
-  test("raw four-channel playback says the channels are not auto-decoded", () => {
-    const model = describeFoaRoute(route("source", { mode: "off" }));
+  test("Off is raw passthrough and never claims an ambisonic layout", () => {
+    const model = describeFoaRoute(route("source", { mode: "off" }), "source");
     expect(model.visible).toBe(true);
     expect(model.label).toBe("Raw 4ch");
-    expect(model.detail).toContain("W Y Z X");
-    expect(model.detail).toContain("SN3D");
+    expect(model.detail).toContain("as-is");
+    // No W/Y/Z/X axes: nothing has declared this file ambisonic.
+    expect(model.detail).not.toMatch(/[WYZX]\s/);
     expect(model.title).toMatch(/not assumed to be ambisonic/i);
     expect(model.tone).toBe("source");
+    expect(model.retryable).toBe(false);
   });
 
   test("an armed program on a stopped monitor reports it is armed", () => {
-    const model = describeFoaRoute(route("source", { mode: "stereo" }));
-    expect(model.detail).toContain("armed FOA Stereo");
+    const model = describeFoaRoute(
+      route("source", { mode: "stereo" }),
+      "source",
+    );
+    expect(model.label).toBe("Raw 4ch");
+    expect(model.detail).toContain("not decoded");
+    expect(model.detail).toContain("FOA Stereo armed");
     expect(model.title).toMatch(/starts with playback/i);
   });
 
-  test("stereo decode reports the fixed decode", () => {
-    const model = describeFoaRoute(route("stereo"));
+  test("stereo decode reports the fixed decode and the axes in use", () => {
+    const model = describeFoaRoute(route("stereo"), "stereo");
     expect(model.label).toBe("FOA Stereo");
-    expect(model.detail).toBe("");
+    expect(model.detail).toContain("W Y Z X");
+    expect(model.detail).toContain("SN3D");
     expect(model.title).toContain(".5W + .25X");
+    expect(model.tone).toBe("stereo");
     expect(model.retryable).toBe(false);
   });
 
   test("binaural reports the HRIR render", () => {
-    const model = describeFoaRoute(route("binaural", { mode: "binaural" }));
+    const model = describeFoaRoute(
+      route("binaural", { mode: "binaural" }),
+      "binaural",
+    );
     expect(model.label).toBe("FOA Binaural");
     expect(model.tone).toBe("binaural");
     expect(model.title).toMatch(/head pose/i);
   });
 
-  test("loading folds onto the audible stereo decode", () => {
-    const model = describeFoaRoute(route("loading", { mode: "binaural" }));
-    expect(model.label).toBe("FOA Binaural → Stereo");
-    expect(model.detail).toMatch(/stereo decode audible/i);
+  test("loading from Stereo keeps reporting Stereo as the audible program", () => {
+    const model = describeFoaRoute(
+      route("loading", { mode: "binaural" }),
+      "stereo",
+    );
+    expect(model.label).toBe("FOA Stereo");
+    expect(model.detail).toMatch(/loading FOA Binaural/i);
     expect(model.tone).toBe("stereo");
   });
 
-  test("unavailable explains the fallback and offers a retry", () => {
+  test("loading from Off keeps reporting the raw passthrough", () => {
+    const model = describeFoaRoute(
+      route("loading", { mode: "binaural" }),
+      "source",
+    );
+    expect(model.label).toBe("Raw 4ch");
+    expect(model.detail).toMatch(/Channels as-is · loading FOA Binaural/i);
+    expect(model.tone).toBe("source");
+    // Still not calling it FOA, and not naming ambisonic axes.
+    expect(model.detail).not.toMatch(/W Y Z X/);
+  });
+
+  test("loading without an explicit program does not assume Stereo", () => {
+    const model = describeFoaRoute(route("loading", { mode: "binaural" }));
+    expect(model.label).toBe("Raw 4ch");
+    expect(model.tone).toBe("source");
+  });
+
+  test("unavailable is the raw passthrough with a retry", () => {
     const model = describeFoaRoute(
       route("unavailable", { mode: "binaural" }, 4, "HRIR init failed"),
+      "source",
     );
-    expect(model.label).toBe("FOA Binaural → Stereo");
+    expect(model.label).toBe("Raw 4ch");
     expect(model.detail).toBe("HRIR init failed");
     expect(model.tone).toBe("unavailable");
     expect(model.retryable).toBe(true);
     expect(model.title).toMatch(/click to retry/i);
+    expect(model.title).toMatch(/unchanged/i);
   });
 
-  test("a WXYZ/N3D source names the axes it actually carries", () => {
+  test("unavailable is raw even when it came from Stereo", () => {
+    // The player reports `source` after a failed init regardless of origin.
     const model = describeFoaRoute(
-      route("source", { mode: "off", order: "WXYZ", normalization: "N3D" }),
+      route("unavailable", { mode: "binaural" }),
+      "source",
+    );
+    expect(model.label).toBe("Raw 4ch");
+    expect(model.tone).toBe("unavailable");
+  });
+
+  test("a WXYZ/N3D stereo source names the axes it actually carries", () => {
+    const model = describeFoaRoute(
+      route("stereo", { order: "WXYZ", normalization: "N3D" }),
+      "stereo",
     );
     expect(model.detail).toContain("W X Y Z");
     expect(model.detail).toContain("N3D");
   });
 
   test("requested and effective are both surfaced when they disagree", () => {
-    const model = describeFoaRoute(route("stereo", { mode: "binaural" }));
+    // Binaural requested while Stereo is still what plays: the difference is
+    // stated, and during loading the note already explains the pending request.
+    const model = describeFoaRoute(
+      route("stereo", { mode: "binaural" }),
+      "stereo",
+    );
     expect(model.label).toBe("FOA Stereo");
     expect(model.detail).toBe("requested FOA Binaural");
+  });
+
+  test("a settled stage overrides the previous program", () => {
+    // `stereo` and `binaural` are settled programs: the previous program is
+    // irrelevant once the graph reports one of them.
+    expect(describeFoaRoute(route("stereo"), "source").label).toBe(
+      "FOA Stereo",
+    );
+    expect(describeFoaRoute(route("binaural"), "source").label).toBe(
+      "FOA Binaural",
+    );
+    expect(
+      describeFoaRoute(route("source", { mode: "off" }), "stereo").label,
+    ).toBe("Raw 4ch");
   });
 });

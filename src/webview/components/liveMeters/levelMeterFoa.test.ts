@@ -1,6 +1,10 @@
 import LevelMeterComponent from "./levelMeterComponent";
 import { EventType } from "../../events";
 import type { FoaPlaybackRoute } from "../../types/foaMonitor";
+import {
+  foaEffectiveProgramFor,
+  type FoaEffectiveProgram,
+} from "../../utils/foaLiveProgram";
 
 interface FakeChannelState {
   smoothedRms: number;
@@ -52,7 +56,22 @@ describe("level meter FOA program reset", () => {
       isPlaying: false,
       getAnalysers: () => ({ left: analyser, right: analyser }),
       foaRoute: initial,
+    }) as unknown as EventTarget & {
+      foaRoute: FoaPlaybackRoute;
+      readonly effectiveFoaProgram: FoaEffectiveProgram;
+    };
+    // Mirrors PlayerService: the program actually audible. `loading` keeps
+    // whatever was playing, `unavailable` drops to the raw passthrough, and a
+    // settled stage replaces it — the same rule the player applies.
+    let audible = foaEffectiveProgramFor(initial.stage, "source");
+    Object.defineProperty(host, "effectiveFoaProgram", {
+      get: (): FoaEffectiveProgram => audible,
     });
+    const setRoute = (next: FoaPlaybackRoute): void => {
+      audible = foaEffectiveProgramFor(next.stage, audible);
+      host.foaRoute = next;
+      host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
+    };
     const settings = Object.assign(new EventTarget(), {
       liveMonitoringMode: "lr",
       liveLevelMeterReleaseDbPerSec: 20,
@@ -69,11 +88,11 @@ describe("level meter FOA program reset", () => {
       (meter as unknown as Record<string, FakeChannelState>)[
         `_state${channel}`
       ];
-    return { container, host, meter, tick, state };
+    return { container, host, meter, tick, state, setRoute };
   }
 
   test("an effective program change clears peaks, clip and session maxima", () => {
-    const { container, host, meter, tick, state } = setup(
+    const { container, meter, tick, state, setRoute } = setup(
       fakeRoute("binaural"),
     );
     tick(100);
@@ -81,8 +100,7 @@ describe("level meter FOA program reset", () => {
     state("L").sessionMaxSamplePeakDbFs = 1.5;
     expect(state("L").smoothedRms).toBeGreaterThan(-60);
 
-    host.foaRoute = fakeRoute("stereo");
-    host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
+    setRoute(fakeRoute("stereo"));
 
     expect(state("L").smoothedRms).toBe(-60);
     expect(state("L").peakHold).toBe(-60);
@@ -91,36 +109,70 @@ describe("level meter FOA program reset", () => {
     container.remove();
   });
 
-  test("loading binaural does not reset: stereo is still the audible program", () => {
-    const { container, host, meter, tick, state } = setup(fakeRoute("stereo"));
+  test("loading binaural from Stereo does not reset: Stereo is still audible", () => {
+    const { container, meter, tick, state, setRoute } = setup(
+      fakeRoute("stereo"),
+    );
     tick(100);
     tick(200);
     const held = state("L").smoothedRms;
 
-    host.foaRoute = fakeRoute("loading");
-    host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
+    setRoute(fakeRoute("loading"));
 
     expect(state("L").smoothedRms).toBe(held);
     meter.dispose();
     container.remove();
   });
 
+  test("loading binaural from Off does not reset: raw is still audible", () => {
+    const { container, meter, tick, state, setRoute } = setup(
+      fakeRoute("source", "off"),
+    );
+    tick(100);
+    tick(200);
+    const held = state("L").smoothedRms;
+
+    setRoute(fakeRoute("loading", "binaural"));
+
+    expect(state("L").smoothedRms).toBe(held);
+    meter.dispose();
+    container.remove();
+  });
+
+  test("a failed binaural init resets because the program becomes raw", () => {
+    const { container, meter, tick, state, setRoute } = setup(
+      fakeRoute("stereo"),
+    );
+    tick(100);
+    tick(200);
+    const held = state("L").smoothedRms;
+    expect(held).toBeGreaterThan(-60);
+
+    setRoute(fakeRoute("unavailable", "binaural"));
+
+    // `unavailable` means the raw passthrough is audible, not Stereo.
+    expect(state("L").smoothedRms).toBe(-60);
+    meter.dispose();
+    container.remove();
+  });
+
   test("a new pose keeps the meter history", () => {
-    const { container, host, meter, tick, state } = setup(
+    const { container, meter, tick, state, setRoute } = setup(
       fakeRoute("binaural"),
     );
     tick(100);
     tick(200);
     const held = state("R").peakHold;
 
-    host.foaRoute = Object.freeze({
-      ...fakeRoute("binaural"),
-      settings: Object.freeze({
-        ...fakeRoute("binaural").settings,
-        yawDeg: 40,
+    setRoute(
+      Object.freeze({
+        ...fakeRoute("binaural"),
+        settings: Object.freeze({
+          ...fakeRoute("binaural").settings,
+          yawDeg: 40,
+        }),
       }),
-    });
-    host.dispatchEvent(new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED));
+    );
 
     expect(state("R").peakHold).toBe(held);
     meter.dispose();
