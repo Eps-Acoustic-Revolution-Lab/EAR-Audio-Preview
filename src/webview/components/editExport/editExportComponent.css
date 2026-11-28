@@ -19,9 +19,44 @@
   background: var(--surface-1);
 }
 
+/* Multichannel lanes can exceed the pane; keep the shared selection overlay
+   covering only the lanes and let the mount scroll instead of clipping them. */
+.editExport__waveMount--multichannel {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
 .editExport__waveMount .canvasBox {
   margin-bottom: 0;
   border: none;
+}
+
+.editExport__lanes {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.editExport__lane {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/* Per-lane raw channel tag; time ticks occupy the canvas top axis, so the
+   label sits bottom-right and never covers them. */
+.editExport__laneLabel {
+  position: absolute;
+  bottom: 2px;
+  right: 6px;
+  z-index: 2;
+  padding: 0 4px;
+  border-radius: var(--r-1);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface-0) 78%, transparent);
+  pointer-events: none;
 }
 
 .editExport__panels {

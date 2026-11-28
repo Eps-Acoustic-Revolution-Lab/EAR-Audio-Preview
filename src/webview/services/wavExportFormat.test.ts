@@ -70,6 +70,25 @@ test("channel conversion precedes overload detection and rejects nonfinite audio
     "non-finite",
   );
 });
+test("multichannel encoding refuses downmix modes at the direct call", async () => {
+  const four = new MockAudioBuffer(4, 4, 48000);
+  [0.1, 0.2, 0.3, 0.4].forEach((value, ch) => four.data[ch].fill(value));
+  const wav = await encodeRenderedWav(
+    four as unknown as AudioBuffer,
+    { sampleRate: 48000, bitDepth: 32, channelMode: "mono_mix" },
+    null,
+  );
+  const view = new DataView(wav.buffer);
+  expect(view.getUint16(22, true)).toBe(4);
+  for (let frame = 0; frame < 4; frame++) {
+    [0.1, 0.2, 0.3, 0.4].forEach((value, ch) => {
+      expect(view.getFloat32(58 + (frame * 4 + ch) * 4, true)).toBeCloseTo(
+        value,
+        6,
+      );
+    });
+  }
+});
 test("mix graph retains native buffers and pads shorter sources, using one output rate", async () => {
   const starts: jest.Mock[] = [],
     gains: number[] = [];

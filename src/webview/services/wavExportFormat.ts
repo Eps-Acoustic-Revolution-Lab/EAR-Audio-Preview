@@ -3,7 +3,10 @@ import {
   applyChannelMode,
   type OfflineFilterOptions,
 } from "./audioBufferTransforms";
-import type { ExportChannelMode } from "./editExportSettingsService";
+import {
+  resolveExportChannelMode,
+  type ExportChannelMode,
+} from "./editExportSettingsService";
 
 export interface WavExportFormat {
   sampleRate: number | null;
@@ -106,7 +109,10 @@ export async function encodeRenderedWav(
   sourceDepth: number | null,
   onOverload?: OverloadHandler,
 ): Promise<Uint8Array | null> {
-  const output = applyChannelMode(buffer, format.channelMode);
+  const output = applyChannelMode(
+    buffer,
+    resolveExportChannelMode(format.channelMode, buffer.numberOfChannels),
+  );
   const samples = Array.from({ length: output.numberOfChannels }, (_, ch) =>
     output.getChannelData(ch),
   );

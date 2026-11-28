@@ -1,6 +1,9 @@
 import { applyExportEq, type ExportEqSnapshot } from "./headphoneEqService";
 import { encodeToWav } from "../encoder";
-import { EditExportSettingsProps } from "./editExportSettingsService";
+import {
+  EditExportSettingsProps,
+  resolveExportChannelMode,
+} from "./editExportSettingsService";
 import PlayerSettingsService from "./playerSettingsService";
 import {
   encodeRenderedWav,
@@ -88,7 +91,12 @@ export async function renderExportBuffer(
     settings.regionStartSec,
     settings.regionEndSec,
   );
-  const channeled = applyChannelMode(sliced, settings.channelMode);
+  // Direct callers (including processed audition) cannot discard channels of a
+  // raw multichannel source; downmix modes stay available for mono/stereo.
+  const channeled = applyChannelMode(
+    sliced,
+    resolveExportChannelMode(settings.channelMode, sliced.numberOfChannels),
+  );
   return applyOfflineFilters(channeled, {
     enableHpf: settings.enableHpf,
     hpfHz: settings.hpfHz,

@@ -35,9 +35,24 @@ const channelModes: ExportChannelMode[] = [
   "fake_stereo",
 ];
 
+const multichannelModes: readonly ExportChannelMode[] = ["as_is"];
+
+/** Raw multichannel sources keep every channel; downmix modes would discard them. */
+export function isMultichannelSource(numberOfChannels: number): boolean {
+  return numberOfChannels > 2;
+}
+
+export function resolveExportChannelMode(
+  mode: ExportChannelMode,
+  numberOfChannels: number,
+): ExportChannelMode {
+  return isMultichannelSource(numberOfChannels) ? "as_is" : mode;
+}
+
 export default class EditExportSettingsService extends Service {
   private readonly _duration: number;
   private readonly _sampleRate: number;
+  private readonly _numberOfChannels: number;
 
   private _regionStartSec: number;
   private _regionEndSec: number;
@@ -54,13 +69,15 @@ export default class EditExportSettingsService extends Service {
     return new EditExportSettingsService(
       audioBuffer.duration,
       audioBuffer.sampleRate,
+      audioBuffer.numberOfChannels,
     );
   }
 
-  constructor(duration: number, sampleRate: number) {
+  constructor(duration: number, sampleRate: number, numberOfChannels = 2) {
     super();
     this._duration = Math.max(0, duration);
     this._sampleRate = sampleRate;
+    this._numberOfChannels = Math.max(1, Math.floor(numberOfChannels) || 1);
     this._regionStartSec = 0;
     this._regionEndSec = this._duration;
     this._listenMode = "dry";
@@ -79,6 +96,19 @@ export default class EditExportSettingsService extends Service {
 
   public get sampleRate() {
     return this._sampleRate;
+  }
+
+  public get numberOfChannels() {
+    return this._numberOfChannels;
+  }
+
+  /** Raw multichannel sources only support As-is; every other mode drops channels. */
+  public get supportsChannelModes() {
+    return !isMultichannelSource(this._numberOfChannels);
+  }
+
+  public get availableChannelModes(): readonly ExportChannelMode[] {
+    return this.supportsChannelModes ? channelModes : multichannelModes;
   }
 
   public get regionStartSec() {
@@ -209,7 +239,8 @@ export default class EditExportSettingsService extends Service {
   }
 
   public set channelMode(value: ExportChannelMode) {
-    const next = channelModes.includes(value) ? value : "as_is";
+    const requested = channelModes.includes(value) ? value : "as_is";
+    const next = resolveExportChannelMode(requested, this._numberOfChannels);
     if (next === this._channelMode) {
       return;
     }

@@ -119,4 +119,41 @@ describe("EditExportSettingsService", () => {
     expect(svc.enableLpf).toBe(true);
     expect(svc.lpfHz).toBeCloseTo(8000);
   });
+
+  describe("multichannel sources", () => {
+    const multichannelBuffer = () =>
+      createAudioContext(48000).createBuffer(4, 4800, 48000) as AudioBuffer;
+
+    test("create records channel count and defaults >2 channels to As-is", () => {
+      const svc = EditExportSettingsService.create(multichannelBuffer());
+      expect(svc.numberOfChannels).toBe(4);
+      expect(svc.channelMode).toBe("as_is");
+      expect(svc.supportsChannelModes).toBe(false);
+      expect(svc.availableChannelModes).toEqual(["as_is"]);
+    });
+
+    test("downmix modes are refused instead of discarding channels", () => {
+      const svc = EditExportSettingsService.create(multichannelBuffer());
+      const listener = jest.fn();
+      svc.addEventListener(EventType.EE_UPDATE_CHANNEL_MODE, listener);
+      svc.channelMode = "mono_mix";
+      expect(svc.channelMode).toBe("as_is");
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    test("mono and stereo keep every channel mode", () => {
+      const ctx = createAudioContext(48000);
+      for (const channels of [1, 2]) {
+        const svc = EditExportSettingsService.create(
+          ctx.createBuffer(channels, 4800, 48000) as AudioBuffer,
+        );
+        expect(svc.supportsChannelModes).toBe(true);
+        expect(svc.availableChannelModes).toHaveLength(5);
+        svc.channelMode = "mono_mix";
+        expect(svc.channelMode).toBe("mono_mix");
+        svc.channelMode = "fake_stereo";
+        expect(svc.channelMode).toBe("fake_stereo");
+      }
+    });
+  });
 });
