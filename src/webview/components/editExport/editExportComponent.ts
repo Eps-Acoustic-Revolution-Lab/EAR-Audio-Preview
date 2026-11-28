@@ -11,6 +11,7 @@ import AnalyzeSettingsService, {
 import EditExportSettingsService, {
   EditListenMode,
   ExportChannelMode,
+  isMultichannelSource,
 } from "../../services/editExportSettingsService";
 import EditListenService from "../../services/editListenService";
 import PlayerSettingsService from "../../services/playerSettingsService";
@@ -63,7 +64,25 @@ function mixDownMono(audioBuffer: AudioBuffer): Float32Array {
   return out;
 }
 
+function channelModeLabel(mode: ExportChannelMode): string {
+  switch (mode) {
+    case "mono_mix":
+      return "Mono mix";
+    case "mono_left":
+      return "L only";
+    case "mono_right":
+      return "R only";
+    case "fake_stereo":
+      return "Fake stereo";
+    default:
+      return "As-is";
+  }
+}
+
 export default class EditExportComponent extends Component {
+  /** Stacked raw lanes for >2 channel sources; keeps tall layouts scrollable. */
+  public static readonly MULTICHANNEL_LANE_HEIGHT_PX = 72;
+
   private _audioBuffer: AudioBuffer;
   private _editExportSettings: EditExportSettingsService;
   private _editListenService: EditListenService;
@@ -104,6 +123,8 @@ export default class EditExportComponent extends Component {
     postMessage: PostMessage,
     private readonly _sourceBitDepth: number | null = null,
     private readonly _headphoneEq?: HeadphoneEqSettingsService,
+    /** Optional raw channel labels (e.g. W/Y/Z/X) supplied by integration. */
+    private readonly _rawChannelLabels: readonly string[] | null = null,
   ) {
     super();
     this._audioBuffer = audioBuffer;
@@ -253,20 +274,32 @@ export default class EditExportComponent extends Component {
     this._filenameInput.value = defaultExportFilename();
     this._filenameInput.closest(".panelGroup").prepend(this._format.element);
     const s = this._editExportSettings;
+    const sourceChannels = this._audioBuffer.numberOfChannels;
+    const channelModeOptions = isMultichannelSource(sourceChannels)
+      ? [{ value: "as_is", label: channelModeLabel("as_is") }]
+      : (
+          [
+            "as_is",
+            "mono_mix",
+            "mono_left",
+            "mono_right",
+            "fake_stereo",
+          ] as const
+        ).map((mode) => ({ value: mode, label: channelModeLabel(mode) }));
     this._channelSegment = this._mountSegment(
       root.querySelector(".js-editExport-channelModes") as HTMLElement,
-      [
-        { value: "as_is", label: "As-is" },
-        { value: "mono_mix", label: "Mono mix" },
-        { value: "mono_left", label: "L only" },
-        { value: "mono_right", label: "R only" },
-        { value: "fake_stereo", label: "Fake stereo" },
-      ],
+      channelModeOptions,
       s.channelMode,
       (value) => {
         this._editExportSettings.channelMode = value as ExportChannelMode;
       },
     );
+    if (isMultichannelSource(sourceChannels)) {
+      const hint = document.createElement("p");
+      hint.className = "panelRow__hint js-editExport-multichannelHint";
+      hint.textContent = `${sourceChannels} raw channels are exported As-is; channel order and count are preserved.`;
+      this._channelSegment.root.insertAdjacentElement("afterend", hint);
+    }
     this._listenSegment = this._mountSegment(
       root.querySelector(".js-editExport-listenModes") as HTMLElement,
       [
@@ -311,7 +344,25 @@ export default class EditExportComponent extends Component {
     };
   }
 
+  /** Raw per-index labels: dynamic labels if supplied, else ch1..chN. */
+  public channelLabel(index: number): string {
+    const supplied = this._rawChannelLabels?.[index];
+    return supplied && supplied.trim() ? supplied : `ch${index + 1}`;
+  }
+
+  public get multichannel() {
+    return isMultichannelSource(this._audioBuffer.numberOfChannels);
+  }
+
+  private _waveBoxSelectorFor(index: number): string {
+    return `${this._waveBoxSelector}[data-channel-index="${index}"]`;
+  }
+
   private _buildWaveform() {
+    if (this.multichannel) {
+      this._buildMultichannelWaveform();
+      return;
+    }
     const box = document.createElement("div");
     box.className = "canvasBox editExport__waveBox";
     this._waveMount.appendChild(box);
@@ -329,6 +380,42 @@ export default class EditExportComponent extends Component {
     );
   }
 
+  /**
+   * Raw multichannel preview: one lane per source channel index, in order, so
+   * no channel is folded away before the shared region selection is applied.
+   */
+  private _buildMultichannelWaveform() {
+    this._waveMount.classList.add("editExport__waveMount--multichannel");
+    const lanes = document.createElement("div");
+    lanes.className = "editExport__lanes";
+    this._waveMount.appendChild(lanes);
+
+    for (let ch = 0; ch < this._audioBuffer.numberOfChannels; ch++) {
+      const lane = document.createElement("div");
+      lane.className = "canvasBox editExport__waveBox editExport__lane";
+      lane.dataset.channelIndex = `${ch}`;
+      const label = this.channelLabel(ch);
+      lane.dataset.channelLabel = label;
+      lanes.appendChild(lane);
+      new WaveFormComponent(
+        this._waveBoxSelectorFor(ch),
+        AnalyzeSettingsService.WAVEFORM_CANVAS_WIDTH,
+        EditExportComponent.MULTICHANNEL_LANE_HEIGHT_PX,
+        this._waveformSettings(),
+        this._audioBuffer.sampleRate,
+        this._audioBuffer.getChannelData(ch),
+        ch,
+        // Own per-lane tag below carries the raw index label; suppress the
+        // canvas channel text so a lane never shows two different names.
+        1,
+      );
+      const tag = document.createElement("span");
+      tag.className = "editExport__laneLabel";
+      tag.textContent = label;
+      lane.appendChild(tag);
+    }
+  }
+
   private _mountSegment(
     host: HTMLElement,
     options: { value: string; label: string }[],
@@ -344,8 +431,10 @@ export default class EditExportComponent extends Component {
   }
 
   private _wireRegionDrag() {
-    const box = this._waveMount.querySelector(
-      ".editExport__waveBox",
+    const box = (
+      this.multichannel
+        ? this._waveMount.querySelector(".editExport__lanes")
+        : this._waveMount.querySelector(".editExport__waveBox")
     ) as HTMLElement;
     const dragLayer = document.createElement("div");
     dragLayer.className = "editExport__dragLayer";

@@ -3,6 +3,7 @@ import {
   applyOfflineFilters,
   bufferRms,
   extractRegion,
+  renderExportBuffer,
   renderExportWav,
 } from "./audioExportService";
 import EditExportSettingsService from "./editExportSettingsService";
@@ -121,4 +122,122 @@ describe("audioExportService", () => {
       expect(wetRms).toBeLessThan(dryRms * 0.35);
     },
   );
+
+  describe("raw multichannel export", () => {
+    const sr = 48000;
+    // Distinct constant value per channel index proves order is preserved.
+    const values = [0.125, 0.25, 0.5, 0.75];
+    const multichannel = () => makeBuffer(sr, 4, 0.01, (ch) => values[ch]);
+
+    const floatPcm = (wav: Uint8Array, channels: number) => {
+      const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+      const frames = view.getUint32(46, true);
+      const out: number[][] = Array.from({ length: channels }, () => []);
+      for (let frame = 0; frame < frames; frame++) {
+        for (let ch = 0; ch < channels; ch++) {
+          out[ch].push(view.getFloat32(58 + (frame * channels + ch) * 4, true));
+        }
+      }
+      return { view, frames, out };
+    };
+
+    test("source-rate WAV preserves channel count, order and values", async () => {
+      const buffer = multichannel();
+      const settings = EditExportSettingsService.create(buffer).toProps();
+      const wav = await renderExportWav(buffer, settings, 32);
+      const { view, frames, out } = floatPcm(wav, 4);
+      expect(view.getUint16(22, true)).toBe(4);
+      expect(view.getUint16(34, true)).toBe(32);
+      expect(view.getUint32(24, true)).toBe(sr);
+      expect(frames).toBe(buffer.length);
+      values.forEach((value, ch) => {
+        expect(out[ch][0]).toBeCloseTo(value, 6);
+        expect(out[ch][frames - 1]).toBeCloseTo(value, 6);
+      });
+    });
+
+    test("As-is is enforced when settings request a downmix", async () => {
+      const buffer = multichannel();
+      const settings = {
+        ...EditExportSettingsService.create(buffer).toProps(),
+        channelMode: "mono_mix" as const,
+      };
+      const rendered = await renderExportBuffer(buffer, settings);
+      expect(rendered.numberOfChannels).toBe(4);
+      values.forEach((value, ch) => {
+        expect(rendered.getChannelData(ch)[0]).toBeCloseTo(value, 6);
+      });
+
+      const wav = await renderExportWav(buffer, settings, 32);
+      const { view, out } = floatPcm(wav, 4);
+      expect(view.getUint16(22, true)).toBe(4);
+      values.forEach((value, ch) => {
+        expect(out[ch][0]).toBeCloseTo(value, 6);
+      });
+    });
+
+    test("resampled export keeps every channel in order", async () => {
+      const buffer = multichannel();
+      const settings = EditExportSettingsService.create(buffer).toProps();
+      const resampled = new MockAudioBuffer(4, 240, 24000);
+      resampled.data.forEach((channel, ch) => channel.fill(values[ch]));
+      const originalOffline = globalThis.OfflineAudioContext;
+      globalThis.OfflineAudioContext = jest.fn().mockImplementation(() => ({
+        destination: {},
+        createBuffer: (channels: number, length: number, rate: number) =>
+          new MockAudioBuffer(channels, length, rate),
+        createGain: () => {
+          const gain = {
+            gain: { value: 1 },
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+          };
+          gain.connect.mockImplementation(() => gain);
+          return gain;
+        },
+        createBufferSource: () => {
+          const source = {
+            buffer: null as AudioBuffer | null,
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+            start: jest.fn(),
+          };
+          source.connect.mockImplementation(() => source);
+          return source;
+        },
+        startRendering: () =>
+          Promise.resolve(resampled as unknown as AudioBuffer),
+      })) as unknown as typeof OfflineAudioContext;
+      try {
+        const wav = await renderExportWav(buffer, settings, 32, {
+          sampleRate: 24000,
+          bitDepth: 32,
+          channelMode: "mono_left",
+        });
+        const { view, out } = floatPcm(wav, 4);
+        expect(view.getUint16(22, true)).toBe(4);
+        expect(view.getUint32(24, true)).toBe(24000);
+        values.forEach((value, ch) => {
+          expect(out[ch][0]).toBeCloseTo(value, 6);
+        });
+      } finally {
+        globalThis.OfflineAudioContext = originalOffline;
+      }
+    });
+
+    test("region slicing keeps channel identity", async () => {
+      const buffer = makeBuffer(sr, 4, 0.1, (ch, i) => values[ch] * (i + 1));
+      const settings = EditExportSettingsService.create(buffer).toProps();
+      settings.regionStartSec = 0.05;
+      const rendered = await renderExportBuffer(buffer, settings);
+      expect(rendered.numberOfChannels).toBe(4);
+      const startSample = Math.floor(0.05 * sr);
+      values.forEach((value, ch) => {
+        expect(rendered.getChannelData(ch)[0]).toBeCloseTo(
+          value * (startSample + 1),
+          5,
+        );
+      });
+    });
+  });
 });
