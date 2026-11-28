@@ -16,6 +16,12 @@ import LoudnessService, {
 import SequenceFeatureService, {
   type SequenceFeatureProfile,
 } from "../../services/sequenceFeatureService";
+import LoudnessAnalysisState, {
+  LOUDNESS_ANALYSIS_STATE_CHANGED,
+  LOUDNESS_PROFILES_CHANGED,
+  type LoudnessAnalysisSnapshot,
+  type LoudnessProfilesSnapshot,
+} from "./loudnessAnalysisState";
 import { quinticBSplineSmooth } from "../../utils/quinticBSpline";
 import {
   plotTimeSecFromClientX,
@@ -131,6 +137,9 @@ export default class LoudnessPane extends Component {
   private _isDragging = false;
   private _variant: LoudnessPaneVariant;
   private _handlers: LoudnessPaneHandlers | undefined;
+  private _analysisState: LoudnessAnalysisState | null;
+  private _ownState: LoudnessAnalysisState | null = null;
+  private _labelEl: HTMLElement | null = null;
 
   constructor(
     mountEl: HTMLElement,
@@ -141,6 +150,7 @@ export default class LoudnessPane extends Component {
     variant: LoudnessPaneVariant,
     handlers?: LoudnessPaneHandlers,
     sequenceFeatureService?: SequenceFeatureService | null,
+    analysisState?: LoudnessAnalysisState,
   ) {
     super();
     this._variant = variant;
@@ -148,6 +158,7 @@ export default class LoudnessPane extends Component {
     this._loudnessService = loudnessService;
     this._sequenceFeatureService = sequenceFeatureService ?? null;
     this._playerService = playerService;
+    this._analysisState = analysisState ?? null;
     this._analyzeSettingsService = analyzeSettingsService;
     this._durationSec = audioBuffer.duration;
 
@@ -159,6 +170,10 @@ export default class LoudnessPane extends Component {
     );
     mountEl.innerHTML = `
         <div class="loudnessComponent__summary js-loudnessSummary">
+          <span class="loudnessComponent__metric loudnessComponent__metric--source">
+            <span class="loudnessComponent__metricLabel">Source</span>
+            <span class="loudnessComponent__metricValue js-loudnessSource">Source</span>
+          </span>
           <span class="loudnessComponent__metric">
             <span class="loudnessComponent__metricLabel">LUFS-I</span>
             <span class="loudnessComponent__metricValue js-lufsI">—</span>
@@ -215,6 +230,7 @@ export default class LoudnessPane extends Component {
 
     this._summaryEl = mountEl.querySelector(".js-loudnessSummary");
     this._statusEl = mountEl.querySelector(".js-loudnessStatus");
+    this._labelEl = mountEl.querySelector(".js-loudnessSource");
     this._stripsEl = mountEl.querySelector(".js-loudnessStrips");
     this._lufsCanvasWrap = mountEl.querySelector(".js-lufsCanvasWrap");
     this._f0CanvasWrap = mountEl.querySelector(".js-f0CanvasWrap");
@@ -286,54 +302,160 @@ export default class LoudnessPane extends Component {
       );
     }
 
-    void this._loadProfile();
+    this._updateLabel();
+    if (!this._analysisState) {
+      // A pane constructed directly (without the shared state that
+      // `LoudnessComponent` passes) still analyses its own services, through
+      // the same shared-state code path.
+      this._ownState = new LoudnessAnalysisState({
+        services: {
+          loudness: loudnessService,
+          sequence: sequenceFeatureService ?? null,
+        },
+      });
+      this._register({ dispose: () => this._ownState?.dispose() });
+      this._analysisState = this._ownState;
+    }
+    const state = this._analysisState;
+    this._register({
+      dispose: () => {
+        state.removeEventListener(
+          LOUDNESS_ANALYSIS_STATE_CHANGED,
+          this._onAnalysisStateChanged,
+        );
+        state.removeEventListener(
+          LOUDNESS_PROFILES_CHANGED,
+          this._onProfilesChanged,
+        );
+      },
+    });
+    state.addEventListener(
+      LOUDNESS_ANALYSIS_STATE_CHANGED,
+      this._onAnalysisStateChanged,
+    );
+    state.addEventListener(LOUDNESS_PROFILES_CHANGED, this._onProfilesChanged);
+    // The shared state owns the single analysis pass; mounting fullscreen joins
+    // it instead of running the services again.
+    this._applySharedStatus(state.snapshot);
+    this._applyProfiles(state.loudnessProfile, state.sequenceProfile);
+    void state.ensureLoaded();
   }
 
-  private async _loadProfile() {
-    const setStatus = (text: string) => {
-      if (this._statusEl) {
-        this._statusEl.textContent = text;
-        this._statusEl.style.display = text ? "block" : "none";
-      }
-    };
+  /** Shared state changed: repaint label/status and drop invalidated curves. */
+  private readonly _onAnalysisStateChanged = (event: Event): void => {
+    const snapshot = (event as CustomEvent<LoudnessAnalysisSnapshot>).detail;
+    if (!snapshot) {
+      return;
+    }
+    this._setLabelText(snapshot.label);
+    this._applySharedStatus(snapshot);
+  };
 
-    try {
-      setStatus("Analyzing loudness…");
-      const loudnessPromise = this._loudnessService.analyzeFileProfile();
-      const sequencePromise = this._sequenceFeatureService
-        ? this._sequenceFeatureService.analyzeProfile(undefined, (pct) => {
-            setStatus(`Analyzing features… ${Math.round(pct)}%`);
-          })
-        : Promise.resolve(null);
+  /** Fresh profiles (or null after an invalidation) from the shared state. */
+  private readonly _onProfilesChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<LoudnessProfilesSnapshot>).detail;
+    if (!detail) {
+      return;
+    }
+    this._applyProfiles(detail.loudness, detail.sequence);
+  };
 
-      const [profile, sequenceProfile] = await Promise.all([
-        loudnessPromise,
-        sequencePromise,
-      ]);
-
+  private _applyProfiles(
+    profile: LoudnessProfile | null,
+    sequenceProfile: SequenceFeatureProfile | null,
+  ): void {
+    if (profile) {
       this._profile = profile;
       this._displayShort = quinticBSplineSmooth(profile.shortTermLufs);
       this._displayMomentary = quinticBSplineSmooth(profile.momentaryLufs);
       this._updateSummary(profile);
-
-      if (sequenceProfile) {
-        this._sequenceProfile = sequenceProfile;
-        this._displayF0 = sequenceProfile.f0Hz;
-        this._displayOnset = quinticBSplineSmooth(sequenceProfile.onsetFlux);
-        this._f0Placeholder.classList.add("hidden");
-        this._onsetPlaceholder.classList.add("hidden");
-      } else {
-        this._sequenceProfile = null;
-        this._f0Placeholder.classList.remove("hidden");
-        this._onsetPlaceholder.classList.remove("hidden");
-      }
-
-      setStatus("");
-      this._draw();
-      this._updatePlayhead();
-    } catch {
-      setStatus("Could not analyze loudness.");
+    } else {
+      this._clearLoudness();
     }
+    if (sequenceProfile) {
+      this._sequenceProfile = sequenceProfile;
+      this._displayF0 = sequenceProfile.f0Hz;
+      this._displayOnset = quinticBSplineSmooth(sequenceProfile.onsetFlux);
+      this._f0Placeholder.classList.add("hidden");
+      this._onsetPlaceholder.classList.add("hidden");
+    } else {
+      this._clearSequence();
+    }
+    this._draw();
+    this._updatePlayhead();
+  }
+
+  private _setLabelText(label: string): void {
+    if (this._labelEl) {
+      this._labelEl.textContent = label;
+    }
+  }
+
+  /**
+   * Both panes render the same shared state, so the inline and fullscreen views
+   * can never show different labels or contradictory lane errors.
+   */
+  private _applySharedStatus(snapshot: LoudnessAnalysisSnapshot): void {
+    if (snapshot.loudnessStatus === "analyzing") {
+      // The previous source is gone; clear the numbers so they cannot be read
+      // as if they described the new program.
+      this._clearLoudness();
+    }
+    if (snapshot.sequenceStatus === "analyzing") {
+      this._clearSequence();
+    }
+    const parts: string[] = [];
+    if (snapshot.loudnessStatus === "analyzing") {
+      parts.push("Analyzing loudness…");
+    }
+    if (snapshot.sequenceMessage) {
+      parts.push(snapshot.sequenceMessage);
+    } else if (snapshot.loudnessMessage) {
+      parts.push(snapshot.loudnessMessage);
+    }
+    const text = parts.join(" · ");
+    if (this._statusEl) {
+      this._statusEl.textContent = text;
+      this._statusEl.style.display = text ? "block" : "none";
+    }
+    if (snapshot.sequenceStatus === "error") {
+      this._showSequenceUnavailable();
+    }
+    this._draw();
+    this._updatePlayhead();
+  }
+
+  private _clearLoudness(): void {
+    this._profile = null;
+    this._displayShort = new Float32Array(0);
+    this._displayMomentary = new Float32Array(0);
+    const set = (sel: string, text: string) => {
+      const el = this._summaryEl?.querySelector(sel);
+      if (el) {
+        el.textContent = text;
+      }
+    };
+    set(".js-lufsI", "—");
+    set(".js-lra", "—");
+    set(".js-plr", "—");
+    set(".js-maxTp", "—");
+  }
+
+  private _clearSequence(): void {
+    this._sequenceProfile = null;
+    this._displayF0 = new Float32Array(0);
+    this._displayOnset = new Float32Array(0);
+  }
+
+  private _showSequenceUnavailable(): void {
+    this._f0Placeholder.classList.remove("hidden");
+    this._onsetPlaceholder.classList.remove("hidden");
+  }
+
+  private _updateLabel(): void {
+    this._setLabelText(
+      this._analysisState?.label ?? this._loudnessService.analysisLabel,
+    );
   }
 
   private _updateSummary(profile: LoudnessProfile) {

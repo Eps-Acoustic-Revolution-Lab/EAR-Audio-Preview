@@ -1,18 +1,38 @@
 import HarmonicTimeline from "./harmonicTimeline";
 import type SequenceFeatureService from "../../services/sequenceFeatureService";
 import type AnalyzeSettingsService from "../../services/analyzeSettingsService";
+import { SEQUENCE_ANALYSIS_INVALIDATED } from "../../services/sequenceFeatureService";
 
-function fixture(analyze: jest.Mock, sampleRate = 44100) {
+interface FakeService extends EventTarget {
+  analyzeHarmonics: jest.Mock;
+}
+
+function fixture(analyze: jest.Mock, sampleRate = 44100, withEvents = false) {
   const mount = document.createElement("div");
   const settings = Object.assign(new EventTarget(), { minTime: 0, maxTime: 1 });
+  const service = withEvents
+    ? Object.assign(new EventTarget(), { analyzeHarmonics: analyze })
+    : { analyzeHarmonics: analyze };
   const component = new HarmonicTimeline(
     mount,
-    { analyzeHarmonics: analyze } as unknown as SequenceFeatureService,
+    service as unknown as SequenceFeatureService,
     settings as AnalyzeSettingsService,
     1,
     sampleRate,
   );
   return { mount, component, button: mount.querySelector("button")! };
+}
+
+function harmonicProfile() {
+  return {
+    harmonic: {
+      chroma: new Float32Array(12).fill(0.5),
+      chromaTimeSec: new Float32Array([0, 0.5]),
+      melodyHz: new Float32Array([440, Number.NaN]),
+      melodyConfidence: new Float32Array([1, 0]),
+      melodyHopSec: 0.5,
+    },
+  };
 }
 
 test("does not analyze until requested and permits retry after a failed analysis", async () => {
@@ -54,4 +74,34 @@ test("late completion after disposal cannot resurrect the timeline", async () =>
   await Promise.resolve();
   await Promise.resolve();
   expect(mount.children).toHaveLength(0);
+});
+
+test("a parameter change clears chroma/melody and waits for a new click", async () => {
+  const analyze = jest.fn().mockResolvedValue(harmonicProfile());
+  const { mount, component, button } = fixture(analyze, 44100, true);
+  button.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(button.textContent).toBe("Chroma & melody analyzed");
+  expect(mount.querySelector("canvas")?.hasAttribute("hidden")).toBe(false);
+
+  // The shared service announces that the render changed.
+  const service = (component as unknown as { _service: FakeService })._service;
+  service.dispatchEvent(
+    new CustomEvent(SEQUENCE_ANALYSIS_INVALIDATED, {
+      detail: { revision: 3 },
+    }),
+  );
+
+  expect(button.textContent).toBe("Analyze chroma & melody");
+  expect(mount.querySelector("canvas")?.hasAttribute("hidden")).toBe(true);
+  expect(mount.textContent).toContain("Parameters changed");
+  // Nothing recomputes on its own.
+  expect(analyze).toHaveBeenCalledTimes(1);
+
+  button.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(analyze).toHaveBeenCalledTimes(2);
+  component.dispose();
 });

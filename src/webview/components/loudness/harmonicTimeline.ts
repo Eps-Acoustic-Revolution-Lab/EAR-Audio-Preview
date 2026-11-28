@@ -6,6 +6,10 @@ import {
   type HarmonicProfile,
   harmonicUnavailableReason,
 } from "../../../shared/harmonicFeatureCompute";
+import {
+  SEQUENCE_ANALYSIS_INVALIDATED,
+  type SequenceAnalysisInvalidatedDetail,
+} from "../../services/sequenceFeatureService";
 import "./harmonicTimeline.css";
 
 const pitchClasses = [
@@ -54,6 +58,29 @@ export default class HarmonicTimeline extends Component {
     this._addEventlistener(this._button, "click", () => {
       void this._analyze();
     });
+    // Optional data is not carried across a monitor parameter change: chroma
+    // and melody describe one exact render, so they are cleared and only
+    // recomputed when the user asks again.
+    if (typeof this._service.addEventListener === "function") {
+      this._addEventlistener(this._service, SEQUENCE_ANALYSIS_INVALIDATED, ((
+        event: Event,
+      ) => {
+        const detail = (
+          event as CustomEvent<SequenceAnalysisInvalidatedDetail | undefined>
+        ).detail;
+        if (!this._profile) {
+          return;
+        }
+        this._profile = null;
+        this._canvas.hidden = true;
+        this._button.disabled = !!reason;
+        this._button.textContent = "Analyze chroma & melody";
+        this._status.textContent =
+          detail && Number.isFinite(detail.revision)
+            ? "Parameters changed. Analyze chroma & melody again."
+            : "Analyze chroma & melody again.";
+      }) as EventListener);
+    }
     this._addEventlistener(_settings, EventType.AS_UPDATE_MIN_TIME, () =>
       this.redraw(),
     );
