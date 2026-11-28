@@ -63,6 +63,7 @@ function mountComponent(channels: number, labels?: string[]) {
   );
   return {
     component,
+    editExportSettings,
     dispose: () => {
       component.dispose();
       editListenService.dispose();
@@ -146,6 +147,92 @@ describe("EditExportComponent raw multichannel preview", () => {
         document.querySelectorAll<HTMLElement>(".editExport__lane"),
       ).map((lane) => lane.dataset.channelIndex),
     ).toEqual(["0", "1", "2", "3"]);
+    dispose();
+  });
+
+  test("setRawChannelLabels retags existing lanes without rebuilding the preview", () => {
+    const { dispose, component, editExportSettings } = mountComponent(4, [
+      "W",
+      "Y",
+      "Z",
+      "X",
+    ]);
+    editExportSettings.setRegion(0.02, 0.06);
+    const lanes = Array.from(
+      document.querySelectorAll<HTMLElement>(".editExport__lane"),
+    );
+    const canvases = lanes.map((lane) =>
+      lane.querySelector<HTMLCanvasElement>(".mainCanvas"),
+    );
+    const axes = lanes.map((lane) =>
+      lane.querySelector<HTMLCanvasElement>(".axisCanvas"),
+    );
+    const band = document.querySelector<HTMLElement>(
+      ".editExport__lanes .figureSelection__band",
+    );
+    const bandStyle = band.getAttribute("style");
+    const scrollTop = (() => {
+      const mount = document.querySelector<HTMLElement>(
+        ".editExport__waveMount",
+      );
+      mount.scrollTop = 48;
+      return mount.scrollTop;
+    })();
+    expect(laneLabels()).toEqual(["W", "Y", "Z", "X"]);
+
+    component.setRawChannelLabels(["W", "X", "Y", "Z"]);
+
+    expect(laneLabels()).toEqual(["W", "X", "Y", "Z"]);
+    expect(lanes.map((lane) => lane.dataset.channelLabel)).toEqual([
+      "W",
+      "X",
+      "Y",
+      "Z",
+    ]);
+    // Scrollable mount class (and thus its scroll state) is untouched.
+    expect(
+      document
+        .querySelector(".editExport__waveMount")
+        .classList.contains("editExport__waveMount--multichannel"),
+    ).toBe(true);
+    // Same DOM nodes: no waveform/overlay rebuild, region band and scroll kept.
+    expect(
+      Array.from(document.querySelectorAll<HTMLElement>(".editExport__lane")),
+    ).toEqual(lanes);
+    lanes.forEach((lane, index) => {
+      expect(lane.querySelector<HTMLCanvasElement>(".mainCanvas")).toBe(
+        canvases[index],
+      );
+      expect(lane.querySelector<HTMLCanvasElement>(".axisCanvas")).toBe(
+        axes[index],
+      );
+    });
+    expect(
+      document.querySelector(".editExport__lanes .figureSelection__band"),
+    ).toBe(band);
+    expect(band.getAttribute("style")).toBe(bandStyle);
+    expect(
+      document.querySelector<HTMLElement>(".editExport__waveMount").scrollTop,
+    ).toBe(scrollTop);
+    expect(editExportSettings.regionStartSec).toBeCloseTo(0.02, 6);
+    expect(editExportSettings.regionEndSec).toBeCloseTo(0.06, 6);
+
+    component.setRawChannelLabels(null);
+
+    expect(laneLabels()).toEqual(["ch1", "ch2", "ch3", "ch4"]);
+    expect(
+      Array.from(document.querySelectorAll<HTMLElement>(".editExport__lane")),
+    ).toEqual(lanes);
+    expect(
+      document.querySelector<HTMLElement>(".editExport__waveMount").scrollTop,
+    ).toBe(scrollTop);
+    dispose();
+  });
+
+  test("blank labels fall back per lane when updating after mount", () => {
+    const { dispose, component } = mountComponent(4, ["W", "Y", "Z", "X"]);
+    component.setRawChannelLabels(["W", "", "  ", "Q"]);
+    expect(laneLabels()).toEqual(["W", "ch2", "ch3", "Q"]);
     dispose();
   });
 });

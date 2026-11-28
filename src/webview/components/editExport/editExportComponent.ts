@@ -84,6 +84,7 @@ export default class EditExportComponent extends Component {
   public static readonly MULTICHANNEL_LANE_HEIGHT_PX = 72;
 
   private _audioBuffer: AudioBuffer;
+  private _rawChannelLabels: readonly string[] | null = null;
   private _editExportSettings: EditExportSettingsService;
   private _editListenService: EditListenService;
   private _playerSettings: PlayerSettingsService;
@@ -124,10 +125,11 @@ export default class EditExportComponent extends Component {
     private readonly _sourceBitDepth: number | null = null,
     private readonly _headphoneEq?: HeadphoneEqSettingsService,
     /** Optional raw channel labels (e.g. W/Y/Z/X) supplied by integration. */
-    private readonly _rawChannelLabels: readonly string[] | null = null,
+    rawChannelLabels: readonly string[] | null = null,
   ) {
     super();
     this._audioBuffer = audioBuffer;
+    this._rawChannelLabels = rawChannelLabels ? [...rawChannelLabels] : null;
     this._editExportSettings = editExportSettingsService;
     this._editListenService = editListenService;
     this._playerSettings = playerSettingsService;
@@ -348,6 +350,33 @@ export default class EditExportComponent extends Component {
   public channelLabel(index: number): string {
     const supplied = this._rawChannelLabels?.[index];
     return supplied && supplied.trim() ? supplied : `ch${index + 1}`;
+  }
+
+  /**
+   * Replace raw channel labels after mount. Only existing lane tags are
+   * rewritten, so canvases, the shared region overlay and scroll are kept;
+   * labels outside a raw multichannel preview are ignored.
+   */
+  public setRawChannelLabels(labels: readonly string[] | null): void {
+    this._rawChannelLabels = labels ? [...labels] : null;
+    if (!this.multichannel) {
+      return;
+    }
+    const lanes = Array.from(
+      this._waveMount.querySelectorAll<HTMLElement>(".editExport__lane"),
+    );
+    for (const lane of lanes) {
+      const index = Number(lane.dataset.channelIndex);
+      if (!Number.isInteger(index) || index < 0) {
+        continue;
+      }
+      const label = this.channelLabel(index);
+      lane.dataset.channelLabel = label;
+      const tag = lane.querySelector<HTMLElement>(".editExport__laneLabel");
+      if (tag) {
+        tag.textContent = label;
+      }
+    }
   }
 
   public get multichannel() {
