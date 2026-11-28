@@ -346,6 +346,18 @@ export class AudioPreviewEditorProvider
               ),
             )
             .toString(),
+          // Packaged local copy of classic Omnitone 1.3.0; no network HRIRs and
+          // no new host message type — it rides the existing CONFIG payload.
+          omnitoneUri: webview
+            .asWebviewUri(
+              vscode.Uri.joinPath(
+                this._context.extensionUri,
+                "third-party",
+                "omnitone",
+                "omnitone.min.js",
+              ),
+            )
+            .toString(),
         };
         this.postMessage(webview, {
           type: ExtMessageType.CONFIG,

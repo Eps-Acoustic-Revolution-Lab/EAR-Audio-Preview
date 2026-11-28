@@ -42,15 +42,20 @@ export const groups = [
     matches: /^src\/webview\/utils\//,
   },
   {
+    name: "types",
+    description: "Shared webview state contracts and validators",
+    matches: /^src\/webview\/types\//,
+  },
+  {
     name: "codecs",
     description: "Audio decoding and encoding",
     matches: /^(src\/webview\/decoders\/|src\/webview\/encoder\.)/,
   },
   {
     name: "contracts",
-    description: "Message protocol and repository policy",
+    description: "Message protocol, event names and repository policy",
     matches:
-      /^src\/(message\.contract|eslintPolicy)\.|^src\/webview\/service\./,
+      /^src\/(message\.contract|eslintPolicy)\.|^src\/webview\/(service|events)\./,
   },
   {
     name: "integration",

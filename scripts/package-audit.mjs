@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 if (!args[0]) {
@@ -75,12 +77,73 @@ for (const entry of [
   "third-party/aac/GPL-3.0.txt",
   "third-party/aac/aac-0.1.3.tgz",
   "third-party/aac/av-0.4.9.tgz",
+  "third-party/omnitone/omnitone.min.js",
+  "third-party/omnitone/NOTICE.md",
+  "third-party/omnitone/Apache-2.0.txt",
+  "third-party/omnitone/LICENSE-pano-player.txt",
 ]) {
   assert.ok(
     files.some((f) => f.path === `extension/${entry}`),
     `Missing runtime entry: ${entry}`,
   );
 }
+
+/**
+ * The vendored classic Omnitone script and its notices must ship together, and
+ * the shipped script must still be the byte-identical upstream 1.3.0 build that
+ * `third-party/omnitone/NOTICE.md` pins. Replacing the file without updating the
+ * recorded SHA-256 (or the other way round) fails here instead of reaching users.
+ */
+const omnitoneEntries = files.filter((f) =>
+  /^extension\/third-party\/omnitone\//.test(f.path),
+);
+assert.equal(
+  omnitoneEntries.length,
+  4,
+  `third-party/omnitone must ship exactly 4 files; found ${omnitoneEntries
+    .map((f) => f.path)
+    .join(", ")}`,
+);
+const omnitoneDir = fileURLToPath(
+  new URL("../third-party/omnitone/", import.meta.url),
+);
+const omnitoneScriptPath = path.join(omnitoneDir, "omnitone.min.js");
+const omnitoneBytes = fs.readFileSync(omnitoneScriptPath);
+const omnitoneDigest = crypto
+  .createHash("sha256")
+  .update(omnitoneBytes)
+  .digest("hex");
+const omnitoneNotice = fs.readFileSync(
+  path.join(omnitoneDir, "NOTICE.md"),
+  "utf8",
+);
+assert.match(
+  omnitoneNotice,
+  /Apache-2\.0/,
+  "Omnitone NOTICE.md must state the Apache-2.0 licence",
+);
+assert.match(
+  omnitoneNotice,
+  /embedded[^\n]*HRIR/i,
+  "Omnitone NOTICE.md must document the embedded HRIR filters",
+);
+assert.ok(
+  omnitoneNotice.includes(omnitoneDigest),
+  `Omnitone NOTICE.md must pin the vendored script SHA-256 (${omnitoneDigest})`,
+);
+assert.match(
+  omnitoneBytes.subarray(0, 400).toString("utf8"),
+  /Apache License/,
+  "Vendored Omnitone script must retain its Apache-2.0 header",
+);
+const shippedOmnitoneScript = files.find(
+  (f) => f.path === "extension/third-party/omnitone/omnitone.min.js",
+);
+assert.equal(
+  shippedOmnitoneScript?.installedBytes,
+  omnitoneBytes.length,
+  "Shipped Omnitone script size must match the pinned vendored file",
+);
 const report = {
   package: path.basename(args[0]),
   archiveBytes: archive.length,
