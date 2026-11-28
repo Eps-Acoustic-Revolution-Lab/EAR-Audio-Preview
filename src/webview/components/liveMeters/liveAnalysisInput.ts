@@ -1,4 +1,5 @@
 import type { AnalysisAnalyser } from "../../../sdk/core";
+import type { FoaPlaybackRoute } from "../../types/foaMonitor";
 
 export interface LivePlayback extends EventTarget {
   readonly isPlaying: boolean;
@@ -7,6 +8,13 @@ export interface LivePlayback extends EventTarget {
   acquireFftSize?(size: number): () => void;
   readonly hearingProtectionActive?: boolean;
   setHearingProtectionActive?(active: boolean): void;
+  /**
+   * Live FOA program, when the host owns one. Mono/stereo playback and the
+   * standalone SDK/comparison sources leave this undefined, which is why their
+   * meters render no route badge.
+   */
+  readonly foaRoute?: FoaPlaybackRoute | null;
+  retryFoaBinaural?(): void;
 }
 /** Display-only settings shared by EAR and standalone visualizations. */
 export interface LiveSettings extends EventTarget {

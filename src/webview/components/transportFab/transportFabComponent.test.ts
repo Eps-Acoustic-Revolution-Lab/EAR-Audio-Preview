@@ -15,8 +15,8 @@ describe("transportFabComponent", () => {
     document.body.innerHTML = '<div id="transportDock"></div>';
     const audioContext = createAudioContext(44100);
     const audioBuffer = new MockAudioBuffer(
-      44100,
       2,
+      44100,
       44100,
     ) as unknown as AudioBuffer;
     const playerSettings = PlayerSettingsService.fromDefaultSetting(

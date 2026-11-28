@@ -5,6 +5,7 @@ import type { LiveSettings } from "./liveAnalysisInput";
 import GoniometerComponent from "./goniometerComponent";
 import SpectralAnalyzerComponent from "./spectralAnalyzerComponent";
 import PhaseCorrelationSpectrumComponent from "./phaseCorrelationSpectrumComponent";
+import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
 
 const minPaneHeight = 120;
 const minPaneWidth = 100;
@@ -64,12 +65,14 @@ export default class LiveAnalysisComponent extends Component {
 
     containerEl.innerHTML = `
       <div class="liveAnalysisComponent" id="liveAnalysisInner">
+        <div class="liveAnalysis__routeMount" data-foa-route-mount-inline></div>
         <div class="liveAnalysis__goniometer" id="gonioWrap">${gonioRowHtml}</div>
         <div class="liveAnalysis__resizeHandle" id="liveResizeHandle" aria-hidden="true"></div>
         <div class="liveAnalysis__spectrum" id="spectrumWrap"></div>
       </div>
       <div class="liveAnalysis__overlay hidden" id="liveOverlay">
         <div class="liveAnalysisComponent liveAnalysisComponent--overlay" id="liveOverlayInner">
+          <div class="liveAnalysis__routeMount" data-foa-route-mount-overlay></div>
           <div class="liveAnalysis__goniometer" id="overlayGonioWrap">${gonioRowHtml}</div>
           <div class="liveAnalysis__resizeHandle" id="overlayHandle" aria-hidden="true"></div>
           <div class="liveAnalysis__spectrum" id="overlaySpectrumWrap"></div>
@@ -175,6 +178,26 @@ export default class LiveAnalysisComponent extends Component {
     );
 
     this._applyAllLayout();
+
+    // Route badges for the inline pane and the fullscreen overlay. The
+    // comparison view passes a plain playback port with no `foaRoute`, so both
+    // badges stay hidden there (and in the SDK) without any conditional wiring.
+    const inlineRouteMount = containerEl.querySelector(
+      "[data-foa-route-mount-inline]",
+    ) as HTMLElement | null;
+    if (inlineRouteMount) {
+      this._register(
+        new FoaRouteBadgeComponent(inlineRouteMount, playerService),
+      );
+    }
+    const overlayRouteMount = containerEl.querySelector(
+      "[data-foa-route-mount-overlay]",
+    ) as HTMLElement | null;
+    if (overlayRouteMount) {
+      this._register(
+        new FoaRouteBadgeComponent(overlayRouteMount, playerService),
+      );
+    }
 
     this._initRowResizeHandle(this._rowHandle, "inline");
     this._initRowResizeHandle(this._overlayRowHandle, "overlay");

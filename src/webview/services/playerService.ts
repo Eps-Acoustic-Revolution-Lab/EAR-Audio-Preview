@@ -17,6 +17,59 @@ import type { EditListenMode } from "./editExportSettingsService";
 import type HeadphoneEqSettingsService from "./headphoneEqSettingsService";
 import { createEqChain, disposeEqNodes } from "./headphoneEqService";
 import type { ISeekTransport } from "./transportInterface";
+import {
+  FoaMonitorGraph,
+  connectFoaStereoOutput,
+  type FoaRenderGraphOptions,
+} from "../utils/foaRenderGraph";
+import {
+  resolveWebviewNonce,
+  setOmnitoneScriptUri,
+} from "../utils/omnitoneLoader";
+import {
+  FOA_MONITOR_CHANNEL_COUNT,
+  foaRoute,
+  type FoaPlaybackRoute,
+  type FoaPlaybackRouteStage,
+} from "../types/foaMonitor";
+
+/**
+ * Builds the FOA monitor graph for one playback session.
+ *
+ * Production uses {@link FoaMonitorGraph}; tests inject a fake factory so the
+ * routing decisions (attach / detach / crossfade / fallback) can be asserted
+ * without a real Web Audio implementation.
+ */
+export type FoaMonitorGraphFactory = (
+  options: FoaRenderGraphOptions,
+) => FoaMonitorGraph;
+
+/** Optional constructor seams; omitted by every existing caller. */
+export interface PlayerServiceOptions {
+  /** Override the FOA graph factory (tests, alternative renderers). */
+  foaGraphFactory?: FoaMonitorGraphFactory;
+  /**
+   * Webview URI of the vendored Omnitone script (`CONFIG.omnitoneUri`).
+   *
+   * When set, it is published to the shared loader once, so the binaural
+   * renderer can be built. When omitted, the loader keeps whatever URI the host
+   * already configured; if there is none, binaural reports `unavailable` and
+   * the stereo decode keeps playing — never silence.
+   */
+  omnitoneScriptUri?: string | null;
+}
+
+/**
+ * Where the playable source currently goes.
+ *
+ * - `direct`  — the pre-FOA path (source → EQ/HPF/LPF/gain), also used by a
+ *   4-channel source while the monitor is off.
+ * - `foa`     — the source feeds the monitor, whose decoded L/R pair feeds the
+ *   same downstream chain.
+ * - `bypass`  — the Processed edit-listen render. It is an offline product and
+ *   the export never includes FOA, so monitoring it would be misleading.
+ */
+type ProgramPath = "direct" | "foa" | "bypass";
 
 export default class PlayerService extends Service implements ISeekTransport {
   private _audioContext: AudioContext;
@@ -138,14 +191,54 @@ export default class PlayerService extends Service implements ISeekTransport {
   /** Bumps on each gain-routing reconnect to ignore stale async worklet callbacks. */
   private _gainConnectGeneration = 0;
 
+  // ─── FOA monitor (v0.7.0) ──────────────────────────────────────────────────
+  private readonly _foaGraphFactory: FoaMonitorGraphFactory;
+  /** Lazy monitor graph; only allocated for a 4-channel document with FOA on. */
+  private _foaGraph: FoaMonitorGraph | null = null;
+  /** Which program the chain head is fed by. */
+  private _programPath: ProgramPath = "direct";
+  /** Last published route, so identical states do not re-emit or reset meters. */
+  private _foaRoute: FoaPlaybackRoute | null = null;
+  /** Async binaural work is only applied if this token is still current. */
+  private _foaLoadGeneration = 0;
+  /** Source node currently connected to the monitor input, for teardown. */
+  private _foaFedSource: AudioBufferSourceNode | null = null;
+  /** Stereo merger that carries the monitor's L/R pair into the chain head. */
+  private _foaOutputMerger: ChannelMergerNode | null = null;
+  /**
+   * Monotonic counter for the source node. `pause()` / natural end bump it so a
+   * binaural `initialize()` that resolves afterwards cannot resurrect audio.
+   */
+  private _sourceGeneration = 0;
+  /** Buffer decoded for this session (processed loop buffer during edit listen). */
+  private _programBuffer: AudioBuffer | null = null;
+  /** First node of the downstream chain (EQ input / HPF / LPF / gain). */
+  private _programHeadNode: AudioNode | null = null;
+  /** Reason attached to a failed binaural route (`unavailable` only). */
+  private _foaRouteDetail: string | undefined;
+  /** A binaural attempt failed; the flag holds until a retry or mode change. */
+  private _foaBinauralFailed = false;
+  /** Program that was audible before the failed binaural attempt. */
+  private _foaFallback: "raw" | "stereo" = "raw";
+
   constructor(
     audioContext: AudioContext,
     audioBuffer: AudioBuffer,
     playerSettingsService: PlayerSettingsService,
     analyzeSettingsService: AnalyzeSettingsService,
     headphoneEqSettings?: HeadphoneEqSettingsService,
+    options?: PlayerServiceOptions,
   ) {
     super();
+    this._foaGraphFactory =
+      options?.foaGraphFactory ?? ((opts) => new FoaMonitorGraph(opts));
+    // Publish the packaged script URI through the shared loader. The host reads
+    // it from the existing CONFIG payload; passing it here keeps `webview.ts`
+    // free of FOA-specific wiring, and a missing URI simply leaves binaural
+    // unavailable (stereo decode still plays).
+    if (options?.omnitoneScriptUri) {
+      setOmnitoneScriptUri(options.omnitoneScriptUri);
+    }
     this._audioContext = audioContext;
     this._audioBuffer = audioBuffer;
     this._playerSettingsService = playerSettingsService;
@@ -259,6 +352,14 @@ export default class PlayerService extends Service implements ISeekTransport {
       EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
       onLiveToggle,
     );
+
+    // FOA monitor selection/pose. Mode, order, normalization and pose are all
+    // in-place graph updates: none of them may restart the source or move the
+    // cue, so this deliberately does not reuse the `applyFilters` path.
+    this._playerSettingsService.addEventListener(
+      EventType.PS_UPDATE_FOA_MONITOR,
+      () => this._applyFoaSettings(),
+    );
   }
 
   /** Returns the live analyser pair, or null when the live graph is not active. */
@@ -285,6 +386,22 @@ export default class PlayerService extends Service implements ISeekTransport {
 
   public get audioContext(): AudioContext {
     return this._audioContext;
+  }
+
+  /** Current live FOA route snapshot, or null when no monitor is running. */
+  public get foaRoute(): FoaPlaybackRoute | null {
+    return this._foaRoute;
+  }
+
+  /**
+   * Monitor program that is actually audible.
+   *
+   * A 4-channel document with the monitor `off` (or a document that is not
+   * 4-channel at all) is listening to the untouched source channels, which the
+   * UI reports as `source`.
+   */
+  public get effectiveFoaStage(): FoaPlaybackRouteStage {
+    return this._foaGraph?.stage ?? "source";
   }
 
   public get sampleRate(): number {
@@ -369,6 +486,437 @@ export default class PlayerService extends Service implements ISeekTransport {
   // ─── Private graph helpers ─────────────────────────────────────────────────
 
   private _monitorBandNodes: AudioNode[] = [];
+
+  // ─── FOA monitor helpers ───────────────────────────────────────────────────
+
+  /** Decoded channel count of the buffer currently loaded for playback. */
+  private _programChannelCount(): number {
+    return (
+      this._programBuffer?.numberOfChannels ??
+      this._audioBuffer.numberOfChannels
+    );
+  }
+
+  /**
+   * `true` when this playback session must be auditioned through the monitor.
+   *
+   * Only an exactly four-channel program with a selected monitor program
+   * qualifies. A 4-channel file is not ambisonic by construction, so the user
+   * has to opt in; every other channel count keeps the untouched path.
+   */
+  private _shouldUseFoa(channels = this._programChannelCount()): boolean {
+    return (
+      channels === FOA_MONITOR_CHANNEL_COUNT &&
+      this._playerSettingsService.canUseFoaMonitor &&
+      this._playerSettingsService.foaMonitorSettings.mode !== "off"
+    );
+  }
+
+  /** Create the monitor graph for this context on first use. */
+  private _ensureFoaGraph(): FoaMonitorGraph {
+    if (this._foaGraph) {
+      return this._foaGraph;
+    }
+    const settings = this._playerSettingsService.foaMonitorSettings;
+    const graph = this._foaGraphFactory({
+      context: this._audioContext,
+      mode: settings.mode,
+      order: settings.order,
+      normalization: settings.normalization,
+      yawDeg: settings.yawDeg,
+      pitchDeg: settings.pitchDeg,
+      realtime: true,
+      createOmnitone: (context) =>
+        FoaMonitorGraph.fromPackagedScript(context, {
+          nonce: resolveWebviewNonce(),
+        }),
+    });
+    this._foaGraph = graph;
+    return graph;
+  }
+
+  /** Release the monitor graph and every node/renderer it owns. */
+  private _disposeFoaGraph(): void {
+    this._foaLoadGeneration++;
+    this._foaFedSource = null;
+    this._detachFoaOutput();
+    const graph = this._foaGraph;
+    this._foaGraph = null;
+    if (!graph) {
+      return;
+    }
+    try {
+      graph.dispose();
+    } catch {
+      /* teardown must never break playback */
+    }
+  }
+
+  /** Drop the stereo merger that carried the monitor into the chain head. */
+  private _detachFoaOutput(): void {
+    const merger = this._foaOutputMerger;
+    this._foaOutputMerger = null;
+    if (!merger) {
+      return;
+    }
+    try {
+      merger.disconnect();
+    } catch {
+      /* already detached */
+    }
+  }
+
+  /**
+   * Connect the monitor's L/R pair into the chain head, exactly once per graph.
+   *
+   * Re-running this would connect `left`/`right` to a second merger while the
+   * first is still attached, so the existing merger is reused instead.
+   */
+  private _attachFoaOutput(graph: FoaMonitorGraph, head: AudioNode): void {
+    if (this._foaOutputMerger) {
+      return;
+    }
+    const merger = connectFoaStereoOutput(graph);
+    this._foaOutputMerger = merger;
+    merger.connect(head);
+  }
+
+  /**
+   * Route the live source into either the monitor or the untouched chain head.
+   *
+   * This only moves connections; the source keeps its clock and cue, so mode,
+   * order, normalization and pose changes never restart playback.
+   */
+  private _routeSourceToProgram(): void {
+    const source = this._source;
+    const head = this._programHeadNode;
+    if (!source || !head) {
+      return;
+    }
+    const channels = this._programChannelCount();
+    const useFoa = this._shouldUseFoa(channels);
+
+    try {
+      source.disconnect();
+    } catch {
+      /* already detached */
+    }
+
+    if (!useFoa) {
+      this._programPath = "direct";
+      this._foaFedSource = null;
+      this._disposeFoaGraph();
+      source.connect(head);
+      return;
+    }
+
+    const graph = this._ensureFoaGraph();
+    this._attachFoaOutput(graph, head);
+    source.connect(graph.input);
+    this._programPath = "foa";
+    this._foaFedSource = source;
+    // The graph starts loading binaural in its constructor when asked to; own
+    // the promise here so the route publication and stale-result guard apply to
+    // the very first play as well as to later mode changes.
+    if (graph.mode === "binaural") {
+      this._prepareFoaBinaural(graph);
+    }
+  }
+
+  /**
+   * Connect the live source straight to the chain head (pre-FOA behaviour).
+   *
+   * Used for the Processed edit-listen loop, which is an offline product and is
+   * therefore never monitored, and for every non-FOA program.
+   */
+  private _routeSourceDirect(
+    head: AudioNode,
+    path: ProgramPath = "direct",
+  ): void {
+    this._programPath = path;
+    this._disposeFoaGraph();
+    if (this._source) {
+      try {
+        this._source.disconnect();
+      } catch {
+        /* already detached */
+      }
+      this._source.connect(head);
+    }
+  }
+
+  /**
+   * Apply the current FOA settings to the running graph.
+   *
+   * Layout and pose are in-place updates and mode is retargeted with the core's
+   * 10 ms complementary fade, so nothing here rebuilds the source or the cue.
+   */
+  private _applyFoaSettings(): void {
+    if (this._isDisposed) {
+      return;
+    }
+    const settings = this._playerSettingsService.foaMonitorSettings;
+    const channels = this._programChannelCount();
+
+    if (this._programPath === "bypass") {
+      // A processed preview is an export product; keep its path and only
+      // refresh the readout so the UI can explain why no monitor is running.
+      this._publishFoaRoute();
+      return;
+    }
+
+    if (!this._shouldUseFoa(channels)) {
+      if (this._programPath === "foa" && this._source) {
+        this._routeSourceToProgram();
+      } else {
+        this._disposeFoaGraph();
+        this._programPath = "direct";
+      }
+      this._publishFoaRoute();
+      return;
+    }
+
+    // Idle documents keep no monitor nodes: the graph is built by play(), which
+    // is also the point where the decoded program and its channel count exist.
+    if (!this._source || !this._programHeadNode) {
+      this._disposeFoaGraph();
+      this._publishFoaRoute();
+      return;
+    }
+
+    if (this._programPath !== "foa" || !this._foaGraph) {
+      // Entering the monitor from the raw path: rebuild with current settings,
+      // then move only the connection (the source keeps its clock and cue).
+      this._routeSourceToProgram();
+      this._publishFoaRoute();
+      return;
+    }
+
+    const graph = this._foaGraph;
+    graph.setLayout(settings.order, settings.normalization);
+    graph.setPose(settings.yawDeg, settings.pitchDeg);
+    if (graph.mode !== settings.mode) {
+      // Remember what was audible so a failed binaural load can restore it.
+      if (
+        settings.mode === "binaural" &&
+        this._programPath === "foa" &&
+        graph.mode === "stereo"
+      ) {
+        this._foaFallback = "stereo";
+      } else if (settings.mode === "binaural" && this._programPath !== "foa") {
+        this._foaFallback = "raw";
+      }
+      graph.setMode(settings.mode);
+      this._foaRouteDetail = undefined;
+      this._foaBinauralFailed = false;
+      // Leaving Binaural invalidates an in-flight load: the user asked for a
+      // different program, so a late success must not flip the route back.
+      if (settings.mode !== "binaural") {
+        this._foaLoadGeneration++;
+      }
+    }
+    if (settings.mode === "binaural") {
+      this._prepareFoaBinaural(graph);
+    }
+    this._publishFoaRoute();
+  }
+
+  /**
+   * Start (or retry) the binaural branch.
+   *
+   * Stereo stays audible for the whole load, and a failure leaves the working
+   * stereo decode at unity. The generation check drops results that arrive
+   * after the source, the graph or the mode changed.
+   */
+  private _prepareFoaBinaural(graph: FoaMonitorGraph, force = false): void {
+    if (!graph) {
+      return;
+    }
+    // `prepareBinaural()` is idempotent in the core, so only skip the calls
+    // that cannot make progress: an already-audible render, or a failure that
+    // only `retryFoaBinaural()` may restart (`force`).
+    if (
+      !force &&
+      (graph.stage === "binaural" || graph.stage === "unavailable")
+    ) {
+      return;
+    }
+    const generation = ++this._foaLoadGeneration;
+    const sourceGeneration = this._sourceGeneration;
+    void graph.prepareBinaural().then((ready) => {
+      if (
+        this._isDisposed ||
+        generation !== this._foaLoadGeneration ||
+        sourceGeneration !== this._sourceGeneration ||
+        graph !== this._foaGraph
+      ) {
+        return;
+      }
+      if (!ready) {
+        this._foaBinauralFailed = true;
+        this._foaRouteDetail =
+          "Binaural renderer unavailable — staying on the stereo decode.";
+        if (this._foaFallback === "raw") {
+          // Nothing FOA was audible before this attempt: hand the source back
+          // to its original path instead of leaving it on a decode the user
+          // never asked for. The graph goes away; retry rebuilds it.
+          this._foaRouteDetail =
+            "Binaural renderer unavailable — playing the four channels " +
+            "unchanged.";
+          this._disposeFoaGraph();
+          this._programPath = "direct";
+          const head = this._programHeadNode;
+          if (this._source && head) {
+            try {
+              this._source.disconnect();
+            } catch {
+              /* already detached */
+            }
+            this._source.connect(head);
+          }
+        }
+        this._publishFoaRoute();
+        return;
+      }
+      this._foaBinauralFailed = false;
+      this._foaRouteDetail = undefined;
+      this._publishFoaRoute();
+    });
+  }
+
+  /** Public retry for a failed binaural load (route badge / settings panel). */
+  public retryFoaBinaural(): void {
+    if (this._isDisposed) {
+      return;
+    }
+    const settings = this._playerSettingsService.foaMonitorSettings;
+    if (settings.mode !== "binaural" || this._programPath === "bypass") {
+      return;
+    }
+    this._foaBinauralFailed = false;
+    this._foaRouteDetail = undefined;
+
+    // The failed attempt may have released the graph (raw fallback); rebuild
+    // from the current settings and re-attach without restarting the source.
+    const graph =
+      this._foaGraph ??
+      (this._source && this._programHeadNode
+        ? (this._routeSourceToProgram(), this._foaGraph)
+        : this._ensureFoaGraph());
+    if (graph) {
+      this._prepareFoaBinaural(graph, true);
+    }
+    this._publishFoaRoute();
+  }
+
+  /** Effective audible program, with `loading` folding onto the still-audible one. */
+  private _effectiveProgram(
+    stage: FoaPlaybackRouteStage | null,
+  ): "source" | "stereo" | "binaural" {
+    if (!stage) {
+      return "source";
+    }
+    switch (stage) {
+      case "binaural":
+        return "binaural";
+      case "loading":
+        // Stereo stays audible while HRIRs load.
+        return "stereo";
+      case "unavailable":
+        // A failed binaural attempt falls back to whatever was audible before.
+        return this._foaFallback === "raw" ? "source" : "stereo";
+      case "stereo":
+        return "stereo";
+      default:
+        return "source";
+    }
+  }
+
+  /** Stable identity of a route: pose alone must not re-emit or reset meters. */
+  private _foaRouteKey(route: FoaPlaybackRoute): string {
+    return [
+      route.stage,
+      route.channelCount,
+      route.settings.mode,
+      route.settings.order,
+      route.settings.normalization,
+      route.detail ?? "",
+    ].join("|");
+  }
+
+  /**
+   * Publish the FOA route when its identity changed.
+   *
+   * Dragging yaw/pitch updates the pose continuously; the snapshot getter stays
+   * current but the event (and the level-meter reset it triggers) only fires on
+   * an effective source/program transition.
+   */
+  private _publishFoaRoute(): void {
+    const settings = this._playerSettingsService.foaMonitorSettings;
+    const channels = this._programChannelCount();
+    const bypassed = this._programPath === "bypass";
+    const wanted = !bypassed && this._shouldUseFoa(channels);
+    let stage: FoaPlaybackRouteStage;
+    if (bypassed || !wanted) {
+      stage = "source";
+    } else if (this._foaGraph) {
+      stage = this._foaGraph.stage;
+    } else {
+      // A failed binaural attempt released the graph and fell back to the raw
+      // path. Keeping `unavailable` published is what exposes the error and
+      // keeps the retry affordance alive.
+      stage = this._foaBinauralFailed ? "unavailable" : "source";
+    }
+    const detail = bypassed
+      ? "Processed preview is not monitored: the processed render is " +
+        "exported without FOA."
+      : this._foaRouteDetail;
+    const route = foaRoute(stage, settings, channels, detail);
+    const previous = this._foaRoute;
+    const programChanged =
+      this._effectiveProgram(previous?.stage ?? null) !==
+      this._effectiveProgram(route.stage);
+    const identityChanged =
+      !previous || this._foaRouteKey(previous) !== this._foaRouteKey(route);
+    this._foaRoute = route;
+    if (programChanged) {
+      this._resetLiveMeteringState();
+    }
+    if (identityChanged) {
+      this.dispatchEvent(
+        new CustomEvent(EventType.PLAYER_FOA_ROUTE_CHANGED, {
+          detail: { route },
+        }),
+      );
+    }
+  }
+
+  /** Drop accumulated peak/loudness history after an effective program change. */
+  private _resetLiveMeteringState(): void {
+    this._latestLoudness = null;
+    this._sessionMaxTruePeakDbTp = Number.NEGATIVE_INFINITY;
+    if (!this._liveGraphActive || !this._isPlaying) {
+      return;
+    }
+    // The worklet integrates R128/true peak over its whole lifetime and has no
+    // reset message, so the only honest reset is a fresh node. It sits inside
+    // the tap chain, so this only runs on a real program transition (never on a
+    // pose drag) and the reconnect happens through the normal routing path.
+    const worklet = this._loudnessWorklet;
+    if (!worklet) {
+      return;
+    }
+    try {
+      worklet.disconnect();
+    } catch {
+      /* already detached */
+    }
+    this._loudnessWorklet = null;
+    this._loudnessWorkletPromise = null;
+    if (this._splitter) {
+      this._connectGainToLiveGraph();
+    }
+  }
 
   private _needsLiveGraph(): boolean {
     return (
@@ -815,6 +1363,7 @@ export default class PlayerService extends Service implements ISeekTransport {
     // because audioBufferSourceNode.start() can't be called more than once.
     // https://developer.mozilla.org/en-US/docs/Web/API/AudioBufferSourceNode
     this._source = this._audioContext.createBufferSource();
+    this._sourceGeneration++;
 
     let startOffset = this._playbackPosition;
     if (useProcessed && this._editProcessedBuffer) {
@@ -844,7 +1393,20 @@ export default class PlayerService extends Service implements ISeekTransport {
       this._currentSec = this._playbackPosition;
     }
 
-    this._source.connect(lastNode);
+    // The monitor is chosen from the buffer that actually plays, and the chain
+    // head is captured here because `lastNode` becomes the EQ input when the
+    // headphone curve is active.
+    this._programBuffer = this._source.buffer;
+    this._programHeadNode = lastNode;
+
+    // Insert the monitor (or keep the untouched path). Region monitoring of the
+    // Dry buffer follows the same rule; a Processed render is an offline
+    // product and is never monitored, because the export does not include FOA.
+    if (useProcessed) {
+      this._routeSourceDirect(lastNode, "bypass");
+    } else {
+      this._routeSourceToProgram();
+    }
 
     // Always start from the fixed cue (white line), not from where we last paused.
     this._isPlaying = true;
@@ -859,6 +1421,8 @@ export default class PlayerService extends Service implements ISeekTransport {
         },
       }),
     );
+
+    this._publishFoaRoute();
 
     // move seek bar
     this._animationFrameID = requestAnimationFrame(() => this.tick());
@@ -889,6 +1453,10 @@ export default class PlayerService extends Service implements ISeekTransport {
         : 0;
     this._isPlaying = false;
     this._source = undefined;
+    this._sourceGeneration++;
+    // Stop feeding the monitor and release it; the decoder-side nodes and the
+    // binaural renderer are reclaimed now instead of on the next play.
+    this._teardownProgramPath();
 
     this.dispatchEvent(
       new CustomEvent(EventType.UPDATE_SEEKBAR, {
@@ -940,6 +1508,8 @@ export default class PlayerService extends Service implements ISeekTransport {
       this._seekbarValue = dur > 0 ? 100 : 0;
       this._isPlaying = false;
       this._source = undefined;
+      this._sourceGeneration++;
+      this._teardownProgramPath();
 
       this.dispatchEvent(
         new CustomEvent(EventType.UPDATE_SEEKBAR, {
@@ -1014,10 +1584,29 @@ export default class PlayerService extends Service implements ISeekTransport {
     }
   }
 
+  /** Tear down the monitor and forget the program nodes on stop/end/pause. */
+  private _teardownProgramPath(): void {
+    const fed = this._foaFedSource;
+    this._foaFedSource = null;
+    if (fed) {
+      try {
+        fed.disconnect();
+      } catch {
+        /* already stopped/detached */
+      }
+    }
+    this._programHeadNode = null;
+    this._programBuffer = null;
+    this._foaRouteDetail = undefined;
+    this._disposeFoaGraph();
+    this._publishFoaRoute();
+  }
+
   public dispose() {
     if (this._isPlaying) {
       this.pause();
     }
+    this._teardownProgramPath();
     // Close the AudioContext so switching files does not accumulate live
     // audio rendering threads in long webview sessions.
     try {

@@ -7,6 +7,7 @@ import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import HeadphoneEqSettingsService from "../../services/headphoneEqSettingsService";
 import KnobComponent from "../knob/knobComponent";
 import LiveMonitoringBarComponent from "../liveMeters/liveMonitoringBarComponent";
+import type { FoaRouteBadgeHost } from "../liveMeters/foaRouteBadgeComponent";
 import PlayerComponent from "../player/playerComponent";
 import {
   initialKnobPercentFromSettings,
@@ -178,6 +179,9 @@ export default class TransportFabComponent extends Component {
       analyzeSettingsService,
       headphoneEqSettings,
       onOpenCurveCorrection,
+      // The transport badge reads the live route from the player service when
+      // it exposes one; comparison playback has no FOA monitor and stays bare.
+      playerService as unknown as FoaRouteBadgeHost,
     );
     this._disposables.push(this._monitorBar);
 

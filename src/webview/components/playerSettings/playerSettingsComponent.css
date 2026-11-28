@@ -28,3 +28,49 @@
 .playerSetting__monitorEdges {
   gap: 0.35rem;
 }
+
+/* ── FOA monitor panel ─────────────────────────────────────────────────── */
+.playerSetting__foa {
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--edge-line);
+}
+
+/* Requested → effective readout. Kept on its own line so a fallback (e.g.
+   Binaural unavailable) is visible without hovering. */
+.playerSetting__foaRoute {
+  margin: 0 0 0.6rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: var(--r-1);
+  background: var(--surface-2);
+  border: 1px solid var(--edge-line);
+  box-shadow: inset 0 1px 0 var(--edge-hi);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs, 10px);
+  line-height: 1.35;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.playerSetting__foaRoute--warn {
+  color: var(--signal-yellow, #d9b84a);
+  border-color: color-mix(
+    in srgb,
+    var(--signal-yellow, #d9b84a) 45%,
+    var(--edge-line)
+  );
+}
+
+.panelRow__control--segmented {
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.playerSetting__foa .earEqPill[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.playerSetting__foa .panelRow__control--range input[type="range"][disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

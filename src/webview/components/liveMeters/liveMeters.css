@@ -965,3 +965,121 @@ button.workspacePane__tab:focus {
   border: 1px solid var(--vscode-dropdown-border, transparent);
   border-radius: 2px;
 }
+
+/* ── Live FOA route badge ─────────────────────────────────────────────────
+   One shared badge appears in the level meter, the Live Spec panes (inline and
+   fullscreen) and the transport monitor bar. It only exists for four-channel
+   documents, so it must stay small and collapse entirely otherwise. */
+.foaRouteBadge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 5px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-2);
+  box-shadow: inset 0 1px 0 var(--edge-hi);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  overflow: hidden;
+}
+
+.foaRouteBadge.hidden {
+  display: none;
+}
+
+/* Narrow hosts (level-meter column): label only, explanation in the tooltip. */
+.foaRouteBadge--compact .foaRouteBadge__detail {
+  display: none;
+}
+
+.foaRouteBadge__label {
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.foaRouteBadge__detail {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.25;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.foaRouteBadge__detail.hidden {
+  display: none;
+}
+
+.foaRouteBadge[data-tone="stereo"] .foaRouteBadge__label {
+  color: var(--accent-strong);
+}
+
+.foaRouteBadge[data-tone="binaural"] .foaRouteBadge__label {
+  color: var(--accent-strong);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.foaRouteBadge[data-tone="unavailable"] {
+  border-color: color-mix(
+    in srgb,
+    var(--signal-yellow, #d9b84a) 50%,
+    var(--edge-line)
+  );
+}
+
+.foaRouteBadge[data-tone="unavailable"] .foaRouteBadge__label {
+  color: var(--signal-yellow, #d9b84a);
+}
+
+.foaRouteBadge--retryable {
+  cursor: pointer;
+}
+
+.foaRouteBadge--retryable:hover .foaRouteBadge__label {
+  text-decoration: underline;
+}
+
+.levelMeter__routeMount {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.liveAnalysis__routeMount {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 2px 4px 0;
+}
+
+.liveMonitoringBar__route {
+  flex-basis: 100%;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.liveMonitoringBar__route:empty,
+.liveMonitoringBar__route .foaRouteBadge.hidden + .liveMonitoringBar__route {
+  display: none;
+}
+
+/* Locked solo buttons read as unavailable, not merely inactive. */
+.liveMonitoringBar--soloLocked .js-lm-mode[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

@@ -4,24 +4,41 @@ import { EventType } from "../../events";
 import PlayerSettingsService from "../../services/playerSettingsService";
 import AnalyzeService from "../../services/analyzeService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
+import {
+  FOA_MONITOR_CHANNEL_COUNT,
+  foaSourceAxes,
+  type FoaChannelOrder,
+  type FoaMonitorMode,
+  type FoaMonitorSettings,
+  type FoaNormalization,
+} from "../../types/foaMonitor";
+import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
 
 export default class PlayerSettingsComponent extends Component {
   private _componentRoot: HTMLElement;
   private _playerSettingsService: PlayerSettingsService;
   private _analyzeService: AnalyzeService;
   private _analyzeSettingService: AnalyzeSettingsService;
+  private _playerService?: LivePlayback;
 
   constructor(
     componentRootSelector: string,
     playerSettingsService: PlayerSettingsService,
     analyzeService: AnalyzeService,
     analyzeSettingService: AnalyzeSettingsService,
+    /**
+     * Playback host that publishes the effective FOA route. Optional so the
+     * settings panel still works without a live engine (and so the
+     * comparison/SDK hosts, which have no monitor, simply show no readout).
+     */
+    playerService?: LivePlayback,
   ) {
     super();
     this._componentRoot = document.querySelector(componentRootSelector);
     this._playerSettingsService = playerSettingsService;
     this._analyzeService = analyzeService;
     this._analyzeSettingService = analyzeSettingService;
+    this._playerService = playerService;
 
     this._componentRoot.innerHTML = `
     <div class="playerSetting">
@@ -51,6 +68,64 @@ export default class PlayerSettingsComponent extends Component {
                   <input class="js-playerSetting-matchFilterFrequencyToSpectrogram" type="checkbox">
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="panelGroup panelGroup--nested js-foaMonitorPanel playerSetting__foa" hidden>
+            <h4 class="panelGroup__title panelGroup__title--sub">First-order ambisonics monitor</h4>
+            <p class="playerSetting__muted">
+              Four channels are <strong>not</strong> assumed to be ambisonic — choose a
+              program to listen through it. Channel order and normalization describe
+              the file; FuMa is not supported (ACN/SN3D or ACN/N3D only).
+            </p>
+            <div class="playerSetting__foaRoute js-foaMonitorRoute" aria-live="polite"></div>
+            <div class="panelGroup__items">
+              <div class="panelRow">
+                <span class="panelRow__label">Program</span>
+                <div class="panelRow__control panelRow__control--segmented js-foaMonitorModeGroup" role="group" aria-label="FOA monitor program">
+                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="off" title="Play the four channels unchanged">Off</button>
+                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="binaural" title="Omnitone binaural render for the head pose">Binaural</button>
+                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="stereo" title="Fixed decode L/R = .5W + .25X ± .25Y">Stereo</button>
+                </div>
+              </div>
+              <div class="panelRow">
+                <span class="panelRow__label">Channel order</span>
+                <div class="panelRow__control panelRow__control--segmented js-foaMonitorOrderGroup" role="group" aria-label="FOA channel order">
+                  <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WYZX" title="W, Y, Z, X (ACN order)">WYZX</button>
+                  <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WXYZ" title="W, X, Y, Z (FuMa-like order, SN3D/N3D scaling only)">WXYZ</button>
+                </div>
+              </div>
+              <div class="panelRow">
+                <span class="panelRow__label">Normalization</span>
+                <div class="panelRow__control panelRow__control--segmented js-foaMonitorNormGroup" role="group" aria-label="FOA normalization">
+                  <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="SN3D" title="SN3D: direction channels scaled by 1">SN3D</button>
+                  <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="N3D" title="N3D: direction channels divided by √3">N3D</button>
+                </div>
+              </div>
+              <div class="panelRow">
+                <span class="panelRow__label">Yaw</span>
+                <div class="panelRow__control panelRow__control--range">
+                  <input class="js-foaMonitorYaw" type="range" min="-180" max="180" step="1">
+                  <span class="panelRow__value js-foaMonitorYawLabel"></span>
+                </div>
+              </div>
+              <div class="panelRow">
+                <span class="panelRow__label">Pitch</span>
+                <div class="panelRow__control panelRow__control--range">
+                  <input class="js-foaMonitorPitch" type="range" min="-87" max="87" step="1">
+                  <span class="panelRow__value js-foaMonitorPitchLabel"></span>
+                </div>
+              </div>
+              <div class="panelRow">
+                <span class="panelRow__label">Head pose</span>
+                <div class="panelRow__control">
+                  <button type="button" class="earEqPill js-foaMonitorResetPose" title="Reset yaw and pitch to 0°">Reset pose</button>
+                  <button type="button" class="earEqPill js-foaMonitorRetry" title="Retry the binaural renderer" hidden>Retry binaural</button>
+                </div>
+              </div>
+              <p class="playerSetting__muted js-foaMonitorHint">
+                Angles only affect Binaural. They are kept (and disabled) in Stereo.
+              </p>
             </div>
           </div>
 
@@ -112,6 +187,177 @@ export default class PlayerSettingsComponent extends Component {
     this.initPlayerSettingUI();
     this.initHearingProtectionUI();
     this.initMonitorBandEdgesUI();
+    this.initFoaMonitorUI();
+  }
+
+  /**
+   * Four-channel monitor controls.
+   *
+   * Everything here is manual and per-document: a 4-channel file keeps playing
+   * its channels untouched until a program is selected, and nothing is written
+   * to `PlayerDefault`. Angles are recorded in Stereo but disabled, because the
+   * fixed decode has no head pose; erasing them would silently change what the
+   * user hears when they switch back to Binaural.
+   */
+  private initFoaMonitorUI(): void {
+    const settings = this._playerSettingsService;
+    const panel = this._componentRoot.querySelector(
+      ".js-foaMonitorPanel",
+    ) as HTMLElement | null;
+    if (!panel) {
+      return;
+    }
+
+    const modeButtons = [
+      ...panel.querySelectorAll<HTMLButtonElement>(".js-foaMonitorMode"),
+    ];
+    const orderButtons = [
+      ...panel.querySelectorAll<HTMLButtonElement>(".js-foaMonitorOrder"),
+    ];
+    const normButtons = [
+      ...panel.querySelectorAll<HTMLButtonElement>(".js-foaMonitorNorm"),
+    ];
+    const yawInput = panel.querySelector(
+      ".js-foaMonitorYaw",
+    ) as HTMLInputElement;
+    const yawLabel = panel.querySelector(
+      ".js-foaMonitorYawLabel",
+    ) as HTMLElement;
+    const pitchInput = panel.querySelector(
+      ".js-foaMonitorPitch",
+    ) as HTMLInputElement;
+    const pitchLabel = panel.querySelector(
+      ".js-foaMonitorPitchLabel",
+    ) as HTMLElement;
+    const resetPoseBtn = panel.querySelector(
+      ".js-foaMonitorResetPose",
+    ) as HTMLButtonElement;
+    const retryBtn = panel.querySelector(
+      ".js-foaMonitorRetry",
+    ) as HTMLButtonElement;
+    const hint = panel.querySelector(".js-foaMonitorHint") as HTMLElement;
+    const routeEl = panel.querySelector(".js-foaMonitorRoute") as HTMLElement;
+
+    const sync = (): void => {
+      const s = settings.foaMonitorSettings;
+      panel.hidden = !settings.canUseFoaMonitor;
+      for (const btn of modeButtons) {
+        btn.classList.toggle("earEqPill--active", btn.dataset.mode === s.mode);
+      }
+      for (const btn of orderButtons) {
+        btn.classList.toggle(
+          "earEqPill--active",
+          btn.dataset.order === s.order,
+        );
+      }
+      for (const btn of normButtons) {
+        btn.classList.toggle(
+          "earEqPill--active",
+          btn.dataset.norm === s.normalization,
+        );
+      }
+
+      // Angles only drive the binaural renderer. Stereo keeps the values but
+      // cannot use them, so the sliders are disabled rather than hidden.
+      const poseEnabled = s.mode === "binaural";
+      yawInput.disabled = !poseEnabled;
+      pitchInput.disabled = !poseEnabled;
+      resetPoseBtn.disabled = !poseEnabled;
+      yawInput.value = String(Math.round(s.yawDeg));
+      pitchInput.value = String(Math.round(s.pitchDeg));
+      yawLabel.textContent = `${Math.round(s.yawDeg)}°`;
+      pitchLabel.textContent = `${Math.round(s.pitchDeg)}°`;
+      hint.textContent = poseEnabled
+        ? "Angles apply to the binaural render. Drag to look around; the pose does not affect Stereo."
+        : "Angles only affect Binaural. They are kept (and disabled) in Stereo.";
+
+      routeEl.textContent = this._foaRouteText(s);
+      const route = this._playerService?.foaRoute ?? null;
+      retryBtn.hidden = !(route?.stage === "unavailable");
+      routeEl.classList.toggle(
+        "playerSetting__foaRoute--warn",
+        route?.stage === "unavailable",
+      );
+      const axes = foaSourceAxes(s.order);
+      routeEl.dataset.axes = axes.join(" ");
+    };
+
+    const update = (partial: Partial<FoaMonitorSettings>): void => {
+      settings.updateFoaMonitorSettings(partial);
+      sync();
+    };
+
+    for (const btn of modeButtons) {
+      this._addEventlistener(btn, EventType.CLICK, () => {
+        update({ mode: btn.dataset.mode as FoaMonitorMode });
+      });
+    }
+    for (const btn of orderButtons) {
+      this._addEventlistener(btn, EventType.CLICK, () => {
+        update({ order: btn.dataset.order as FoaChannelOrder });
+      });
+    }
+    for (const btn of normButtons) {
+      this._addEventlistener(btn, EventType.CLICK, () => {
+        update({ normalization: btn.dataset.norm as FoaNormalization });
+      });
+    }
+    this._addEventlistener(yawInput, EventType.INPUT, () => {
+      update({ yawDeg: Number(yawInput.value) });
+    });
+    this._addEventlistener(pitchInput, EventType.INPUT, () => {
+      update({ pitchDeg: Number(pitchInput.value) });
+    });
+    this._addEventlistener(resetPoseBtn, EventType.CLICK, () => {
+      update({ yawDeg: 0, pitchDeg: 0 });
+    });
+    this._addEventlistener(retryBtn, EventType.CLICK, () => {
+      this._playerService?.retryFoaBinaural?.();
+      sync();
+    });
+
+    this._addEventlistener(settings, EventType.PS_UPDATE_FOA_MONITOR, () =>
+      sync(),
+    );
+    if (this._playerService) {
+      this._addEventlistener(
+        this._playerService,
+        EventType.PLAYER_FOA_ROUTE_CHANGED,
+        () => sync(),
+      );
+    }
+
+    sync();
+  }
+
+  /** Requested → effective line, so a fallback is never silently hidden. */
+  private _foaRouteText(settings: Readonly<FoaMonitorSettings>): string {
+    const requested =
+      settings.mode === "off"
+        ? "Off"
+        : settings.mode === "binaural"
+          ? "Binaural"
+          : "Stereo";
+    const route = this._playerService?.foaRoute ?? null;
+    if (!route) {
+      return `Requested ${requested} · ${settings.order}/${settings.normalization}`;
+    }
+    const effective =
+      route.stage === "binaural"
+        ? "Binaural"
+        : route.stage === "loading"
+          ? "Binaural loading (Stereo audible)"
+          : route.stage === "unavailable"
+            ? "Stereo (Binaural unavailable)"
+            : route.stage === "stereo"
+              ? "Stereo"
+              : `Raw ${FOA_MONITOR_CHANNEL_COUNT}ch`;
+    const axes = foaSourceAxes(settings.order).join(" ");
+    const suffix = `${settings.order} (${axes}) · ${settings.normalization}`;
+    if (requested === effective) {
+      return `Effective ${effective} · ${suffix}`;
+    }
+    return `Requested ${requested} → effective ${effective} · ${suffix}`;
   }
 
   private initHearingProtectionUI(): void {
