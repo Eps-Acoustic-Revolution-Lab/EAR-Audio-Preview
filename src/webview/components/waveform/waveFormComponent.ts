@@ -10,6 +10,16 @@ export interface WaveformAppearance {
   color?: string;
   /** Optional precomputed envelope keeps long comparison redraws bounded. */
   envelope?: (from: number, to: number) => readonly [number, number];
+  /**
+   * Painted channel tag override (raw source labels such as `ch1…chN` or a FOA
+   * axis). Omit it to keep the legacy `Lch` / `Rch` / `ch<n>` text.
+   */
+  channelLabel?: string;
+  /**
+   * Set `false` when the caller renders the tag as DOM next to the canvas, so
+   * one lane never shows two different names.
+   */
+  paintChannelLabel?: boolean;
 }
 export default class WaveFormComponent {
   public static readonly MIN_DATA_POINTS_PER_PIXEL = 5;
@@ -199,9 +209,11 @@ export default class WaveFormComponent {
       }
     }
 
-    if (numOfCh > 1) {
+    if (numOfCh > 1 && appearance.paintChannelLabel !== false) {
       let channelText = "";
-      if (numOfCh === 2) {
+      if (appearance.channelLabel) {
+        channelText = appearance.channelLabel;
+      } else if (numOfCh === 2) {
         channelText = ch === 0 ? "Lch" : "Rch";
       } else {
         channelText = "ch" + String(ch + 1);

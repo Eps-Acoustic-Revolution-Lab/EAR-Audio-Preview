@@ -19,6 +19,42 @@ import {
   timeSecToContainerPercent,
 } from "../../utils/timelinePlotLayout";
 
+export interface FigureViewOptions {
+  /**
+   * Raw source tag for this figure (`ch1…chN`, or a FOA axis). Omit it to keep
+   * the legacy `Ch <index+1>` readout.
+   */
+  readonly channelLabel?: string;
+  /**
+   * Live tag reader. When set, every hover resolves the label again, so a lane
+   * retagged after mount is described by its current name. Returning an empty
+   * value falls back to {@link channelLabel} and then to `Ch <index+1>`.
+   */
+  readonly channelLabelProvider?: () => string | null | undefined;
+}
+
+/** Resolve the hover header: live provider → captured label → legacy `Ch <n>`. */
+function resolveChannelLabel(
+  view: FigureViewOptions,
+  channelIndex: number,
+): string {
+  let provided: string | null | undefined;
+  try {
+    provided = view.channelLabelProvider?.();
+  } catch {
+    // A broken provider must never break the hover readout.
+    provided = undefined;
+  }
+  if (typeof provided === "string" && provided.trim()) {
+    return provided;
+  }
+  const captured = view.channelLabel;
+  if (typeof captured === "string" && captured.trim()) {
+    return captured;
+  }
+  return `Ch ${channelIndex + 1}`;
+}
+
 export default class FigureInteractionComponent extends Component {
   private selectionOverlay: HTMLDivElement | null = null;
   private selectionBand: HTMLDivElement | null = null;
@@ -31,6 +67,7 @@ export default class FigureInteractionComponent extends Component {
   private currentY: number = 0;
   private readonly onWaveformCanvas: boolean;
   private readonly _componentRoot: Element;
+  private readonly _view: FigureViewOptions;
 
   constructor(
     componentRootSelector: string,
@@ -41,9 +78,11 @@ export default class FigureInteractionComponent extends Component {
     audioBuffer: AudioBuffer,
     channelIndex: number,
     loudnessService?: LoudnessService,
+    view: FigureViewOptions = {},
   ) {
     super();
     this.onWaveformCanvas = onWaveformCanvas;
+    this._view = view;
     const componentRoot = document.querySelector(componentRootSelector);
     if (!componentRoot) {
       throw new Error(`Figure root not found: ${componentRootSelector}`);
@@ -208,16 +247,40 @@ export default class FigureInteractionComponent extends Component {
       }
       readoutEl.style.visibility = "visible";
       const w = fmtRmsWindow(d.rmsWindowDurationSec);
-      const winHtml = w
-        ? `<br><span class="figureHoverReadout__meta">win ${w}</span>`
-        : "";
-      const tpHtml =
-        d.truePeakDbTp !== undefined ? `<br>TP ${fmtTp(d.truePeakDbTp)}` : "";
-      if (d.kind === "waveform") {
-        readoutEl.innerHTML = `Ch ${channelIndex + 1}<br>RMS ${fmtLin(d.rms)}<br>Peak ${fmtLin(d.peak)}${tpHtml}${winHtml}`;
-      } else {
-        readoutEl.innerHTML = `Ch ${channelIndex + 1}<br>RMS ${fmtDbfs(d.rms)}<br>Peak ${fmtDbfs(d.peak)}<br>${fmtHz(d.frequencyHz)}${tpHtml}${winHtml}`;
+      const tpText =
+        d.truePeakDbTp !== undefined ? `TP ${fmtTp(d.truePeakDbTp)}` : "";
+      /* Numeric rows stay plain text; the label is caller-supplied, so it is
+         always written as a text node and never interpolated as markup. */
+      const rows: string[] = [
+        resolveChannelLabel(this._view, channelIndex),
+        d.kind === "waveform"
+          ? `RMS ${fmtLin(d.rms)}`
+          : `RMS ${fmtDbfs(d.rms)}`,
+        d.kind === "waveform"
+          ? `Peak ${fmtLin(d.peak)}`
+          : `Peak ${fmtDbfs(d.peak)}`,
+      ];
+      if (d.kind === "spectrogram") {
+        rows.push(fmtHz(d.frequencyHz));
       }
+      if (tpText) {
+        rows.push(tpText);
+      }
+      const nodes: Node[] = [];
+      rows.forEach((row, index) => {
+        if (index > 0) {
+          nodes.push(document.createElement("br"));
+        }
+        nodes.push(document.createTextNode(row));
+      });
+      if (w) {
+        nodes.push(document.createElement("br"));
+        const meta = document.createElement("span");
+        meta.className = "figureHoverReadout__meta";
+        meta.textContent = `win ${w}`;
+        nodes.push(meta);
+      }
+      readoutEl.replaceChildren(...nodes);
       readoutEl.style.position = "fixed";
       readoutEl.style.left = `${Math.min(
         lastClientX + 12,
@@ -276,11 +339,19 @@ export default class FigureInteractionComponent extends Component {
           center,
           win,
         );
-        const leftSlice = audioBuffer.getChannelData(0).subarray(start, end);
+        /* Mono/stereo keeps the linked program pair; a raw multichannel lane
+           measures dBTP on the channel the user is hovering. */
+        const multichannel = audioBuffer.numberOfChannels > 2;
+        const leftChannel = multichannel ? channelIndex : 0;
+        const rightChannel =
+          !multichannel && audioBuffer.numberOfChannels >= 2 ? 1 : null;
+        const leftSlice = audioBuffer
+          .getChannelData(leftChannel)
+          .subarray(start, end);
         const rightSlice =
-          audioBuffer.numberOfChannels >= 2
-            ? audioBuffer.getChannelData(1).subarray(start, end)
-            : null;
+          rightChannel === null
+            ? null
+            : audioBuffer.getChannelData(rightChannel).subarray(start, end);
         try {
           const tp = loudnessService.truePeakWindow(leftSlice, rightSlice, sr);
           if (Number.isFinite(tp.max)) {

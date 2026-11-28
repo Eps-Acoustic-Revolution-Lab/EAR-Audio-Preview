@@ -1,9 +1,19 @@
 import "./infoTableComponent.css";
 import Component from "../../component";
 
+export interface InfoLayoutOptions {
+  /**
+   * True when the user declared this four-channel source as first-order
+   * ambisonics; the channels row then reads `4 ch (FOA)`.
+   */
+  readonly foaDeclared?: boolean;
+}
+
 export default class InfoTableComponent extends Component {
   private _root: HTMLElement;
   private _list: HTMLElement;
+  private _numChannels = 0;
+  private _foaDeclared = false;
 
   constructor(componentRootSelector: string) {
     super();
@@ -22,6 +32,29 @@ export default class InfoTableComponent extends Component {
     parent.appendChild(this._root);
   }
 
+  /**
+   * Channel-count suffix for the metadata row.
+   *
+   * Only layouts the app actually supports are named: mono, stereo, and the
+   * declared four-channel FOA source. Everything else stays a plain count
+   * instead of being called "unsupported".
+   */
+  public static channelLayoutText(
+    numChannels: number,
+    foaDeclared = false,
+  ): string {
+    if (numChannels === 1) {
+      return "mono";
+    }
+    if (numChannels === 2) {
+      return "stereo";
+    }
+    if (numChannels === 4 && foaDeclared) {
+      return "FOA";
+    }
+    return "";
+  }
+
   public showInfo(
     numChannels: number,
     sampleRate: number,
@@ -29,9 +62,17 @@ export default class InfoTableComponent extends Component {
     format: string,
     encoding: string,
     bitDepth: number | null,
+    options: InfoLayoutOptions = {},
   ) {
-    const channels =
-      numChannels === 1 ? "mono" : numChannels === 2 ? "stereo" : "unsupported";
+    this._numChannels = numChannels;
+    this._foaDeclared = options.foaDeclared === true;
+    const layout = InfoTableComponent.channelLayoutText(
+      numChannels,
+      this._foaDeclared,
+    );
+    const channels = layout
+      ? `${numChannels} ch (${layout})`
+      : `${numChannels} ch`;
 
     const bitDepthStr =
       bitDepth !== null && bitDepth !== undefined && Number.isFinite(bitDepth)
@@ -44,7 +85,7 @@ export default class InfoTableComponent extends Component {
       {
         name: "number_of_channel",
         label: "Channels",
-        value: `${numChannels} ch (${channels})`,
+        value: channels,
       },
       {
         name: "sample_rate",
@@ -63,6 +104,29 @@ export default class InfoTableComponent extends Component {
     for (const i of info) {
       this.insertField(i.name, i.value, i.label);
     }
+  }
+
+  /**
+   * Declare or clear the FOA layout after {@link showInfo} ran, e.g. when the
+   * order arrives with a later message. Only the channels row is rewritten.
+   */
+  public setFoaDeclared(value: boolean): void {
+    const next = value === true;
+    if (next === this._foaDeclared) {
+      return;
+    }
+    this._foaDeclared = next;
+    const layout = InfoTableComponent.channelLayoutText(
+      this._numChannels,
+      next,
+    );
+    this.setField(
+      "number_of_channel",
+      "Channels",
+      layout
+        ? `${this._numChannels} ch (${layout})`
+        : `${this._numChannels} ch`,
+    );
   }
 
   public showAdditionalInfo(duration: number) {
