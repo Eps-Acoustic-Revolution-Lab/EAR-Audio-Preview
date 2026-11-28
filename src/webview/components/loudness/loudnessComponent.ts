@@ -6,14 +6,20 @@ import PlayerService from "../../services/playerService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import SequenceFeatureService from "../../services/sequenceFeatureService";
 import LoudnessPane from "./loudnessPane";
+import LoudnessAnalysisState from "./loudnessAnalysisState";
 import { EventType } from "../../events";
 
 /**
  * Loudness workspace pane: compact inline chart + expandable fullscreen overlay.
+ *
+ * Both panes are handed the same `LoudnessAnalysisState`, so the render label,
+ * the busy status and the two lane errors are identical inline and expanded;
+ * the underlying render cache is shared by the services they both read.
  */
 export default class LoudnessComponent extends Component {
   private _overlay: HTMLElement;
   private _inlinePane: LoudnessPane;
+  private readonly _analysisState: LoudnessAnalysisState;
 
   constructor(
     containerEl: HTMLElement,
@@ -22,6 +28,7 @@ export default class LoudnessComponent extends Component {
     analyzeSettingsService: AnalyzeSettingsService,
     audioBuffer: AudioBuffer,
     sequenceFeatureService: SequenceFeatureService | null,
+    analysisState?: LoudnessAnalysisState,
   ) {
     super();
 
@@ -53,6 +60,21 @@ export default class LoudnessComponent extends Component {
       this._overlay.classList.add("hidden");
     };
 
+    // One state object for both panes: they share the analysis pass, the render
+    // label and the two lane errors. An injected state (when the owner already
+    // built one with the FOA settings source) takes precedence.
+    this._analysisState =
+      analysisState ??
+      new LoudnessAnalysisState({
+        services: {
+          loudness: loudnessService,
+          sequence: sequenceFeatureService,
+        },
+      });
+    if (!analysisState) {
+      this._register({ dispose: () => this._analysisState.dispose() });
+    }
+
     this._inlinePane = this._register(
       new LoudnessPane(
         inlineMount,
@@ -63,6 +85,7 @@ export default class LoudnessComponent extends Component {
         "inline",
         undefined,
         sequenceFeatureService,
+        this._analysisState,
       ),
     ) as LoudnessPane;
 
@@ -76,6 +99,7 @@ export default class LoudnessComponent extends Component {
         "fullscreen",
         { onExitFullscreen: closeOverlay },
         sequenceFeatureService,
+        this._analysisState,
       ),
     );
 

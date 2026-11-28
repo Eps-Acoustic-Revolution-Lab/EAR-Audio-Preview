@@ -13,6 +13,8 @@ import {
   WebviewMessageType,
   type PostMessage,
 } from "../../message";
+import { EventType } from "../events";
+import { SEQUENCE_ANALYSIS_INVALIDATED } from "./sequenceFeatureService";
 
 function makeMockEssentia() {
   let prevSpecLen = 0;
@@ -334,4 +336,514 @@ test("worker harmonic requests deduplicate and preserve the normal profile cache
     rpc.dispose();
     analyze.mockRestore();
   }
+});
+
+// ---------------------------------------------------------------------------
+// FOA monitor option
+// ---------------------------------------------------------------------------
+
+type FakeSettingsSource = EventTarget & {
+  foaMonitorSettings: Readonly<{
+    mode: "off" | "stereo" | "binaural";
+    order: "WYZX" | "WXYZ";
+    normalization: "SN3D" | "N3D";
+    yawDeg: number;
+    pitchDeg: number;
+  }>;
+};
+
+function foaSettingsSource(
+  initial: Partial<FakeSettingsSource["foaMonitorSettings"]> = {},
+): FakeSettingsSource {
+  const source = new EventTarget() as FakeSettingsSource;
+  source.foaMonitorSettings = Object.freeze({
+    mode: "off",
+    order: "WYZX",
+    normalization: "SN3D",
+    yawDeg: 0,
+    pitchDeg: 0,
+    ...initial,
+  });
+  return source;
+}
+
+function foaAudioBuffer(
+  channels: number,
+  length: number,
+  fill: (ch: number, i: number) => number,
+): AudioBuffer {
+  return {
+    duration: length / 48000,
+    sampleRate: 48000,
+    numberOfChannels: channels,
+    length,
+    getChannelData: (ch: number) =>
+      Float32Array.from({ length }, (_, i) => fill(ch, i)),
+    copyFromChannel: () => {},
+    copyToChannel: () => {},
+  } as unknown as AudioBuffer;
+}
+
+function fakeProvider(
+  left: Float32Array,
+  right: Float32Array,
+  program: "stereo" | "binaural" = "stereo",
+) {
+  const calls: Array<{ program: string; settings: unknown }> = [];
+  return {
+    calls,
+    revision: 1,
+    request: (requested: "stereo" | "binaural", settings: unknown) => {
+      calls.push({ program: requested, settings });
+      return Promise.resolve({
+        status: "ready" as const,
+        render: {
+          program,
+          settings: settings as never,
+          key: `${program}|WYZX|SN3D`,
+          revision: 1,
+          sampleRate: 48000,
+          length: left.length,
+          left,
+          right,
+        },
+      });
+    },
+  };
+}
+
+describe("SequenceFeatureService — FOA monitor samples", () => {
+  test("off keeps the legacy ch0/ch1 downmix and never calls the provider", async () => {
+    const buffer = foaAudioBuffer(4, 8, (ch) => (ch + 1) * 0.1);
+    const provider = fakeProvider(new Float32Array(8), new Float32Array(8));
+    const settings = foaSettingsSource({ mode: "off" });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      buffer,
+      rpc,
+      undefined,
+      {},
+      {
+        provider,
+        settings,
+      },
+    );
+    const pending = service.analyzeProfile(0.1);
+    expect(post).toHaveBeenCalledTimes(1);
+    // Legacy selection: decoded channels 0 and 1 averaged.
+    const sent = new Float32Array(post.mock.calls[0][0].data.samples);
+    expect(sent[0]).toBeCloseTo((0.1 + 0.2) / 2, 6);
+    rpc.handleResponse({
+      type: ExtMessageType.SEQUENCE_FEATURES,
+      data: { requestId: post.mock.calls[0][0].data.requestId },
+    });
+    await pending;
+    expect(provider.calls).toHaveLength(0);
+    service.dispose();
+    rpc.dispose();
+  });
+
+  test("stereo analyses (L+R)/2 of the render, never W or the raw channels", async () => {
+    // Render L/R carry a stereo image; decoded W and X are both 1.
+    const left = Float32Array.from([0.8, 0.6, 0.4, 0.2]);
+    const right = Float32Array.from([-0.8, -0.6, -0.4, -0.2]);
+    const buffer = foaAudioBuffer(4, 4, () => 1);
+    const provider = fakeProvider(left, right);
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      buffer,
+      rpc,
+      undefined,
+      {},
+      {
+        provider,
+        settings: foaSettingsSource({ mode: "stereo" }),
+      },
+    );
+    expect(service.usesMonitorRender).toBe(true);
+    const pending = service.analyzeProfile(0.1);
+    await Promise.resolve();
+    await Promise.resolve();
+    const sent = new Float32Array(post.mock.calls[0][0].data.samples);
+    // (L + R) / 2 cancels to silence: a W/ch0 downmix would be 1 everywhere.
+    expect(Array.from(sent)).toEqual([0, 0, 0, 0]);
+    rpc.handleResponse({
+      type: ExtMessageType.SEQUENCE_FEATURES,
+      data: { requestId: post.mock.calls[0][0].data.requestId },
+    });
+    await pending;
+    expect(provider.calls[0].program).toBe("stereo");
+    service.dispose();
+    rpc.dispose();
+  });
+
+  test("binaural passes the current pose through to the provider", async () => {
+    const provider = fakeProvider(
+      new Float32Array(4),
+      new Float32Array(4),
+      "binaural",
+    );
+    const settings = foaSettingsSource({
+      mode: "binaural",
+      yawDeg: 33,
+      pitchDeg: 4,
+    });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 4, () => 0),
+      rpc,
+      undefined,
+      {},
+      { provider, settings },
+    );
+    void service.analyzeProfile(0.1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(provider.calls[0]).toMatchObject({ program: "binaural" });
+    const passed = provider.calls[0].settings as {
+      yawDeg: number;
+      pitchDeg: number;
+    };
+    expect(passed.yawDeg).toBe(33);
+    expect(passed.pitchDeg).toBe(4);
+    service.dispose();
+    rpc.dispose();
+  });
+
+  test("an unavailable render rejects and does not fall back to decoded audio", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 4, () => 1),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: {
+          revision: 1,
+          request: () =>
+            Promise.resolve({
+              status: "unavailable" as const,
+              reason: "Binaural FOA renderer unavailable",
+              revision: 1,
+            }),
+        },
+        settings: foaSettingsSource({ mode: "binaural" }),
+      },
+    );
+    await expect(service.analyzeProfile(0.1)).rejects.toThrow(/Binaural/);
+    expect(post).not.toHaveBeenCalled();
+    service.dispose();
+    rpc.dispose();
+  });
+
+  test("a parameter change cancels in-flight host work and ignores its reply", async () => {
+    const left = Float32Array.from([0.5, 0.5]);
+    const right = Float32Array.from([0.5, 0.5]);
+    const provider = fakeProvider(left, right);
+    const settings = foaSettingsSource({ mode: "stereo" });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 2, () => 0),
+      rpc,
+      undefined,
+      {},
+      { provider, settings },
+    );
+    const pending = service.analyzeProfile(0.1);
+    await Promise.resolve();
+    await Promise.resolve();
+    const firstId = post.mock.calls[0][0].data.requestId;
+
+    settings.foaMonitorSettings = Object.freeze({
+      ...settings.foaMonitorSettings,
+      yawDeg: 20,
+      mode: "binaural",
+    });
+    settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+
+    // Cancellation went out and the old reply cannot install a profile.
+    expect(post.mock.calls[1][0]).toEqual({
+      type: WebviewMessageType.CANCEL_ANALYSIS,
+      data: { requestId: firstId },
+    });
+    expect(
+      rpc.handleResponse({
+        type: ExtMessageType.SEQUENCE_FEATURES,
+        data: { requestId: firstId },
+      }),
+    ).toBe(false);
+    await expect(pending).resolves.toBeNull();
+    expect(service.analysisRevision).toBeGreaterThan(0);
+    service.dispose();
+    rpc.dispose();
+  });
+
+  test("stale or aborted worker failure never starts the host fallback", async () => {
+    let rejectWorker: (error: Error) => void = () => {};
+    const analyze = jest
+      .spyOn(SequenceWorkerClient.prototype, "analyze")
+      .mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectWorker = reject;
+          }),
+      );
+    const provider = fakeProvider(
+      Float32Array.from([0.5, 0.5]),
+      Float32Array.from([0.5, 0.5]),
+    );
+    const settings = foaSettingsSource({ mode: "stereo" });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 2, () => 0),
+      rpc,
+      undefined,
+      { sequenceWorkerUri: "worker", essentiaWasmUri: "wasm" },
+      { provider, settings },
+    );
+    try {
+      const pending = service.analyzeProfile(0.1);
+      await Promise.resolve();
+      await Promise.resolve();
+      // Abort by parameter change, then let the worker fail.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WXYZ",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      rejectWorker(new Error("worker failed"));
+      await expect(pending).resolves.toBeNull();
+      // No host request was posted for the abandoned generation.
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      service.dispose();
+      rpc.dispose();
+      analyze.mockRestore();
+    }
+  });
+
+  test("harmonic data clears on a parameter change and recomputes only on click", async () => {
+    const profile: SequenceFeatureProfile = {
+      timeSec: new Float32Array([0]),
+      f0Hz: new Float32Array([440]),
+      f0Confidence: new Float32Array([1]),
+      onsetFlux: new Float32Array([0]),
+      sampleRate: 44100,
+      hopSec: 0.05,
+    };
+    const harmonic = {
+      chroma: new Float32Array(12),
+      chromaTimeSec: new Float32Array([0]),
+      melodyHz: new Float32Array([440]),
+      melodyConfidence: new Float32Array([1]),
+      melodyHopSec: 128 / 44100,
+    };
+    const analyze = jest
+      .spyOn(SequenceWorkerClient.prototype, "analyze")
+      .mockResolvedValue(profileToWire({ ...profile, harmonic }));
+    const settings = foaSettingsSource({ mode: "stereo" });
+    const rpc = new PageRpcClient(jest.fn());
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 2, () => 0),
+      rpc,
+      undefined,
+      { sequenceWorkerUri: "worker", essentiaWasmUri: "wasm" },
+      {
+        provider: fakeProvider(
+          Float32Array.from([0.5, 0.5]),
+          Float32Array.from([0.5, 0.5]),
+        ),
+        settings,
+      },
+    );
+    try {
+      await service.analyzeHarmonics();
+      expect(analyze).toHaveBeenCalledTimes(1);
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 15,
+        mode: "binaural",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      // Cleared, not carried over, and nothing recomputed automatically: a
+      // second call is a fresh click-driven request, not a cache hit.
+      expect(service.hasHarmonicCache).toBe(false);
+      await service.analyzeHarmonics();
+      expect(analyze).toHaveBeenCalledTimes(2);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+      analyze.mockRestore();
+    }
+  });
+});
+
+describe("SequenceFeatureService — effective key and hop", () => {
+  /** Answer one posted sequence request with a real, cacheable profile. */
+  function answer(rpc: PageRpcClient, requestId: string, hopSec: number): void {
+    rpc.handleResponse({
+      type: ExtMessageType.SEQUENCE_FEATURES,
+      data: {
+        requestId,
+        payload: profileToWire({
+          timeSec: new Float32Array([0, hopSec]),
+          f0Hz: new Float32Array([440, 440]),
+          f0Confidence: new Float32Array([1, 1]),
+          onsetFlux: new Float32Array([0, 0.5]),
+          sampleRate: 48000,
+          hopSec,
+        }),
+      },
+    });
+  }
+
+  test("the same samples at two hops are cached separately", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: fakeProvider(new Float32Array(8), new Float32Array(8)),
+        settings: foaSettingsSource({ mode: "stereo" }),
+      },
+    );
+    try {
+      const coarse = service.analyzeProfile(0.1);
+      await Promise.resolve();
+      await Promise.resolve();
+      answer(rpc, post.mock.calls[0][0].data.requestId, 0.1);
+      const coarseProfile = await coarse;
+      expect(post).toHaveBeenCalledTimes(1);
+
+      // A different hop is a different measurement, not a cache hit.
+      const fine = service.analyzeProfile(0.02);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][0].data.hopSec).toBe(0.02);
+      answer(rpc, post.mock.calls[1][0].data.requestId, 0.02);
+      const fineProfile = await fine;
+      expect(fineProfile).not.toBe(coarseProfile);
+      expect(fineProfile?.hopSec).toBe(0.02);
+
+      // Re-asking for the hop that produced the cached numbers is a cache hit.
+      expect(await service.analyzeProfile(0.02)).toBe(fineProfile);
+      expect(post).toHaveBeenCalledTimes(2);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+    }
+  });
+
+  test("off-order and stereo pose changes neither invalidate nor restart", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const settings = foaSettingsSource({ mode: "off" });
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: fakeProvider(new Float32Array(8), new Float32Array(8)),
+        settings,
+      },
+    );
+    const invalidations: number[] = [];
+    service.addEventListener(SEQUENCE_ANALYSIS_INVALIDATED, ((
+      event: CustomEvent<{ revision: number }>,
+    ) => {
+      invalidations.push(event.detail.revision);
+    }) as EventListener);
+    try {
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WXYZ",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(0);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "stereo",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 40,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      // Binaural pose changes the rendered samples, so it must invalidate.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "binaural",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 80,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(3);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+    }
+  });
+
+  test("going off asks the provider to drop queued FOA work", () => {
+    let cancels = 0;
+    const settings = foaSettingsSource({ mode: "binaural" });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: {
+          revision: 1,
+          request: () => Promise.resolve({ status: "cancelled", revision: 1 }),
+          cancelQueued: () => {
+            cancels += 1;
+            return true;
+          },
+        },
+        settings,
+      },
+    );
+    try {
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "off",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toBe(1);
+
+      // A pose change while off is a no-op and must not cancel again.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 10,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toBe(1);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+    }
+  });
 });
