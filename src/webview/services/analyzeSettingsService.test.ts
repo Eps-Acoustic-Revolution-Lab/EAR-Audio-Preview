@@ -948,6 +948,80 @@ describe("analyzeSettingsService", () => {
     expect(as.monitorBandSoloMask).toBe(0b011);
   });
 
+  describe("multichannel solo clamp", () => {
+    const fourChannel = () =>
+      new MockAudioBuffer(4, 4410, 44100) as unknown as AudioBuffer;
+    const sixChannel = () =>
+      new MockAudioBuffer(6, 4410, 44100) as unknown as AudioBuffer;
+
+    test.each([
+      [1, true],
+      [2, true],
+      [4, false],
+      [6, false],
+    ])("%i channels → solo matrix available: %s", (channels, allowed) => {
+      const buffer = new MockAudioBuffer(
+        channels,
+        4410,
+        44100,
+      ) as unknown as AudioBuffer;
+      const as = AnalyzeSettingsService.fromDefaultSetting(
+        defaultSettings,
+        buffer,
+      );
+      expect(as.channelCount).toBe(channels);
+      expect(as.canUseSoloMonitoringModes).toBe(allowed);
+    });
+
+    test("a requested solo mode is clamped to lr but remembered", () => {
+      const as = AnalyzeSettingsService.fromDefaultSetting(
+        defaultSettings,
+        fourChannel(),
+      );
+      as.liveMonitoringMode = "s";
+      expect(as.liveMonitoringMode).toBe("lr");
+      expect(as.requestedLiveMonitoringMode).toBe("s");
+      // Persisted value is the preference, so a later stereo file keeps it.
+      expect(as.toCachedDefaults().liveMonitoringMode).toBe("s");
+    });
+
+    test("the clamp never overwrites the stereo cached preference", () => {
+      const stereo = new MockAudioBuffer(
+        2,
+        4410,
+        44100,
+      ) as unknown as AudioBuffer;
+      const as = AnalyzeSettingsService.fromDefaultSetting(
+        defaultSettings,
+        stereo,
+      );
+      as.liveMonitoringMode = "m";
+      expect(as.liveMonitoringMode).toBe("m");
+
+      // Re-hydrating from those cached defaults into a 4-channel document
+      // keeps the preference on record while clamping what is applied.
+      const four = AnalyzeSettingsService.fromDefaultSetting(
+        { ...defaultSettings, liveMonitoringMode: "m" },
+        fourChannel(),
+      );
+      expect(four.liveMonitoringMode).toBe("lr");
+      expect(four.requestedLiveMonitoringMode).toBe("m");
+    });
+
+    test("the effective mode is what every observer receives", () => {
+      const six = AnalyzeSettingsService.fromDefaultSetting(
+        defaultSettings,
+        sixChannel(),
+      );
+      const seen: string[] = [];
+      six.addEventListener(EventType.AS_UPDATE_LIVE_MONITORING_MODE, (e) => {
+        seen.push((e as CustomEvent<{ value: string }>).detail.value);
+      });
+      six.liveMonitoringMode = "swap";
+      expect(seen).toEqual(["lr"]);
+    });
+  });
+
   // effectiveWindowSize zoom boosts (via toProps().windowSize)
   test("windowSize is unboosted at full time + frequency range", () => {
     defaultSettings.windowSizeIndex = WindowSizeIndex.W1024;

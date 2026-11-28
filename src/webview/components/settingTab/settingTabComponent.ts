@@ -6,6 +6,7 @@ import PlayerSettingsComponent from "../playerSettings/playerSettingsComponent";
 import AnalyzeService from "../../services/analyzeService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import AnalyzeSettingsComponent from "../analyzeSettings/analyzeSettingsComponent";
+import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
 import { getActiveWorkspacePane } from "../../workspacePane";
 
 export default class SettingTab extends Component {
@@ -16,6 +17,8 @@ export default class SettingTab extends Component {
     playerSettingsService: PlayerSettingsService,
     analyzeService: AnalyzeService,
     analyzeSettingsService: AnalyzeSettingsService,
+    /** Playback host whose live FOA route the settings panel reports. */
+    playerService?: LivePlayback,
   ) {
     super();
 
@@ -44,6 +47,7 @@ export default class SettingTab extends Component {
       playerSettingsService,
       analyzeService,
       analyzeSettingsService,
+      playerService,
     );
     new AnalyzeSettingsComponent(
       `${coponentRootSelector} .js-settingTabContent-analyze`,

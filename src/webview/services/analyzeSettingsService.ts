@@ -195,6 +195,25 @@ export default class AnalyzeSettingsService extends Service {
     return this._sampleRate;
   }
 
+  private _channelCount: number = 0;
+
+  /** Decoded channel count of this document (0 before hydration). */
+  public get channelCount(): number {
+    return this._channelCount;
+  }
+
+  /**
+   * `true` when the stereo solo matrix (L/R/M/S/swap) is meaningful.
+   *
+   * Above two channels the live path carries a monitoring program the user
+   * cannot fold with a stereo matrix — a 4-channel FOA source is decoded to L/R
+   * by the monitor, so the matrix stays identity and the buttons are disabled.
+   * The requested preference is still remembered for the next stereo document.
+   */
+  public get canUseSoloMonitoringModes(): boolean {
+    return this._channelCount <= 2;
+  }
+
   private _duration: number;
 
   private _minAmplitudeOfAudioBuffer: number;
@@ -935,8 +954,16 @@ export default class AnalyzeSettingsService extends Service {
   }
 
   private _liveMonitoringMode: LiveMonitoringMode = "lr";
+  /**
+   * Solo/monitor matrix actually applied to audio, analysers and worklet.
+   *
+   * Above two channels the decoded program is already L/R (a 4-channel FOA
+   * source is decoded by the monitor), so the matrix is forced to identity.
+   * The requested preference is kept in {@link requestedLiveMonitoringMode} and
+   * restored when a stereo document is opened again.
+   */
   public get liveMonitoringMode(): LiveMonitoringMode {
-    return this._liveMonitoringMode;
+    return this.canUseSoloMonitoringModes ? this._liveMonitoringMode : "lr";
   }
   public set liveMonitoringMode(value: LiveMonitoringMode) {
     const v = String(value).toLowerCase();
@@ -946,9 +973,14 @@ export default class AnalyzeSettingsService extends Service {
     ) as LiveMonitoringMode;
     this.dispatchEvent(
       new CustomEvent(EventType.AS_UPDATE_LIVE_MONITORING_MODE, {
-        detail: { value: this._liveMonitoringMode },
+        detail: { value: this.liveMonitoringMode },
       }),
     );
+  }
+
+  /** Preference as chosen by the user, ignoring the multichannel clamp. */
+  public get requestedLiveMonitoringMode(): LiveMonitoringMode {
+    return this._liveMonitoringMode;
   }
 
   /** Six ascending Hz edges `[e0…e5]` defining five bands `[eᵢ,eᵢ₊₁]`. */
@@ -1144,6 +1176,9 @@ export default class AnalyzeSettingsService extends Service {
     // set sample rate & duration of audio buffer to instance
     setting._sampleRate = audioBuffer.sampleRate;
     setting._duration = audioBuffer.duration;
+    // Channel count gates the stereo solo matrix (see canUseSoloMonitoringModes)
+    // and the raw channel labels; it must be set before mode hydration.
+    setting._channelCount = audioBuffer.numberOfChannels;
 
     // update the instance props using the values from the default settings
 
@@ -1449,7 +1484,7 @@ export default class AnalyzeSettingsService extends Service {
       liveSpectrumTiltDbPerOct: this.liveSpectrumTiltDbPerOct,
       liveSpectrumMode: this.liveSpectrumMode,
       liveCqtLfRes: this.liveCqtLfRes,
-      liveMonitoringMode: this.liveMonitoringMode,
+      liveMonitoringMode: this.requestedLiveMonitoringMode,
       monitorBandEdgesHz: [...this._monitorBandEdgesHz],
       monitorBandSoloMask: this._monitorBandSoloMask,
     };

@@ -2,6 +2,8 @@ import { EventType } from "../../events";
 import Component from "../../component";
 import type { LivePlayback } from "./liveAnalysisInput";
 import type { LiveSettings } from "./liveAnalysisInput";
+import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
+import type { FoaEffectiveProgram } from "../../utils/foaLiveProgram";
 import {
   emaDecayFromTimeConstant,
   releaseTimeConstantSec,
@@ -158,6 +160,9 @@ export default class LevelMeterComponent extends Component {
   /** Previous rAF timestamp (ms) for the frame-rate-independent decay. */
   private _lastTickMs = 0;
 
+  /** Effective program the current peak history belongs to. */
+  private _programKey: string = "";
+
   private _paintCache = new WeakMap<HTMLCanvasElement, MeterPaintCache>();
 
   setWeighting(value: RmsWeighting): void {
@@ -206,6 +211,7 @@ export default class LevelMeterComponent extends Component {
         <select class="levelMeter__weighting" aria-label="RMS frequency weighting" title="RMS estimate in dBFS; Z is unweighted. A/B/C affect RMS only, not peaks or playback. Not calibrated SPL.">
           <option value="Z">RMS Z</option><option value="A">RMS A</option><option value="B">RMS B</option><option value="C">RMS C</option>
         </select>
+        <div class="levelMeter__routeMount" data-foa-route-mount></div>
         <div class="levelMeter__main">
           <div class="levelMeter__channel">
             <div class="levelMeter__clipLed" id="clipLedL" title="Click to clear clip"></div>
@@ -242,6 +248,19 @@ export default class LevelMeterComponent extends Component {
     this._addEventlistener(weightingSelect, "change", () => {
       this.setWeighting(weightingSelect.value as RmsWeighting);
     });
+    // Effective FOA program, when the host owns a monitor. The badge is inert
+    // and hidden for SDK/comparison sources that expose no route.
+    const routeMount = containerEl.querySelector(
+      "[data-foa-route-mount]",
+    ) as HTMLElement | null;
+    if (routeMount) {
+      this._register(
+        new FoaRouteBadgeComponent(routeMount, playerService, {
+          // The meter column is ~112 px: keep one line, full text in the title.
+          compact: true,
+        }),
+      );
+    }
     this._inner = containerEl.querySelector("#levelMeterInner");
     this._wrapL = containerEl.querySelector(".js-meterWrapL");
     this._wrapR = containerEl.querySelector(".js-meterWrapR");
@@ -315,6 +334,16 @@ export default class LevelMeterComponent extends Component {
       }
     });
 
+    // A new effective program means a different signal: drop the held peaks and
+    // session maxima instead of comparing against the previous program's level.
+    // Only an effective source/program transition resets — pose and layout
+    // changes keep the history so a yaw drag does not clear the meter.
+    this._addEventlistener(
+      playerService,
+      EventType.PLAYER_FOA_ROUTE_CHANGED,
+      () => this._syncEffectiveProgram(),
+    );
+
     if (playerService.isPlaying) {
       this._startRaf();
     }
@@ -323,6 +352,10 @@ export default class LevelMeterComponent extends Component {
     if (lm === "m" || lm === "s") {
       this._meterLayout = "ms";
     }
+
+    // Seed the program identity so the first route event for the initial
+    // program does not clear a session the user just started.
+    this._programKey = this._currentProgramKey();
 
     /* Scale-tick alignment depends only on layout geometry, not on audio:
        recompute on resize instead of every animation frame. (Also fires once
@@ -357,6 +390,55 @@ export default class LevelMeterComponent extends Component {
 
   private _effectiveLayout(mon: LiveMonitoringMode): MeterLayout {
     return mon === "m" || mon === "s" ? "ms" : this._meterLayout;
+  }
+
+  /**
+   * Program identity used to decide whether the peak history still applies.
+   *
+   * Mirrors the player's tracked effective program: `loading` keeps whatever was
+   * audible, and `unavailable` is the raw passthrough — never an assumed Stereo.
+   * Hosts without a route (SDK/comparison) are always `source`.
+   */
+  private _currentProgramKey(): FoaEffectiveProgram {
+    const host = this._playerService as {
+      effectiveFoaProgram?: FoaEffectiveProgram;
+    };
+    if (host.effectiveFoaProgram) {
+      return host.effectiveFoaProgram;
+    }
+    return "source";
+  }
+
+  /** Drop held peaks/session maxima when the audible program actually changed. */
+  private _syncEffectiveProgram(): void {
+    const key = this._currentProgramKey();
+    if (key === this._programKey) {
+      return;
+    }
+    this._programKey = key;
+    this.resetLiveState();
+  }
+
+  /**
+   * Clear every accumulated meter value.
+   *
+   * Called on an effective program transition (raw ↔ FOA stereo ↔ binaural) and
+   * when the host asks for a fresh session; deliberately *not* on every pose or
+   * layout change, so dragging yaw does not wipe the meter.
+   */
+  public resetLiveState(): void {
+    for (const state of [this._stateL, this._stateR]) {
+      state.smoothedRms = dbMin;
+      state.smoothedPeak = dbMin;
+      state.peakDb = dbMin;
+      state.peakHold = dbMin;
+      state.peakHoldDeadlineMs = 0;
+      state.clipped = false;
+      state.sessionMaxSamplePeakDbFs = Number.NEGATIVE_INFINITY;
+    }
+    this._clipLedL?.classList.remove("clipped");
+    this._clipLedR?.classList.remove("clipped");
+    this._lastTickMs = 0;
   }
 
   /** Sync the column labels to the current layout outside the rAF tick. */

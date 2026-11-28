@@ -8,6 +8,8 @@ import {
 } from "../../utils/liveMonitoring";
 import type HeadphoneEqSettingsService from "../../services/headphoneEqSettingsService";
 import EqMonitorStripComponent from "./eqMonitorStripComponent";
+import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
+import type { FoaRouteBadgeHost } from "./foaRouteBadgeComponent";
 
 export default class LiveMonitoringBarComponent extends Component {
   constructor(
@@ -15,6 +17,8 @@ export default class LiveMonitoringBarComponent extends Component {
     analyzeSettingsService: AnalyzeSettingsService,
     headphoneEqSettings?: HeadphoneEqSettingsService,
     onOpenCurveCorrection?: () => void,
+    /** Playback host that owns the FOA monitor; omit for comparison/SDK. */
+    foaHost?: FoaRouteBadgeHost,
   ) {
     super();
     const root = document.querySelector(rootSelector) as HTMLElement;
@@ -26,6 +30,7 @@ export default class LiveMonitoringBarComponent extends Component {
 
     root.innerHTML = `
       <div class="liveMonitoringBar" role="toolbar" aria-label="Live monitoring">
+        <div class="liveMonitoringBar__route" data-foa-route-mount></div>
         <div class="liveMonitoringBar__core">
           <span class="liveMonitoringBar__label">Monitor</span>
           <button type="button" class="earEqPill js-lm-mode js-lm-lr" title="Stereo">LR</button>
@@ -120,6 +125,48 @@ export default class LiveMonitoringBarComponent extends Component {
       EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
       () => syncBands(),
     );
+
+    // Above two channels the program is already the monitor's L/R decode, so
+    // Swap/L/R/M/S are disabled. Nothing is written back to the service: the
+    // cached stereo preference survives and is restored on the next stereo file.
+    const stereoOnlyButtons = [
+      ".js-lm-swap-mode",
+      ".js-lm-l",
+      ".js-lm-r",
+      ".js-lm-m",
+      ".js-lm-s",
+    ]
+      .map(
+        (selector) =>
+          root.querySelector(`.js-lm-mode${selector}`) as HTMLButtonElement,
+      )
+      .filter(Boolean);
+    const baseTitles = new Map(
+      stereoOnlyButtons.map((btn) => [btn, btn.title]),
+    );
+    const syncSoloAvailability = () => {
+      const allowed = analyzeSettingsService.canUseSoloMonitoringModes;
+      for (const btn of stereoOnlyButtons) {
+        btn.disabled = !allowed;
+        const base = baseTitles.get(btn) ?? btn.textContent ?? "";
+        btn.title = allowed
+          ? base
+          : `${base} — unavailable for multichannel sources`;
+      }
+      root
+        .querySelector(".liveMonitoringBar")
+        ?.classList.toggle("liveMonitoringBar--soloLocked", !allowed);
+    };
+    syncSoloAvailability();
+
+    if (foaHost) {
+      const routeMount = root.querySelector(
+        "[data-foa-route-mount]",
+      ) as HTMLElement | null;
+      if (routeMount) {
+        this._register(new FoaRouteBadgeComponent(routeMount, foaHost));
+      }
+    }
 
     if (headphoneEqSettings && onOpenCurveCorrection) {
       const eqStrip = new EqMonitorStripComponent(
