@@ -98,6 +98,14 @@ export interface OfflineMonitorRenderProvider {
     program: OfflineMonitorProgram,
     settings: Readonly<FoaMonitorSettings>,
   ): Promise<OfflineMonitorRenderResult>;
+  /**
+   * Drop queued work without touching the render already in flight.
+   *
+   * `OfflineAudioContext.startRendering` cannot be aborted, so the running pass
+   * finishes into nothing; its waiters were already settled as cancelled and the
+   * revision bump makes any late result stale.
+   */
+  cancelQueued?(): void;
 }
 
 /** Thrown when the requested FOA program cannot be rendered at all. */
@@ -208,6 +216,17 @@ interface QueuedRender {
   readonly waiters: Array<(result: OfflineMonitorRenderResult) => void>;
 }
 
+/**
+ * `revision` of one request, plus how long a pose-only request may still wait.
+ *
+ * A queued pose render keeps its own deadline (`readyAt`), so a running render
+ * that finishes early cannot start it before the 250 ms debounce elapsed.
+ */
+interface PendingPose {
+  readonly request: QueuedRender;
+  readonly readyAt: number;
+}
+
 function cancelledResult(revision: number): OfflineMonitorRenderResult {
   return { status: "cancelled", revision };
 }
@@ -231,8 +250,16 @@ export default class OfflineMonitorProgramService
   private _revision = 0;
   private _cache: OfflineMonitorRender | null = null;
   private _active: QueuedRender | null = null;
-  private _queued: QueuedRender | null = null;
+  private _queued: PendingPose | null = null;
   private _timer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Program of the last accepted request.
+   *
+   * `off` must not leave a binaural pose queued: while the monitor is off there
+   * is nothing to render, so queued FOA work is dropped and the next ON is a
+   * fresh program change rather than a pose-only debounce.
+   */
+  private _lastMode: OfflineMonitorProgram | "off" | null = null;
   private _lastRequest: {
     program: OfflineMonitorProgram;
     settings: Readonly<FoaMonitorSettings>;
@@ -301,10 +328,12 @@ export default class OfflineMonitorProgramService
     const key = monitorRenderKey(program, snapshot);
 
     if (this._cache?.key === key) {
+      this._lastMode = program;
       return Promise.resolve({ status: "ready", render: this._cache });
     }
     const joinable = this._joinable(key);
     if (joinable) {
+      this._lastMode = program;
       return new Promise((resolve) => joinable.waiters.push(resolve));
     }
 
@@ -323,25 +352,53 @@ export default class OfflineMonitorProgramService
     const promise = new Promise<OfflineMonitorRenderResult>((resolve) => {
       request.waiters.push(resolve);
     });
+    this._lastMode = program;
     this._lastRequest = { program, settings: snapshot };
 
     if (this._active) {
-      // Non-abortable render still running: keep only the latest input.
-      this._queued = request;
+      // A non-abortable render is running. Keep only the latest input, but keep
+      // its pose deadline: if the running pass finishes before the debounce
+      // elapsed, the queued pose must still wait the remainder.
+      this._queued = {
+        request,
+        readyAt: poseOnly ? Date.now() + Math.max(0, this._poseDebounceMs) : 0,
+      };
     } else if (poseOnly && this._poseDebounceMs > 0) {
-      this._queued = request;
-      this._timer = setTimeout(() => {
-        this._timer = null;
-        const next = this._queued;
-        this._queued = null;
-        if (next && !this._isDisposed) {
-          void this._run(next);
-        }
-      }, this._poseDebounceMs);
+      this._queued = {
+        request,
+        readyAt: Date.now() + this._poseDebounceMs,
+      };
+      this._armTimer();
     } else {
       void this._run(request);
     }
     return promise;
+  }
+
+  /**
+   * Drop queued work (used when the monitor goes off).
+   *
+   * The render already executing cannot be aborted, so it finishes into
+   * nothing: its waiters settle as cancelled and the revision bump makes the
+   * eventual output stale. Returns `true` when something was dropped.
+   */
+  public cancelQueued(): boolean {
+    if (this._isDisposed) {
+      return false;
+    }
+    if (this._timer !== null) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    const queued = this._queued;
+    this._queued = null;
+    if (queued) {
+      this._settle(queued.request, cancelledResult(this._revision));
+    }
+    this._lastMode = "off";
+    this._lastRequest = null;
+    this._cache = null;
+    return queued !== null;
   }
 
   public override dispose(): void {
@@ -356,7 +413,7 @@ export default class OfflineMonitorProgramService
     const queued = this._queued;
     this._queued = null;
     if (queued) {
-      this._settle(queued, cancelledResult(revision));
+      this._settle(queued.request, cancelledResult(revision));
     }
     const active = this._active;
     if (active) {
@@ -364,6 +421,7 @@ export default class OfflineMonitorProgramService
     }
     this._cache = null;
     this._lastRequest = null;
+    this._lastMode = null;
     super.dispose();
   }
 
@@ -372,11 +430,56 @@ export default class OfflineMonitorProgramService
     if (active && !active.settled && active.key === key) {
       return active;
     }
-    const queued = this._queued;
+    const queued = this._queued?.request;
     if (queued && !queued.settled && queued.key === key) {
       return queued;
     }
     return null;
+  }
+
+  /** Arm (or re-arm) the debounce timer for the queued pose render. */
+  private _armTimer(): void {
+    if (this._timer !== null) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    const queued = this._queued;
+    if (!queued) {
+      return;
+    }
+    const delay = Math.max(0, queued.readyAt - Date.now());
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      const next = this._queued;
+      this._queued = null;
+      if (next && !this._isDisposed && !next.request.settled) {
+        void this._run(next.request);
+      }
+    }, delay);
+  }
+
+  /**
+   * Start the queued render once its deadline passed (or immediately for a
+   * non-pose change), keeping the latest-only queue.
+   */
+  private _startQueuedIfReady(): void {
+    const queued = this._queued;
+    if (!queued || this._isDisposed || queued.request.settled) {
+      return;
+    }
+    const remaining = queued.readyAt - Date.now();
+    if (remaining > 0) {
+      // The running pass finished early; honour the debounce remainder instead
+      // of starting the pose render immediately.
+      this._armTimer();
+      return;
+    }
+    this._queued = null;
+    if (this._timer !== null) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    void this._run(queued.request);
   }
 
   /** Pose-only means no layout/program change, so the 250 ms debounce applies. */
@@ -410,7 +513,7 @@ export default class OfflineMonitorProgramService
     const queued = this._queued;
     this._queued = null;
     if (queued) {
-      this._settle(queued, cancelledResult(this._revision));
+      this._settle(queued.request, cancelledResult(this._revision));
     }
     // The running render cannot be aborted; settle its waiters now and throw
     // the eventual output away.
@@ -466,8 +569,9 @@ export default class OfflineMonitorProgramService
 
     const next = this._queued;
     if (next && !this._isDisposed) {
-      this._queued = null;
-      void this._run(next);
+      // The running render just finished. A queued pose still owes the rest of
+      // its debounce, so `_startQueuedIfReady()` may only arm the timer.
+      this._startQueuedIfReady();
     }
   }
 

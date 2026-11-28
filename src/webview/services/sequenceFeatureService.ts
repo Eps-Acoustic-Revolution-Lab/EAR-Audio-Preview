@@ -81,6 +81,10 @@ export default class SequenceFeatureService extends Service {
     null;
   private _profileCache: SequenceFeatureProfile | null = null;
   private _profileKey: string | null = null;
+  /** Cached profile's hop, so the same samples at two hops are two entries. */
+  private _profileHopSec: number | null = null;
+  /** Last effective key seen; unchanged samples must not restart or invalidate. */
+  private _lastEffectiveKey: string | null = null;
   private _analyzePromise: Promise<SequenceFeatureProfile | null> | null = null;
   private _analyzePromiseKey: string | null = null;
   /** Bumped whenever the analysed source changes; stale work must not cache. */
@@ -99,6 +103,7 @@ export default class SequenceFeatureService extends Service {
   ) {
     super();
     this._monitor = monitor;
+    this._lastEffectiveKey = this._effectiveSourceKey();
     monitor?.settings.addEventListener(
       EventType.PS_UPDATE_FOA_MONITOR,
       this._onMonitorSettingsChanged,
@@ -128,8 +133,12 @@ export default class SequenceFeatureService extends Service {
         this._audioBuffer.duration,
         this._audioBuffer.sampleRate,
       );
-    const key = this._activeKey();
-    if (this._profileCache && this._profileKey === key) {
+    const key = `${this._effectiveSourceKey() ?? "source"}@hop=${effectiveHop}`;
+    if (
+      this._profileCache &&
+      this._profileKey === key &&
+      this._profileHopSec === effectiveHop
+    ) {
       return Promise.resolve(this._profileCache);
     }
     if (this._analyzePromise && this._analyzePromiseKey === key) {
@@ -214,6 +223,7 @@ export default class SequenceFeatureService extends Service {
     this._requestIds.clear();
     this._profileCache = null;
     this._profileKey = null;
+    this._profileHopSec = null;
     this._harmonicCache = null;
   }
 
@@ -221,8 +231,13 @@ export default class SequenceFeatureService extends Service {
     return this._monitor?.settings.foaMonitorSettings ?? null;
   }
 
-  /** Cache key for the analysed samples: `null` for the decoded source. */
-  private _activeKey(): string | null {
+  /**
+   * Key for the analysed samples, or `null` for the decoded source.
+   *
+   * Off ignores order/normalization and stereo ignores the pose, so a change to
+   * those cannot change the samples and must not restart the analysis.
+   */
+  private _effectiveSourceKey(): string | null {
     const settings = this._monitorSettings();
     const program = activeMonitorProgram(settings);
     if (!settings || !program) {
@@ -231,14 +246,34 @@ export default class SequenceFeatureService extends Service {
     return monitorRenderKey(program, settings);
   }
 
+  /** Cache key the current source would produce for `hopSec`. */
+  private _keyFor(hopSec: number): string {
+    return `${this._effectiveSourceKey() ?? "source"}@hop=${hopSec}`;
+  }
+
   /**
    * Parameter change: void caches, bump the generation, cancel sequence workers
    * and host RPCs. Late replies are ignored by the generation check.
+   *
+   * A change that cannot alter the analyzed samples (order while off, pose while
+   * stereo) returns early: the running analysis keeps its numbers instead of
+   * being cancelled and restarted for identical data.
    */
   private _invalidate(): void {
+    const next = this._effectiveSourceKey();
+    if (next === this._lastEffectiveKey) {
+      return;
+    }
+    this._lastEffectiveKey = next;
     this._generation += 1;
+    if (next === null) {
+      // Going off drops queued FOA work; a render already inside
+      // `startRendering` cannot be aborted, so it finishes into nothing.
+      this._monitor?.provider.cancelQueued?.();
+    }
     this._profileCache = null;
     this._profileKey = null;
+    this._profileHopSec = null;
     this._analyzePromise = null;
     this._analyzePromiseKey = null;
     this._harmonicCache = null;
@@ -357,7 +392,8 @@ export default class SequenceFeatureService extends Service {
         const profile = profileFromWire(value);
         if (!harmonic) {
           this._profileCache = profile;
-          this._profileKey = this._activeKey();
+          this._profileKey = this._keyFor(hopSec);
+          this._profileHopSec = hopSec;
         }
         return profile;
       } catch (error) {
@@ -418,7 +454,8 @@ export default class SequenceFeatureService extends Service {
         const profile = profileFromWire(value as SequenceFeatureProfileWire);
         if (!harmonic) {
           this._profileCache = profile;
-          this._profileKey = this._activeKey();
+          this._profileKey = this._keyFor(hopSec);
+          this._profileHopSec = hopSec;
         }
         return profile;
       })

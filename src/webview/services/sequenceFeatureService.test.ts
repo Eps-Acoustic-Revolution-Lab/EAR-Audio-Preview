@@ -14,6 +14,7 @@ import {
   type PostMessage,
 } from "../../message";
 import { EventType } from "../events";
+import { SEQUENCE_ANALYSIS_INVALIDATED } from "./sequenceFeatureService";
 
 function makeMockEssentia() {
   let prevSpecLen = 0;
@@ -679,6 +680,170 @@ describe("SequenceFeatureService — FOA monitor samples", () => {
       service.dispose();
       rpc.dispose();
       analyze.mockRestore();
+    }
+  });
+});
+
+describe("SequenceFeatureService — effective key and hop", () => {
+  /** Answer one posted sequence request with a real, cacheable profile. */
+  function answer(rpc: PageRpcClient, requestId: string, hopSec: number): void {
+    rpc.handleResponse({
+      type: ExtMessageType.SEQUENCE_FEATURES,
+      data: {
+        requestId,
+        payload: profileToWire({
+          timeSec: new Float32Array([0, hopSec]),
+          f0Hz: new Float32Array([440, 440]),
+          f0Confidence: new Float32Array([1, 1]),
+          onsetFlux: new Float32Array([0, 0.5]),
+          sampleRate: 48000,
+          hopSec,
+        }),
+      },
+    });
+  }
+
+  test("the same samples at two hops are cached separately", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: fakeProvider(new Float32Array(8), new Float32Array(8)),
+        settings: foaSettingsSource({ mode: "stereo" }),
+      },
+    );
+    try {
+      const coarse = service.analyzeProfile(0.1);
+      await Promise.resolve();
+      await Promise.resolve();
+      answer(rpc, post.mock.calls[0][0].data.requestId, 0.1);
+      const coarseProfile = await coarse;
+      expect(post).toHaveBeenCalledTimes(1);
+
+      // A different hop is a different measurement, not a cache hit.
+      const fine = service.analyzeProfile(0.02);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post.mock.calls[1][0].data.hopSec).toBe(0.02);
+      answer(rpc, post.mock.calls[1][0].data.requestId, 0.02);
+      const fineProfile = await fine;
+      expect(fineProfile).not.toBe(coarseProfile);
+      expect(fineProfile?.hopSec).toBe(0.02);
+
+      // Re-asking for the hop that produced the cached numbers is a cache hit.
+      expect(await service.analyzeProfile(0.02)).toBe(fineProfile);
+      expect(post).toHaveBeenCalledTimes(2);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+    }
+  });
+
+  test("off-order and stereo pose changes neither invalidate nor restart", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const settings = foaSettingsSource({ mode: "off" });
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: fakeProvider(new Float32Array(8), new Float32Array(8)),
+        settings,
+      },
+    );
+    const invalidations: number[] = [];
+    service.addEventListener(SEQUENCE_ANALYSIS_INVALIDATED, ((
+      event: CustomEvent<{ revision: number }>,
+    ) => {
+      invalidations.push(event.detail.revision);
+    }) as EventListener);
+    try {
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WXYZ",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(0);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "stereo",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 40,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      // Binaural pose changes the rendered samples, so it must invalidate.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "binaural",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 80,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(3);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+    }
+  });
+
+  test("going off asks the provider to drop queued FOA work", () => {
+    let cancels = 0;
+    const settings = foaSettingsSource({ mode: "binaural" });
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const service = new SequenceFeatureService(
+      foaAudioBuffer(4, 8, () => 0),
+      rpc,
+      undefined,
+      {},
+      {
+        provider: {
+          revision: 1,
+          request: () => Promise.resolve({ status: "cancelled", revision: 1 }),
+          cancelQueued: () => {
+            cancels += 1;
+            return true;
+          },
+        },
+        settings,
+      },
+    );
+    try {
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "off",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toBe(1);
+
+      // A pose change while off is a no-op and must not cancel again.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 10,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toBe(1);
+    } finally {
+      service.dispose();
+      rpc.dispose();
     }
   });
 });

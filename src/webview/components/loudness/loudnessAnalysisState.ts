@@ -25,7 +25,9 @@ import { LOUDNESS_ANALYSIS_INVALIDATED } from "../../services/loudnessService";
 import {
   OfflineMonitorCancelledError,
   OfflineMonitorUnavailableError,
+  activeMonitorProgram,
   foaAnalysisLabel,
+  monitorRenderKey,
   type FoaMonitorSettingsSource,
 } from "../../services/offlineMonitorProgramService";
 import type SequenceFeatureService from "../../services/sequenceFeatureService";
@@ -103,22 +105,27 @@ export default class LoudnessAnalysisState {
   private _loadedRevision: number | null = null;
   /** `true` once a pane asked for analysis; keeps later loads revision-aware. */
   private _started = false;
-  /** Guards against the loudness and sequence services both announcing one change. */
-  private _invalidating = false;
+  /** `true` while a coalesced restart is queued for the next microtask. */
+  private _restartQueued = false;
+  /** Effective key whose analysis is on screen or in flight. */
+  private _lastEffectiveKey: string | null = null;
   private _disposed = false;
 
   private readonly _onSourceChanged = () => {
-    // Both services announce the same settings change in one dispatch, so one
-    // invalidation must not restart the analysis twice.
-    if (this._invalidating) {
+    // The services ignore a change that cannot alter the samples (order while
+    // off, pose while stereo). Mirroring that here keeps their numbers on screen
+    // instead of blanking them for a re-render that will not happen.
+    const next = this._effectiveKey();
+    if (next === this._lastEffectiveKey) {
       return;
     }
-    this._invalidating = true;
-    queueMicrotask(() => {
-      this._invalidating = false;
-    });
-    // A new effective key voids every number already on screen. Panes redraw
-    // empty and show the analysing placeholder until fresh data lands.
+    this._lastEffectiveKey = next;
+    // Both services announce the same settings change in one dispatch, and the
+    // loudness listener runs *first* in the planned webview order. Restarting
+    // synchronously would spawn a sequence request against the still-old
+    // sequence generation, which the sequence listener then invalidates — losing
+    // F0/onset entirely. So: clear the UI now, coalesce the restart into a
+    // microtask that runs after every settings/service listener finished.
     this._revision += 1;
     this._loudness = null;
     this._sequence = null;
@@ -130,16 +137,40 @@ export default class LoudnessAnalysisState {
     this._sequenceMessage = null;
     this._emit();
     this._emitProfiles();
-    // Once analysis has been requested, a parameter change re-runs it for the
-    // new program. Before the pane ever mounts, everything stays lazy.
-    if (this._started) {
-      void this.ensureLoaded();
-    }
+    this._scheduleRestart();
   };
+
+  /**
+   * Queue exactly one restart for the newest revision.
+   *
+   * Multiple settings dispatches in the same turn (rapid stereo → binaural →
+   * off) coalesce into one restart for the settings that actually settled, and
+   * a restart is dropped entirely when the state was disposed meanwhile.
+   */
+  private _scheduleRestart(): void {
+    // Before the pane ever mounts, everything stays lazy.
+    if (!this._started || this._disposed) {
+      return;
+    }
+    if (this._restartQueued) {
+      return;
+    }
+    this._restartQueued = true;
+    queueMicrotask(() => {
+      this._restartQueued = false;
+      if (this._disposed || !this._started) {
+        return;
+      }
+      // The revision may have moved on since scheduling; `ensureLoaded` always
+      // reads the newest one, so only one restart runs for the settled state.
+      void this.ensureLoaded();
+    });
+  }
 
   constructor(options: LoudnessAnalysisStateOptions = {}) {
     this._settings = options.settings;
     this._services = options.services ?? {};
+    this._lastEffectiveKey = this._effectiveKey();
     this._settings?.addEventListener(
       EventType.PS_UPDATE_FOA_MONITOR,
       this._onSourceChanged,
@@ -170,6 +201,26 @@ export default class LoudnessAnalysisState {
       return foaAnalysisLabel(this._settings.foaMonitorSettings);
     }
     return this._services.loudness?.analysisLabel ?? foaAnalysisLabel(null);
+  }
+
+  /**
+   * Effective key of the current settings, or `null` for the decoded source.
+   *
+   * Must match the services' notion: off is always the source (order and
+   * normalization cannot matter), stereo ignores the pose, binaural includes it.
+   * The state mirrors it so a no-op event never clears the visible numbers.
+   */
+  private _effectiveKey(): string | null {
+    const settings = this._settings?.foaMonitorSettings;
+    if (!settings) {
+      // No settings source: defer to the service's own label as identity.
+      return this._services.loudness?.analysisLabel ?? null;
+    }
+    const program = activeMonitorProgram(settings);
+    if (!program) {
+      return null;
+    }
+    return monitorRenderKey(program, settings);
   }
 
   public get loudnessProfile(): LoudnessProfile | null {

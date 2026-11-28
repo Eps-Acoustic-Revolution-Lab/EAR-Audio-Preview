@@ -143,6 +143,8 @@ class FakeOfflineContext {
   readonly nodes: FakeNode[] = [];
   currentTime = 0;
   startCalls = 0;
+  /** Optional latch: a manual render settles only when the test releases it. */
+  gate?: Promise<void>;
 
   private readonly _cache = new Map<FakeNode, Streams>();
 
@@ -187,6 +189,9 @@ class FakeOfflineContext {
     getChannelData(index: number): Float32Array;
   }> {
     this.startCalls += 1;
+    if (this.gate) {
+      await this.gate;
+    }
     const rendered = this._outputs(this.destination)[0] ?? [];
     return {
       numberOfChannels: rendered.length,
@@ -344,6 +349,8 @@ function settings(
 interface Harness {
   service: OfflineMonitorProgramService;
   contexts: FakeOfflineContext[];
+  /** Release the oldest held render (only with `manualRender: true`). */
+  releaseRender: () => void;
   renderer: FakeRenderer;
   factoryCalls: number;
 }
@@ -354,15 +361,21 @@ function harness(
     buffer?: AudioBuffer;
     poseDebounceMs?: number;
     withRenderer?: boolean;
+    /** Hold every render until released, to model a long-running pass. */
+    manualRender?: boolean;
   } = {},
 ): Harness {
   const contexts: FakeOfflineContext[] = [];
+  const gates: Array<() => void> = [];
   let factoryCalls = 0;
   const renderers: FakeRenderer[] = [];
   const buffer = options.buffer ?? makeFoaBuffer();
   const service = new OfflineMonitorProgramService(buffer, {
     createContext: (channels, length, sampleRate) => {
       const context = new FakeOfflineContext(channels, length, sampleRate);
+      if (options.manualRender) {
+        context.gate = new Promise<void>((resolve) => gates.push(resolve));
+      }
       contexts.push(context);
       return asOfflineContext(context);
     },
@@ -381,6 +394,8 @@ function harness(
   return {
     service,
     contexts,
+    /** Release the oldest held render. */
+    releaseRender: () => gates.shift()?.(),
     get renderer() {
       return renderers[0];
     },
@@ -388,6 +403,13 @@ function harness(
       return factoryCalls;
     },
   };
+}
+
+/** Flush pending microtasks and resolved render promises. */
+async function settle(rounds = 8): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    await Promise.resolve();
+  }
 }
 
 function ready(result: OfflineMonitorRenderResult) {
@@ -792,6 +814,97 @@ describe("OfflineMonitorProgramService — pose debounce", () => {
     jest.advanceTimersByTime(OFFLINE_MONITOR_POSE_DEBOUNCE_MS * 2);
     expect((await pending).status).toBe("cancelled");
     expect(contexts).toHaveLength(1);
+  });
+});
+
+describe("OfflineMonitorProgramService — queued pose keeps its deadline", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("a render that finishes early still waits the full 250 ms for the pose", async () => {
+    const h = harness({ manualRender: true });
+    const debounce = OFFLINE_MONITOR_POSE_DEBOUNCE_MS;
+
+    ready(
+      await (async () => {
+        const first = h.service.request(
+          "binaural",
+          settings({ mode: "binaural", yawDeg: 0 }),
+        );
+        await Promise.resolve();
+        h.releaseRender();
+        return first;
+      })(),
+    );
+    expect(h.contexts).toHaveLength(1);
+
+    // Start a long non-pose render (layout change), then queue a pose change
+    // while it is still running.
+    const longRun = h.service.request(
+      "binaural",
+      settings({ mode: "binaural", normalization: "N3D", yawDeg: 0 }),
+    );
+    await Promise.resolve();
+    const pose = h.service.request(
+      "binaural",
+      settings({ mode: "binaural", normalization: "N3D", yawDeg: 30 }),
+    );
+    await Promise.resolve();
+    expect(h.contexts).toHaveLength(2);
+
+    // The running render finishes immediately: the queued pose must NOT start,
+    // because its own 250 ms window has not elapsed yet.
+    h.releaseRender();
+    await settle(10);
+    expect((await longRun).status).toBe("cancelled");
+    expect(h.contexts).toHaveLength(2);
+
+    jest.advanceTimersByTime(debounce - 1);
+    expect(h.contexts).toHaveLength(2);
+    jest.advanceTimersByTime(1);
+    expect(h.contexts).toHaveLength(3);
+
+    h.releaseRender();
+    const result = await pose;
+    expect(ready(result).key).toBe("binaural|WYZX|N3D|yaw=30|pitch=0");
+    h.service.dispose();
+  });
+
+  test("going off drops queued FOA work and suppresses the stale result", async () => {
+    const h = harness({ manualRender: true });
+
+    const running = h.service.request(
+      "binaural",
+      settings({ mode: "binaural", yawDeg: 0 }),
+    );
+    await Promise.resolve();
+    const queued = h.service.request(
+      "binaural",
+      settings({ mode: "binaural", yawDeg: 20 }),
+    );
+    await Promise.resolve();
+    expect(h.contexts).toHaveLength(1);
+
+    // Off: everything queued is cancelled and the running pass becomes stale.
+    expect(h.service.cancelQueued()).toBe(true);
+    expect((await queued).status).toBe("cancelled");
+    expect((await running).status).toBe("cancelled");
+    // A second cancel has nothing left to drop.
+    expect(h.service.cancelQueued()).toBe(false);
+
+    // The running render still finishes (it cannot be aborted) but may not
+    // publish an FOA render as current.
+    h.releaseRender();
+    await Promise.resolve();
+    await Promise.resolve();
+    jest.advanceTimersByTime(OFFLINE_MONITOR_POSE_DEBOUNCE_MS * 2);
+    expect(h.contexts).toHaveLength(1);
+    expect(h.service.cached).toBeNull();
+    h.service.dispose();
   });
 });
 

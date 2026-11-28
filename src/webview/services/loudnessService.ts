@@ -57,6 +57,15 @@ export interface LoudnessAnalysisContext {
     right: Float32Array,
     sampleRate: number,
   ) => AudioBuffer;
+  /**
+   * Whole-file worklet pass (injectable so tests need no real Web Audio).
+   *
+   * Defaults to a real `OfflineAudioContext` render of the loudness worklet.
+   */
+  readonly runWorkletPass?: (
+    buffer: AudioBuffer,
+    hopSec: number,
+  ) => Promise<LoudnessProfile>;
 }
 
 /** Dispatched when the analysed source changes; old numbers must be dropped. */
@@ -165,12 +174,25 @@ export default class LoudnessService extends Service {
   private _profileKey: string | null = null;
   private _profilePromise: Promise<LoudnessProfile> | null = null;
   private _profilePromiseKey: string | null = null;
+  /**
+   * Monotonic counter of effective-source changes.
+   *
+   * Cache keys include it so A → B → A cannot let the *old* A job install its
+   * result over the newer A job: the old job's revision no longer matches.
+   */
+  private _sourceRevision = 0;
+  /** Last effective key seen, used to skip a restart when samples are unchanged. */
+  private _lastEffectiveKey: string | null = null;
   private readonly _monitor?: LoudnessAnalysisContext;
   private readonly _createStereoBuffer: (
     left: Float32Array,
     right: Float32Array,
     sampleRate: number,
   ) => AudioBuffer;
+  private readonly _runWorkletPass: (
+    buffer: AudioBuffer,
+    hopSec: number,
+  ) => Promise<LoudnessProfile>;
   private readonly _onMonitorSettingsChanged = () => {
     this._invalidateAnalysis();
   };
@@ -181,6 +203,10 @@ export default class LoudnessService extends Service {
     this._monitor = monitor;
     this._createStereoBuffer =
       monitor?.createStereoBuffer ?? defaultStereoBuffer;
+    this._runWorkletPass =
+      monitor?.runWorkletPass ??
+      ((buffer, hop) => this._workletProfile(buffer, hop));
+    this._lastEffectiveKey = this._effectiveSourceKey();
     monitor?.settings.addEventListener(
       EventType.PS_UPDATE_FOA_MONITOR,
       this._onMonitorSettingsChanged,
@@ -215,7 +241,11 @@ export default class LoudnessService extends Service {
     if (this._isDisposed) {
       return Promise.reject(new OfflineMonitorCancelledError());
     }
-    const key = this._activeProfileKey();
+    // Both the effective source (program, layout, and — for binaural — pose) and
+    // the hop the numbers were measured with belong in the key: the same file
+    // at two hops is two different measurements.
+    const sourceKey = this._effectiveSourceKey() ?? "source";
+    const key = `${sourceKey}@hop=${hopSec}`;
     if (this._profileCache && this._profileKey === key) {
       return Promise.resolve(this._profileCache);
     }
@@ -223,13 +253,23 @@ export default class LoudnessService extends Service {
       return this._profilePromise;
     }
 
+    const program = activeMonitorProgram(this._monitorSettings());
+    const revision = this._sourceRevision;
+    const pass = this._runWorkletPass;
     const promise = (
-      key === null
-        ? this._runSourceAnalysis(hopSec)
-        : this._runMonitorAnalysis(hopSec)
+      program === null || !this._monitor
+        ? this._runSourceAnalysis(hopSec, pass)
+        : this._runMonitorAnalysis(hopSec, pass)
     )
       .then((profile) => {
-        if (!this._isDisposed && this._activeProfileKey() === key) {
+        // Only the job that still owns this exact key may cache. A→B→A leaves
+        // the first A job with an older revision, so it can never overwrite the
+        // newer A measurement.
+        if (
+          !this._isDisposed &&
+          this._sourceRevision === revision &&
+          this._profileKeyTarget(hopSec) === key
+        ) {
           this._profileCache = profile;
           this._profileKey = key;
         }
@@ -310,8 +350,13 @@ export default class LoudnessService extends Service {
     return this._monitor?.settings.foaMonitorSettings ?? null;
   }
 
-  /** Profile cache key: `null` for the decoded source, else the program key. */
-  private _activeProfileKey(): string | null {
+  /**
+   * Key for the analysed samples, or `null` for the decoded source.
+   *
+   * Off ignores order/normalization and stereo ignores the pose, so changing
+   * them while they cannot affect the samples must not invalidate or restart.
+   */
+  private _effectiveSourceKey(): string | null {
     const settings = this._monitorSettings();
     const program = activeMonitorProgram(settings);
     if (!settings || !program) {
@@ -320,13 +365,32 @@ export default class LoudnessService extends Service {
     return monitorRenderKey(program, settings);
   }
 
+  /** Key the in-flight job would install if it finished right now. */
+  private _profileKeyTarget(hopSec: number): string {
+    return `${this._effectiveSourceKey() ?? "source"}@hop=${hopSec}`;
+  }
+
   /** Drop cached/generated results the moment the analysed source changes. */
   private _invalidateAnalysis(): void {
+    const next = this._effectiveSourceKey();
+    if (next === this._lastEffectiveKey) {
+      // Order/normalization while off, or pose while stereo: the samples are
+      // byte-identical, so there is nothing to invalidate or restart.
+      return;
+    }
+    this._lastEffectiveKey = next;
+    this._sourceRevision += 1;
+    if (next === null) {
+      // Going off drops queued FOA work: nothing may render for the monitor. A
+      // pass already in `startRendering` cannot be aborted, so it finishes into
+      // nothing and its revision is stale.
+      this._monitor?.provider.cancelQueued?.();
+    }
     this._profileCache = null;
     this._profileKey = null;
-    // A pending promise belongs to the previous source. Its own `finally`
-    // checks identity before clearing these fields, so late completion never
-    // installs stale numbers and never masks a newer request.
+    // A pending promise belongs to the previous source. Its own `then` checks
+    // the revision before caching, so late completion never installs stale
+    // numbers and never masks a newer request.
     this._profilePromise = null;
     this._profilePromiseKey = null;
     const detail: LoudnessAnalysisInvalidatedDetail = {
@@ -340,9 +404,12 @@ export default class LoudnessService extends Service {
     );
   }
 
-  private async _runSourceAnalysis(hopSec: number): Promise<LoudnessProfile> {
+  private async _runSourceAnalysis(
+    hopSec: number,
+    pass: (buffer: AudioBuffer, hopSec: number) => Promise<LoudnessProfile>,
+  ): Promise<LoudnessProfile> {
     await this.ensureReady();
-    const profile = await this._workletProfile(this._audioBuffer, hopSec);
+    const profile = await pass(this._audioBuffer, hopSec);
     return this._applyFileTruePeak(profile, this.truePeakFile());
   }
 
@@ -353,12 +420,15 @@ export default class LoudnessService extends Service {
    * surfaced as errors: the pane must never show legacy numbers under an FOA
    * label.
    */
-  private async _runMonitorAnalysis(hopSec: number): Promise<LoudnessProfile> {
+  private async _runMonitorAnalysis(
+    hopSec: number,
+    pass: (buffer: AudioBuffer, hopSec: number) => Promise<LoudnessProfile>,
+  ): Promise<LoudnessProfile> {
     const context = this._monitor;
     const settings = this._monitorSettings();
     const program = activeMonitorProgram(settings);
     if (!context || !settings || !program) {
-      return this._runSourceAnalysis(hopSec);
+      return this._runSourceAnalysis(hopSec, pass);
     }
     const result = await context.provider.request(program, settings);
     if (result.status === "cancelled") {
@@ -370,6 +440,12 @@ export default class LoudnessService extends Service {
     if (this._isDisposed) {
       throw new OfflineMonitorCancelledError();
     }
+    // The running render cannot be aborted. If the source changed while it was
+    // rendering (for example the monitor went off), the output is stale: do not
+    // spend a whole worklet pass measuring numbers nobody may display.
+    if (this._effectiveSourceKey() !== monitorRenderKey(program, settings)) {
+      throw new OfflineMonitorCancelledError();
+    }
     await this.ensureReady();
     const render = result.render;
     const buffer = this._createStereoBuffer(
@@ -377,7 +453,7 @@ export default class LoudnessService extends Service {
       render.right,
       render.sampleRate,
     );
-    const profile = await this._workletProfile(buffer, hopSec);
+    const profile = await pass(buffer, hopSec);
     if (this._isDisposed) {
       throw new OfflineMonitorCancelledError();
     }

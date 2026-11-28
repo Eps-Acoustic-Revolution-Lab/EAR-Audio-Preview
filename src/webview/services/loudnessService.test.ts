@@ -80,6 +80,12 @@ function renderPair(
   };
 }
 
+async function settle(rounds = 8): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    await Promise.resolve();
+  }
+}
+
 function providerOf(
   result:
     | OfflineMonitorRenderResult
@@ -348,5 +354,387 @@ describe("LoudnessService — FOA monitor option", () => {
     );
     expect(provider.calls).toHaveLength(0);
     svc.dispose();
+  });
+});
+
+describe("LoudnessService — effective key and revisions", () => {
+  /**
+   * Controlled worklet pass: each call resolves only when the test says so, so
+   * overlapping jobs can be finished out of order.
+   */
+  function gatedPass() {
+    const calls: Array<{
+      release: (value: ReturnType<typeof profileWith>) => void;
+      hopSec: number;
+      level: number;
+    }> = [];
+    const pass = (
+      buffer: AudioBuffer,
+      hopSec: number,
+    ): Promise<ReturnType<typeof profileWith>> =>
+      new Promise((resolve) => {
+        calls.push({
+          release: resolve,
+          hopSec,
+          level: buffer.getChannelData(0)[0] ?? 0,
+        });
+      });
+    return { pass, calls };
+  }
+
+  function profileWith(level: number, hopSec: number) {
+    return {
+      timeSec: Float32Array.from([0, hopSec]),
+      momentaryLufs: Float32Array.from([level * 100, level * 100]),
+      shortTermLufs: Float32Array.from([level * 100, level * 100]),
+      truePeakDbTp: Float32Array.from([level * 100, level * 100]),
+      integratedLufs: level * 100,
+      loudnessRangeLu: 1,
+      maxTruePeakDbTp: level * 100,
+      plrLu: 0,
+    };
+  }
+
+  function renderAt(level: number, program: "stereo" | "binaural" = "stereo") {
+    return {
+      program,
+      settings: Object.freeze({
+        mode: program,
+        order: "WYZX" as const,
+        normalization: "SN3D" as const,
+        yawDeg: 0,
+        pitchDeg: 0,
+      }),
+      key: `${program}|WYZX|SN3D`,
+      revision: 1,
+      sampleRate: 48000,
+      length: 8,
+      left: new Float32Array(8).fill(level),
+      right: new Float32Array(8).fill(level),
+    };
+  }
+
+  interface ControlledProvider extends OfflineMonitorRenderProvider {
+    readonly requests: Array<{
+      program: "stereo" | "binaural";
+      settings: Readonly<FoaMonitorSettings>;
+      resolve: (result: OfflineMonitorRenderResult) => void;
+    }>;
+    /** `true` holds every render until the test resolves it explicitly. */
+    pending: boolean;
+  }
+
+  function controlledProvider(): ControlledProvider {
+    const requests: ControlledProvider["requests"] = [];
+    const provider: ControlledProvider = {
+      revision: 1,
+      requests,
+      pending: false,
+      request(program, settings) {
+        const result = renderAt(program === "binaural" ? 0.9 : 0.2, program);
+        if (!provider.pending) {
+          return Promise.resolve({ status: "ready" as const, render: result });
+        }
+        return new Promise<OfflineMonitorRenderResult>((resolve) => {
+          requests.push({ program, settings, resolve });
+        });
+      },
+    };
+    return provider;
+  }
+
+  function context(
+    provider: OfflineMonitorRenderProvider,
+    settings: FakeSettingsSource,
+    pass: (
+      buffer: AudioBuffer,
+      hopSec: number,
+    ) => Promise<ReturnType<typeof profileWith>>,
+  ): LoudnessAnalysisContext {
+    return {
+      provider,
+      settings,
+      createStereoBuffer: (left, right, sampleRate) => {
+        const buffer = new MockAudioBuffer(2, left.length, sampleRate);
+        buffer.copyToChannel(left, 0);
+        buffer.copyToChannel(right, 1);
+        return buffer as unknown as AudioBuffer;
+      },
+      runWorkletPass: pass,
+    };
+  }
+
+  test("the same samples at two hops are two distinct results", async () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    const seen: number[] = [];
+    const svc = new LoudnessService(buf, {
+      provider: providerOf({ status: "cancelled", revision: 1 }),
+      settings: settingsSource({ mode: "off" }),
+      runWorkletPass: async (_buffer, hopSec) => {
+        seen.push(hopSec);
+        return profileWith(0.5, hopSec);
+      },
+    });
+    try {
+      const coarse = await svc.analyzeFileProfile(0.1);
+      const fine = await svc.analyzeFileProfile(0.02);
+      expect(seen).toEqual([0.1, 0.02]);
+      expect(coarse).not.toBe(fine);
+      // Re-asking for the hop that produced the cached numbers is a cache hit;
+      // a different hop is always a new measurement.
+      expect(await svc.analyzeFileProfile(0.02)).toBe(fine);
+      expect(seen).toEqual([0.1, 0.02]);
+    } finally {
+      svc.dispose();
+    }
+  });
+
+  test("A to B to A lets the newest A job win over the stale one", async () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    const { pass, calls } = gatedPass();
+    const provider = controlledProvider();
+    const settings = settingsSource({ mode: "stereo" });
+    const svc = new LoudnessService(buf, context(provider, settings, pass));
+    try {
+      const firstA = svc.analyzeFileProfile(0.1);
+      await settle();
+      expect(calls).toHaveLength(1);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WXYZ",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      const b = svc.analyzeFileProfile(0.1);
+      await settle();
+      expect(calls).toHaveLength(2);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WYZX",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      const secondA = svc.analyzeFileProfile(0.1);
+      await settle();
+      expect(calls).toHaveLength(3);
+
+      // Finish out of order: the stale first-A job lands last.
+      calls[2].release(profileWith(0.9, 0.1));
+      await secondA;
+      calls[0].release(profileWith(0.1, 0.1));
+      await firstA;
+      calls[1].release(profileWith(0.5, 0.1));
+      await b.catch(() => undefined);
+
+      // The stale first-A value must not have replaced the newer one.
+      expect(svc.cachedProfile?.integratedLufs).toBeCloseTo(90, 6);
+    } finally {
+      svc.dispose();
+    }
+  });
+
+  test("a failed measurement stays retryable", async () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    let attempts = 0;
+    const provider = controlledProvider();
+    provider.pending = true;
+    const settings = settingsSource({ mode: "stereo" });
+    const svc = new LoudnessService(
+      buf,
+      context(provider, settings, async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("worklet exploded");
+        }
+        return profileWith(0.4, 0.1);
+      }),
+    );
+    try {
+      const first = svc.analyzeFileProfile(0.1);
+      await settle();
+      provider.requests[0].resolve({ status: "ready", render: renderAt(0.2) });
+      await expect(first).rejects.toThrow("worklet exploded");
+
+      // A second ask is a new job, not the cached rejected promise.
+      const second = svc.analyzeFileProfile(0.1);
+      await settle();
+      provider.requests[1]?.resolve({ status: "ready", render: renderAt(0.2) });
+      await expect(second).resolves.toMatchObject({ integratedLufs: 40 });
+      expect(attempts).toBe(2);
+    } finally {
+      svc.dispose();
+    }
+  });
+
+  test("off-order and stereo pose changes do not invalidate or restart", () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    const provider = controlledProvider();
+    const settings = settingsSource({ mode: "off" });
+    const svc = new LoudnessService(buf, {
+      provider,
+      settings,
+      runWorkletPass: async (_buffer, hop) => profileWith(0.1, hop),
+    });
+    const invalidations: string[] = [];
+    svc.addEventListener(LOUDNESS_ANALYSIS_INVALIDATED, ((
+      event: CustomEvent<{ label: string }>,
+    ) => {
+      invalidations.push(event.detail.label);
+    }) as EventListener);
+    try {
+      // Off: order cannot change the decoded samples.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        order: "WXYZ",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(0);
+
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "stereo",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      // Stereo: the fixed matrix ignores the head pose.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 30,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        pitchDeg: -12,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(1);
+
+      // Binaural pose, by contrast, does change the samples.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "binaural",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        yawDeg: 60,
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(invalidations).toHaveLength(3);
+    } finally {
+      svc.dispose();
+    }
+  });
+
+  test("going off asks the provider to drop queued FOA work", () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    const cancels: number[] = [];
+    const provider: OfflineMonitorRenderProvider = {
+      revision: 1,
+      request: () => Promise.resolve({ status: "cancelled", revision: 1 }),
+      cancelQueued: () => {
+        cancels.push(1);
+        return true;
+      },
+    };
+    const settings = settingsSource({ mode: "stereo" });
+    const svc = new LoudnessService(buf, {
+      provider,
+      settings,
+      runWorkletPass: async (_buffer, hop) => profileWith(0.1, hop),
+    });
+    try {
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "off",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toHaveLength(1);
+
+      // A stereo layout change is not "off" and must not cancel anything.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "stereo",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+      expect(cancels).toHaveLength(1);
+    } finally {
+      svc.dispose();
+    }
+  });
+});
+
+describe("LoudnessService — stale render suppression", () => {
+  test("a render that finished after the source changed never runs the worklet", async () => {
+    const buf = makeBuffer(48000, 4, 0.01, () => 0.1);
+    const requests: Array<() => void> = [];
+    const passes: number[] = [];
+    const settings = settingsSource({ mode: "stereo" });
+    const provider: OfflineMonitorRenderProvider = {
+      revision: 1,
+      request: (program, current) =>
+        new Promise<OfflineMonitorRenderResult>((resolve) => {
+          requests.push(() =>
+            resolve({
+              status: "ready",
+              render: {
+                program,
+                settings: current,
+                key: "stale",
+                revision: 1,
+                sampleRate: 48000,
+                length: 8,
+                left: new Float32Array(8).fill(0.5),
+                right: new Float32Array(8).fill(0.5),
+              },
+            }),
+          );
+        }),
+    };
+    const svc = new LoudnessService(buf, {
+      provider,
+      settings,
+      createStereoBuffer: (left, right, sampleRate) => {
+        const buffer = new MockAudioBuffer(2, left.length, sampleRate);
+        buffer.copyToChannel(left, 0);
+        buffer.copyToChannel(right, 1);
+        return buffer as unknown as AudioBuffer;
+      },
+      runWorkletPass: async (_buffer, hop) => {
+        passes.push(hop);
+        return {
+          timeSec: Float32Array.from([0]),
+          momentaryLufs: Float32Array.from([-20]),
+          shortTermLufs: Float32Array.from([-20]),
+          truePeakDbTp: Float32Array.from([Number.NaN]),
+          integratedLufs: -20,
+          loudnessRangeLu: 1,
+          maxTruePeakDbTp: -1,
+          plrLu: 19,
+        };
+      },
+    });
+    try {
+      const pending = svc.analyzeFileProfile(0.1);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(requests).toHaveLength(1);
+
+      // Turning the monitor off while the render runs invalidates the job.
+      settings.foaMonitorSettings = Object.freeze({
+        ...settings.foaMonitorSettings,
+        mode: "off",
+      });
+      settings.dispatchEvent(new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR));
+
+      requests[0]();
+      await expect(pending).rejects.toBeInstanceOf(Error);
+      // No worklet pass was spent on the superseded render.
+      expect(passes).toHaveLength(0);
+      expect(svc.cachedProfile).toBeNull();
+    } finally {
+      svc.dispose();
+    }
   });
 });
