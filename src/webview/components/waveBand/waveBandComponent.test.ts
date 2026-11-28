@@ -217,6 +217,115 @@ describe("waveBandComponent raw multichannel views", () => {
   });
 });
 
+describe("waveBandComponent hover after retag", () => {
+  /** Fake geometry so a pointer lands inside the lane plot. */
+  function stubLaneGeometry(lane: HTMLElement): HTMLElement {
+    const rect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 200,
+        bottom: 100,
+        width: 200,
+        height: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    lane.getBoundingClientRect = rect;
+    const input = lane.querySelector(".userInputDiv") as HTMLElement;
+    input.getBoundingClientRect = rect;
+    return input;
+  }
+
+  function hoverLane(lane: HTMLElement): Promise<void> {
+    const input = stubLaneGeometry(lane);
+    return new Promise((resolve) => {
+      window.addEventListener("mouseover", () => {}, { once: true });
+      input.dispatchEvent(
+        new MouseEvent("mousemove", {
+          clientX: 100,
+          clientY: 40,
+          bubbles: true,
+        }),
+      );
+      // requestAnimationFrame in jsdom is a macrotask.
+      setTimeout(resolve, 30);
+    });
+  }
+
+  test("a hover after retag shows the current lane label, not the mount one", async () => {
+    const { component, playerService } = mountWaveBand(4, {
+      rawView: { foaOrder: "WYZX" },
+    });
+    const lane = document.querySelectorAll<HTMLElement>(
+      "#waveBand .waveBand__channel",
+    )[2];
+    expect(lane.dataset.channelLabel).toBe("Z");
+
+    component.setRawViewOptions({ foaOrder: "WXYZ" });
+    expect(lane.dataset.channelLabel).toBe("Y");
+
+    await hoverLane(lane);
+    const readout = lane.querySelector(".figureHoverReadout");
+    expect(readout?.textContent).toContain("Y");
+    expect(readout?.textContent).not.toContain("Z");
+
+    component.dispose();
+    playerService.dispose();
+  });
+
+  test("span text, row dataset and hover agree after a label-only retag", async () => {
+    const { component, playerService } = mountWaveBand(3, {
+      rawView: { labels: ["FL", "FR", "C"] },
+    });
+    const lane = document.querySelectorAll<HTMLElement>(
+      "#waveBand .waveBand__channel",
+    )[1];
+    component.setRawViewOptions({ labels: ["Left", "Right", "Centre"] });
+
+    expect(lane.querySelector(".waveBand__channelLabel")?.textContent).toBe(
+      "Right",
+    );
+    expect(lane.dataset.channelLabel).toBe("Right");
+
+    await hoverLane(lane);
+    const readout = lane.querySelector(".figureHoverReadout");
+    expect(readout?.textContent).toContain("Right");
+
+    component.dispose();
+    playerService.dispose();
+  });
+
+  test("a label containing markup characters is shown literally", async () => {
+    const { component, playerService } = mountWaveBand(3);
+    const hostile = '<img src=x onerror="alert(1)">';
+    component.setRawViewOptions({ labels: [hostile, "B & B", "C"] });
+    const lane = document.querySelectorAll<HTMLElement>(
+      "#waveBand .waveBand__channel",
+    )[0];
+
+    const span = lane.querySelector(".waveBand__channelLabel");
+    expect(span?.textContent).toBe(hostile);
+    expect(span?.children).toHaveLength(0);
+    expect(lane.querySelector("img")).toBeNull();
+
+    await hoverLane(lane);
+    const readout = lane.querySelector(".figureHoverReadout") as HTMLElement;
+    expect(readout.textContent).toContain(hostile);
+    expect(readout.querySelector("img")).toBeNull();
+    // Structure is built from nodes: one <br> between rows, no injected tags.
+    expect(readout.querySelectorAll("img, script")).toHaveLength(0);
+    expect(readout.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(readout.firstChild?.textContent).toBe(hostile);
+    expect(readout.textContent).toContain("RMS");
+    expect(readout.textContent).toContain("Peak");
+
+    component.dispose();
+    playerService.dispose();
+  });
+});
+
 describe("waveBandComponent mono/stereo regression", () => {
   test("stereo keeps the painted L/R channel tags", () => {
     const { component, playerService } = mountWaveBand(2);

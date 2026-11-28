@@ -87,6 +87,12 @@ infoTable.showInfo(ch, rate, size, format, encoding, bitDepth, {
 });
 infoTable.setFoaDeclared(boolean); // late declaration, channels row only
 InfoTableComponent.channelLayoutText(channels, foaDeclared);
+
+// Figure hover: resolve the tag per interaction.
+new FigureInteractionComponent(..., channelIndex, loudnessService, {
+  channelLabel?: string,               // captured fallback
+  channelLabelProvider?: () => string | null | undefined, // read per hover
+});
 ```
 
 `rawView` values are copied on entry, so mutating the caller's array later
@@ -107,6 +113,17 @@ Both views suppress the canvas-painted tag (`paintChannelLabel: false`) while a
 DOM tag is present, so a lane never shows two names. Callers that do not pass a
 label keep the painted `Lch` / `Rch` / `ch<n>` text.
 
+Span text, the row's `data-channel-label` and the hover readout are all derived
+from the same current options, so a retag cannot leave them disagreeing.
+
+## Async mount and label freshness
+
+`AnalyzerComponent` resolves each row tag **when the row actually mounts**, from
+the latest raw options — not before the host STFT round-trip. A FOA order or
+label change made while the STFT request is in flight is therefore painted on
+completion, without a second request and without touching the committed
+samples. The display plan carries channel/buffer identity only, never labels.
+
 ## Stale renders
 
 `AnalyzerComponent` stamps every render with a monotonic token. When the host
@@ -119,11 +136,21 @@ previous figure in place.
 
 ## Hover readout
 
-`FigureInteractionComponent` takes an optional `view: { channelLabel?: string }`.
+`FigureInteractionComponent` takes an optional
+`view: { channelLabel?, channelLabelProvider? }`. The provider is called on
+**every** hover, so a lane retagged after mount is described by its current
+name; the captured `channelLabel` is the fallback, then the legacy
+`Ch <index+1>` header. A provider that returns blank or throws falls back
+instead of breaking the readout.
+
+The readout is built from DOM nodes (`textContent` / text nodes), never
+`innerHTML` interpolation, so a caller-supplied label containing markup
+characters is displayed literally. Numeric rows stay plain text; only the
+window hint uses the `figureHoverReadout__meta` span.
+
 RMS and peak always come from the figure's own channel. True peak keeps the
 linked L/R program pair for mono/stereo, but on a `>2` channel buffer it
 measures dBTP on the channel under the cursor — not channels 1 and 2.
-Without `channelLabel` the readout keeps the legacy `Ch <n>` header.
 
 ## Metadata
 
@@ -136,7 +163,11 @@ four-channel source. Other layouts stay `${n} ch` — no "unsupported" wording.
 Verified by Jest (`ui` and `utils` groups): the label formula, raw lane counts
 and ordering under every monitor mode, zero `getChannelData` calls on mode or
 order transitions, DOM retagging with stable canvases and unchanged view range,
-stale-render rejection, viewed-channel dBTP, and mono/stereo regression.
+a hover after retag showing the current label (span, dataset and readout agree),
+a label containing markup characters rendering as literal text, a retag applied
+before a deferred host STFT resolves painting the new labels without another
+request, stale-render rejection, viewed-channel dBTP, and mono/stereo
+regression.
 
 Not verified here: audible playback and the real WebGL/GPU paint. Those live in
 the playback, export and offline branches, and the wiring in `webview.ts`.

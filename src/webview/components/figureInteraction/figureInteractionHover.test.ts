@@ -42,7 +42,12 @@ const playerDefault = {
 function mountFigure(
   channels: number,
   channelIndex: number,
-  options: { view?: { channelLabel?: string } } = {},
+  options: {
+    view?: {
+      channelLabel?: string;
+      channelLabelProvider?: () => string | null | undefined;
+    };
+  } = {},
 ) {
   document.body.innerHTML = '<div id="figure"></div>';
   const audioContext = createAudioContext(44100);
@@ -197,6 +202,95 @@ describe("figureInteractionComponent multichannel hover", () => {
     const [left, right] = tp.mock.calls[0];
     expect(left[0]).toBeCloseTo(0.01, 6);
     expect(right).toBeNull();
+    figure.dispose();
+    playerService.dispose();
+  });
+
+  test("the provider is read on every hover, so a retag applies immediately", async () => {
+    let label = "Z";
+    const { figure, loudnessService, playerService } = mountFigure(4, 2, {
+      view: {
+        channelLabel: "Z",
+        channelLabelProvider: () => label,
+      },
+    });
+    recordTruePeak(loudnessService);
+    const input = stubGeometry(
+      document.querySelector("#figure") as HTMLElement,
+    );
+
+    await hover(input, 40);
+    expect(
+      document.querySelector(".figureHoverReadout")?.textContent,
+    ).toContain("Z");
+
+    label = "Y";
+    await hover(input, 60);
+    const readout = document.querySelector(".figureHoverReadout");
+    expect(readout?.textContent).toContain("Y");
+    expect(readout?.textContent).not.toContain("Z");
+
+    figure.dispose();
+    playerService.dispose();
+  });
+
+  test("an empty or throwing provider falls back to the captured label", async () => {
+    const blank = mountFigure(4, 1, {
+      view: { channelLabel: "Y", channelLabelProvider: () => "   " },
+    });
+    recordTruePeak(blank.loudnessService);
+    await hover(
+      stubGeometry(document.querySelector("#figure") as HTMLElement),
+      40,
+    );
+    expect(
+      document.querySelector(".figureHoverReadout")?.textContent,
+    ).toContain("Y");
+    blank.figure.dispose();
+    blank.playerService.dispose();
+
+    const throwing = mountFigure(4, 1, {
+      view: {
+        channelLabelProvider: () => {
+          throw new Error("provider failed");
+        },
+      },
+    });
+    recordTruePeak(throwing.loudnessService);
+    await hover(
+      stubGeometry(document.querySelector("#figure") as HTMLElement),
+      40,
+    );
+    // Captured label absent → legacy numeric header still renders.
+    expect(
+      document.querySelector(".figureHoverReadout")?.textContent,
+    ).toContain("Ch 2");
+    throwing.figure.dispose();
+    throwing.playerService.dispose();
+  });
+
+  test("a label with markup renders as literal text, not DOM", async () => {
+    const hostile = '<img src=x onerror="alert(1)">';
+    const { figure, loudnessService, playerService } = mountFigure(4, 0, {
+      view: { channelLabel: hostile },
+    });
+    recordTruePeak(loudnessService);
+    await hover(
+      stubGeometry(document.querySelector("#figure") as HTMLElement),
+      40,
+    );
+    const readout = document.querySelector(
+      ".figureHoverReadout",
+    ) as HTMLElement;
+    expect(readout.textContent).toContain(hostile);
+    expect(readout.querySelector("img")).toBeNull();
+    expect(readout.querySelectorAll("img, script, iframe")).toHaveLength(0);
+    expect(readout.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    // Numeric rows and the window meta stay readable after the hostile label.
+    expect(readout.textContent).toContain("RMS");
+    expect(readout.textContent).toContain("Peak");
+    expect(readout.querySelector(".figureHoverReadout__meta")).not.toBeNull();
+
     figure.dispose();
     playerService.dispose();
   });

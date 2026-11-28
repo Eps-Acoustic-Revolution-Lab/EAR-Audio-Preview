@@ -297,6 +297,102 @@ describe("analyzerComponent raw multichannel spectrogram", () => {
     component.dispose();
     playerService.dispose();
   });
+  test("a retag before a deferred host STFT resolves paints the new labels", async () => {
+    // Stub spectra so mounting does not depend on the host backend payload.
+    const spectrumSpy = jest
+      .spyOn(AnalyzeService.prototype, "getSpectrogram")
+      .mockReturnValue([
+        [-10, -20],
+        [-30, -40],
+      ]);
+    const pending: (() => void)[] = [];
+    const ensureSpy = jest
+      .spyOn(AnalyzeService.prototype, "ensureHostStftReady")
+      .mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            pending.push(resolve);
+          }),
+      );
+
+    // The constructor render starts with WYZX and no lanes on screen yet.
+    const { component, audioBuffer, analyzeSettingsService, playerService } =
+      mountAnalyzer(4, {
+        fftBackend: FftBackend.Essentia,
+        rawView: { foaOrder: "WYZX" },
+      });
+    expect(spectrogramRows()).toHaveLength(0);
+    const reads = jest.spyOn(audioBuffer, "getChannelData");
+    const analyzeSpy = jest.spyOn(AnalyzeService.prototype, "analyze");
+
+    // FOA order changes while STFT is still in flight.
+    component.setRawViewOptions({ foaOrder: "WXYZ" });
+    expect(spectrogramRows()).toHaveLength(0);
+    expect(reads).not.toHaveBeenCalled();
+
+    // Completion must label the accumulated result with the *current* order.
+    pending.forEach((resolve) => resolve());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(spectrogramRows()).toHaveLength(4);
+    expect(rowLabels()).toEqual(["W", "X", "Y", "Z"]);
+    expect(spectrogramRows().map((row) => row.dataset.channelLabel)).toEqual([
+      "W",
+      "X",
+      "Y",
+      "Z",
+    ]);
+    // No second request: the retag reused the in-flight STFT work.
+    expect(pending).toHaveLength(4);
+    expect(reads).not.toHaveBeenCalled();
+    expect(analyzeSettingsService.maxTime).toBeGreaterThan(0);
+
+    reads.mockRestore();
+    analyzeSpy.mockRestore();
+    ensureSpy.mockRestore();
+    spectrumSpy.mockRestore();
+    component.dispose();
+    playerService.dispose();
+  });
+
+  test("a mounted analyzer hover shows the retagged label", async () => {
+    const { component, playerService } = mountAnalyzer(4, {
+      rawView: { foaOrder: "WYZX" },
+    });
+    const row = spectrogramRows()[2];
+    expect(row.dataset.channelLabel).toBe("Z");
+    component.setRawViewOptions({ foaOrder: "WXYZ" });
+    expect(row.dataset.channelLabel).toBe("Y");
+
+    const rect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 200,
+        bottom: 100,
+        width: 200,
+        height: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    row.getBoundingClientRect = rect;
+    const input = row.querySelector(".userInputDiv") as HTMLElement;
+    input.getBoundingClientRect = rect;
+    input.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: 100, clientY: 40, bubbles: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const readout = row.querySelector(".figureHoverReadout") as HTMLElement;
+    expect(readout.textContent).toContain("Y");
+    expect(readout.textContent).not.toContain("Z");
+    // Spectrogram readout keeps its frequency line.
+    expect(readout.textContent).toContain("Hz");
+
+    component.dispose();
+    playerService.dispose();
+  });
 });
 
 describe("analyzerComponent mono/stereo regression", () => {

@@ -142,6 +142,18 @@ export default class WaveBandComponent extends Component {
     return rawChannelLabels(count, this._rawView);
   }
 
+  /**
+   * Current raw tag for one lane. Mirrors {@link _retagLanes} exactly so the
+   * span text, the row dataset and the hover readout cannot disagree.
+   */
+  private _labelForChannel(ch: number, numOfCh: number): string {
+    if (!isRawMultichannelCount(this._audioBuffer.numberOfChannels)) {
+      return "";
+    }
+    const labels = this._labelsForDisplayCount(numOfCh);
+    return channelLabelAt(labels, ch);
+  }
+
   private _createMonoBuffer(data: Float32Array): AudioBuffer {
     const buffer = this._playerService.audioContext.createBuffer(
       1,
@@ -280,7 +292,15 @@ export default class WaveBandComponent extends Component {
         entry.audioBuffer,
         entry.ch,
         this._loudnessService,
-        entry.label ? { channelLabel: entry.label } : undefined,
+        showDomLabel
+          ? {
+              channelLabel: entry.label,
+              // Resolve the tag on every hover so a later retag is reflected
+              // without rebuilding the figure.
+              channelLabelProvider: () =>
+                this._labelForChannel(entry.ch, entry.numOfCh),
+            }
+          : undefined,
       );
       this._figures.push(fig);
     });
@@ -291,11 +311,10 @@ export default class WaveBandComponent extends Component {
     if (!this._labelEls.length) {
       return;
     }
-    const labels = this._labelsForDisplayCount(
-      this._audioBuffer.numberOfChannels,
-    );
+    const total = this._audioBuffer.numberOfChannels;
     this._labelEls.forEach((tag, index) => {
-      const label = channelLabelAt(labels, index);
+      // Raw lanes are enumerated in channel order, so display index == channel.
+      const label = this._labelForChannel(index, total);
       tag.textContent = label;
       const box = tag.parentElement;
       if (box) {

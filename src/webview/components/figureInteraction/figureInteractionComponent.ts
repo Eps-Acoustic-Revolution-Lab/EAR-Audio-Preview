@@ -25,6 +25,34 @@ export interface FigureViewOptions {
    * the legacy `Ch <index+1>` readout.
    */
   readonly channelLabel?: string;
+  /**
+   * Live tag reader. When set, every hover resolves the label again, so a lane
+   * retagged after mount is described by its current name. Returning an empty
+   * value falls back to {@link channelLabel} and then to `Ch <index+1>`.
+   */
+  readonly channelLabelProvider?: () => string | null | undefined;
+}
+
+/** Resolve the hover header: live provider → captured label → legacy `Ch <n>`. */
+function resolveChannelLabel(
+  view: FigureViewOptions,
+  channelIndex: number,
+): string {
+  let provided: string | null | undefined;
+  try {
+    provided = view.channelLabelProvider?.();
+  } catch {
+    // A broken provider must never break the hover readout.
+    provided = undefined;
+  }
+  if (typeof provided === "string" && provided.trim()) {
+    return provided;
+  }
+  const captured = view.channelLabel;
+  if (typeof captured === "string" && captured.trim()) {
+    return captured;
+  }
+  return `Ch ${channelIndex + 1}`;
 }
 
 export default class FigureInteractionComponent extends Component {
@@ -204,8 +232,6 @@ export default class FigureInteractionComponent extends Component {
       return `${hz.toFixed(1)} Hz`;
     };
 
-    const readoutChannelText =
-      this._view.channelLabel ?? `Ch ${channelIndex + 1}`;
     const applyLocalHoverUi = (
       d: CursorReadoutPayload,
       xn: number,
@@ -221,16 +247,40 @@ export default class FigureInteractionComponent extends Component {
       }
       readoutEl.style.visibility = "visible";
       const w = fmtRmsWindow(d.rmsWindowDurationSec);
-      const winHtml = w
-        ? `<br><span class="figureHoverReadout__meta">win ${w}</span>`
-        : "";
-      const tpHtml =
-        d.truePeakDbTp !== undefined ? `<br>TP ${fmtTp(d.truePeakDbTp)}` : "";
-      if (d.kind === "waveform") {
-        readoutEl.innerHTML = `${readoutChannelText}<br>RMS ${fmtLin(d.rms)}<br>Peak ${fmtLin(d.peak)}${tpHtml}${winHtml}`;
-      } else {
-        readoutEl.innerHTML = `${readoutChannelText}<br>RMS ${fmtDbfs(d.rms)}<br>Peak ${fmtDbfs(d.peak)}<br>${fmtHz(d.frequencyHz)}${tpHtml}${winHtml}`;
+      const tpText =
+        d.truePeakDbTp !== undefined ? `TP ${fmtTp(d.truePeakDbTp)}` : "";
+      /* Numeric rows stay plain text; the label is caller-supplied, so it is
+         always written as a text node and never interpolated as markup. */
+      const rows: string[] = [
+        resolveChannelLabel(this._view, channelIndex),
+        d.kind === "waveform"
+          ? `RMS ${fmtLin(d.rms)}`
+          : `RMS ${fmtDbfs(d.rms)}`,
+        d.kind === "waveform"
+          ? `Peak ${fmtLin(d.peak)}`
+          : `Peak ${fmtDbfs(d.peak)}`,
+      ];
+      if (d.kind === "spectrogram") {
+        rows.push(fmtHz(d.frequencyHz));
       }
+      if (tpText) {
+        rows.push(tpText);
+      }
+      const nodes: Node[] = [];
+      rows.forEach((row, index) => {
+        if (index > 0) {
+          nodes.push(document.createElement("br"));
+        }
+        nodes.push(document.createTextNode(row));
+      });
+      if (w) {
+        nodes.push(document.createElement("br"));
+        const meta = document.createElement("span");
+        meta.className = "figureHoverReadout__meta";
+        meta.textContent = `win ${w}`;
+        nodes.push(meta);
+      }
+      readoutEl.replaceChildren(...nodes);
       readoutEl.style.position = "fixed";
       readoutEl.style.left = `${Math.min(
         lastClientX + 12,
