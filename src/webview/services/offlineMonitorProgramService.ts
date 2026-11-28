@@ -376,29 +376,26 @@ export default class OfflineMonitorProgramService
   }
 
   /**
-   * Drop queued work (used when the monitor goes off).
+   * Drop FOA work (used when the monitor goes off).
    *
-   * The render already executing cannot be aborted, so it finishes into
-   * nothing: its waiters settle as cancelled and the revision bump makes the
-   * eventual output stale. Returns `true` when something was dropped.
+   * Uses the normal invalidation path, so the revision advances and both the
+   * queued and the *active* waiters settle as cancelled immediately — a caller
+   * must not stay pending just because `startRendering` cannot be aborted. The
+   * native pass keeps running to its normal finish; because its revision is now
+   * stale, its output never repopulates the cache, and a new On request for the
+   * same key queues a fresh pass behind it instead of joining stale work.
+   *
+   * Idempotent: LoudnessService and SequenceFeatureService both announce the
+   * same Off transition, so only the first call does the work.
    */
   public cancelQueued(): boolean {
-    if (this._isDisposed) {
+    if (this._isDisposed || this._lastMode === "off") {
       return false;
-    }
-    if (this._timer !== null) {
-      clearTimeout(this._timer);
-      this._timer = null;
-    }
-    const queued = this._queued;
-    this._queued = null;
-    if (queued) {
-      this._settle(queued.request, cancelledResult(this._revision));
     }
     this._lastMode = "off";
     this._lastRequest = null;
-    this._cache = null;
-    return queued !== null;
+    this._invalidate();
+    return true;
   }
 
   public override dispose(): void {

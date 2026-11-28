@@ -889,10 +889,12 @@ describe("OfflineMonitorProgramService — queued pose keeps its deadline", () =
     await Promise.resolve();
     expect(h.contexts).toHaveLength(1);
 
-    // Off: everything queued is cancelled and the running pass becomes stale.
+    // Off: queued and active waiters both settle at once, and the running pass
+    // becomes stale (it cannot be aborted, so it keeps running to its finish).
     expect(h.service.cancelQueued()).toBe(true);
     expect((await queued).status).toBe("cancelled");
     expect((await running).status).toBe("cancelled");
+    expect(h.service.isRendering).toBe(true);
     // A second cancel has nothing left to drop.
     expect(h.service.cancelQueued()).toBe(false);
 
@@ -904,6 +906,44 @@ describe("OfflineMonitorProgramService — queued pose keeps its deadline", () =
     jest.advanceTimersByTime(OFFLINE_MONITOR_POSE_DEBOUNCE_MS * 2);
     expect(h.contexts).toHaveLength(1);
     expect(h.service.cached).toBeNull();
+    h.service.dispose();
+  });
+
+  test("off during an active render settles it at once; a later on queues a fresh pass", async () => {
+    const h = harness({ manualRender: true });
+    const key = settings({ mode: "binaural", yawDeg: 15 });
+
+    const running = h.service.request("binaural", key);
+    await settle();
+    expect(h.contexts).toHaveLength(1);
+    expect(h.service.isRendering).toBe(true);
+
+    // Off with an active render and nothing queued: the caller must not stay
+    // pending just because startRendering cannot be aborted.
+    expect(h.service.cancelQueued()).toBe(true);
+    expect((await running).status).toBe("cancelled");
+    // The native pass is still running and may not republish later.
+    expect(h.service.isRendering).toBe(true);
+    expect(h.service.cached).toBeNull();
+    // Both services announce Off; the second cancel is a no-op.
+    expect(h.service.cancelQueued()).toBe(false);
+
+    // On again with the same settings: no cache, so a fresh pass is queued
+    // behind the still-running render instead of joining stale work.
+    const again = h.service.request("binaural", key);
+    await settle();
+    expect(h.contexts).toHaveLength(1);
+
+    // The Off-era render finishes: it is stale, so it caches nothing and the
+    // fresh pass starts.
+    h.releaseRender();
+    await settle();
+    expect(h.contexts).toHaveLength(2);
+
+    h.releaseRender();
+    const result = await again;
+    expect(ready(result).key).toBe("binaural|WYZX|SN3D|yaw=15|pitch=0");
+    expect(h.service.cached).toBe(ready(result));
     h.service.dispose();
   });
 });
