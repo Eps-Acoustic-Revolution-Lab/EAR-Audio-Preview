@@ -35,8 +35,16 @@ function axisTopLabelBaselinePx(canvasHeight: number): number {
   return Math.max(18, Math.round((canvasHeight / 600) * 26));
 }
 
+export interface SpectrogramLabelOptions {
+  /** Painted channel tag override (raw source label); omit for legacy text. */
+  channelLabel?: string;
+  /** `false` when the caller draws the tag as DOM beside the canvas. */
+  paintChannelLabel?: boolean;
+}
+
 export default class WaveFormComponent {
   private _analyzeService: AnalyzeService;
+  private readonly _label: SpectrogramLabelOptions;
 
   constructor(
     componentRootSelector: string,
@@ -47,9 +55,11 @@ export default class WaveFormComponent {
     sampleRate: number,
     ch: number,
     numOfCh: number,
+    label: SpectrogramLabelOptions = {},
   ) {
     const componentRoot = document.querySelector(componentRootSelector);
     this._analyzeService = analyzeService;
+    this._label = label;
 
     /* The canvases are CSS-stretched to their container (figure.css), so the
        backing store must outrun the display resolution: supersample by
@@ -538,12 +548,17 @@ export default class WaveFormComponent {
     ch: number,
     numOfCh: number,
   ) {
+    if (this._label.paintChannelLabel === false) {
+      return;
+    }
     const axisContext = axisCanvas.getContext("2d");
     axisContext.font = axisFontPx(axisCanvas.height);
 
     if (numOfCh > 1) {
       let channelText = "";
-      if (numOfCh === 2) {
+      if (this._label.channelLabel) {
+        channelText = this._label.channelLabel;
+      } else if (numOfCh === 2) {
         channelText = ch === 0 ? "Lch" : "Rch";
       } else {
         channelText = "ch" + String(ch + 1);

@@ -19,6 +19,14 @@ import {
   timeSecToContainerPercent,
 } from "../../utils/timelinePlotLayout";
 
+export interface FigureViewOptions {
+  /**
+   * Raw source tag for this figure (`ch1…chN`, or a FOA axis). Omit it to keep
+   * the legacy `Ch <index+1>` readout.
+   */
+  readonly channelLabel?: string;
+}
+
 export default class FigureInteractionComponent extends Component {
   private selectionOverlay: HTMLDivElement | null = null;
   private selectionBand: HTMLDivElement | null = null;
@@ -31,6 +39,7 @@ export default class FigureInteractionComponent extends Component {
   private currentY: number = 0;
   private readonly onWaveformCanvas: boolean;
   private readonly _componentRoot: Element;
+  private readonly _view: FigureViewOptions;
 
   constructor(
     componentRootSelector: string,
@@ -41,9 +50,11 @@ export default class FigureInteractionComponent extends Component {
     audioBuffer: AudioBuffer,
     channelIndex: number,
     loudnessService?: LoudnessService,
+    view: FigureViewOptions = {},
   ) {
     super();
     this.onWaveformCanvas = onWaveformCanvas;
+    this._view = view;
     const componentRoot = document.querySelector(componentRootSelector);
     if (!componentRoot) {
       throw new Error(`Figure root not found: ${componentRootSelector}`);
@@ -193,6 +204,8 @@ export default class FigureInteractionComponent extends Component {
       return `${hz.toFixed(1)} Hz`;
     };
 
+    const readoutChannelText =
+      this._view.channelLabel ?? `Ch ${channelIndex + 1}`;
     const applyLocalHoverUi = (
       d: CursorReadoutPayload,
       xn: number,
@@ -214,9 +227,9 @@ export default class FigureInteractionComponent extends Component {
       const tpHtml =
         d.truePeakDbTp !== undefined ? `<br>TP ${fmtTp(d.truePeakDbTp)}` : "";
       if (d.kind === "waveform") {
-        readoutEl.innerHTML = `Ch ${channelIndex + 1}<br>RMS ${fmtLin(d.rms)}<br>Peak ${fmtLin(d.peak)}${tpHtml}${winHtml}`;
+        readoutEl.innerHTML = `${readoutChannelText}<br>RMS ${fmtLin(d.rms)}<br>Peak ${fmtLin(d.peak)}${tpHtml}${winHtml}`;
       } else {
-        readoutEl.innerHTML = `Ch ${channelIndex + 1}<br>RMS ${fmtDbfs(d.rms)}<br>Peak ${fmtDbfs(d.peak)}<br>${fmtHz(d.frequencyHz)}${tpHtml}${winHtml}`;
+        readoutEl.innerHTML = `${readoutChannelText}<br>RMS ${fmtDbfs(d.rms)}<br>Peak ${fmtDbfs(d.peak)}<br>${fmtHz(d.frequencyHz)}${tpHtml}${winHtml}`;
       }
       readoutEl.style.position = "fixed";
       readoutEl.style.left = `${Math.min(
@@ -276,11 +289,19 @@ export default class FigureInteractionComponent extends Component {
           center,
           win,
         );
-        const leftSlice = audioBuffer.getChannelData(0).subarray(start, end);
+        /* Mono/stereo keeps the linked program pair; a raw multichannel lane
+           measures dBTP on the channel the user is hovering. */
+        const multichannel = audioBuffer.numberOfChannels > 2;
+        const leftChannel = multichannel ? channelIndex : 0;
+        const rightChannel =
+          !multichannel && audioBuffer.numberOfChannels >= 2 ? 1 : null;
+        const leftSlice = audioBuffer
+          .getChannelData(leftChannel)
+          .subarray(start, end);
         const rightSlice =
-          audioBuffer.numberOfChannels >= 2
-            ? audioBuffer.getChannelData(1).subarray(start, end)
-            : null;
+          rightChannel === null
+            ? null
+            : audioBuffer.getChannelData(rightChannel).subarray(start, end);
         try {
           const tp = loudnessService.truePeakWindow(leftSlice, rightSlice, sr);
           if (Number.isFinite(tp.max)) {

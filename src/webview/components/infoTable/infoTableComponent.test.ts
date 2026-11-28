@@ -57,6 +57,40 @@ describe("infoTableComponent", () => {
     expect(metaValue("duration")).toBe("12.3 s");
   });
 
+  test("show number of channel (raw multichannel, no unsupported label)", () => {
+    infoTableComponent.showInfo(6, 48000, 1, "s16", "pcm_s16le", 24);
+    expect(metaValue("number_of_channel")).toBe("6 ch");
+  });
+
+  test("show number of channel (declared four-channel FOA)", () => {
+    infoTableComponent.showInfo(4, 48000, 1, "s16", "pcm_s16le", 24, {
+      foaDeclared: true,
+    });
+    expect(metaValue("number_of_channel")).toBe("4 ch (FOA)");
+  });
+
+  test("an undeclared four-channel source is not called FOA", () => {
+    infoTableComponent.showInfo(4, 48000, 1, "s16", "pcm_s16le", 24);
+    expect(metaValue("number_of_channel")).toBe("4 ch");
+  });
+
+  test("a late FOA declaration rewrites only the channels row", () => {
+    infoTableComponent.showInfo(4, 48000, 1, "s16", "pcm_s16le", 24);
+    const encodingBefore = metaValue("encoding");
+    infoTableComponent.setFoaDeclared(true);
+    expect(metaValue("number_of_channel")).toBe("4 ch (FOA)");
+    expect(metaValue("encoding")).toBe(encodingBefore);
+    infoTableComponent.setFoaDeclared(false);
+    expect(metaValue("number_of_channel")).toBe("4 ch");
+  });
+
+  test("a FOA declaration is ignored for other channel counts", () => {
+    infoTableComponent.showInfo(6, 48000, 1, "s16", "pcm_s16le", 24, {
+      foaDeclared: true,
+    });
+    expect(metaValue("number_of_channel")).toBe("6 ch");
+  });
+
   afterAll(() => {
     infoTableComponent.dispose();
   });
