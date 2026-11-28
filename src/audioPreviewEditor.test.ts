@@ -6,7 +6,7 @@ import { fetchAutoEqEntriesInHost } from "./extensionHost/autoEqHost";
 import { analyzeStftInHost } from "./extensionHost/stftHost";
 import { analyzeSequenceFeaturesInHost } from "./extensionHost/sequenceFeatureHost";
 import { pickEqPresetFileInHost } from "./extensionHost/eqPresetHost";
-import { WebviewMessage, WebviewMessageType } from "./message";
+import { WebviewMessage, WebviewMessageType, ExtMessageType } from "./message";
 
 jest.mock(
   "vscode",
@@ -295,6 +295,30 @@ test("closing during CONFIG loading avoids disposed URI access", async () => {
   await receiving;
   expect(h.webview.postMessage).not.toHaveBeenCalled();
   expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+});
+
+test("CONFIG publishes the packaged local Omnitone URI and no network fallback", async () => {
+  const h = harness();
+  await h.open();
+  await h.receive({ type: WebviewMessageType.CONFIG });
+  const message = jest
+    .mocked(h.webview.postMessage)
+    .mock.calls.map((call) => (call as unknown[])[0] as { type?: string })
+    .find((arg) => arg?.type === "CONFIG");
+  expect(message).toBeDefined();
+  const config = (message as { data: Record<string, unknown> }).data;
+  // The URI is the asWebviewUri of the vendored file inside the extension root.
+  expect(config.omnitoneUri).toBe(
+    "file:///workspace/test.wav/third-party/omnitone/omnitone.min.js",
+  );
+  // Same packaging roots as the other runtime assets that ship beside it.
+  expect(config.loudnessWorkletUri).toBe(
+    "file:///workspace/test.wav/dist/loudness.worklet.js",
+  );
+  expect(String(config.omnitoneUri)).not.toMatch(/^https?:/);
+  // It rides the existing CONFIG payload: no new host message type exists.
+  expect(Object.keys(WebviewMessageType)).not.toContain("OMNITONE");
+  expect(Object.keys(ExtMessageType)).not.toContain("OMNITONE");
 });
 
 test("cancellation drops pending replies and disposes listeners", async () => {

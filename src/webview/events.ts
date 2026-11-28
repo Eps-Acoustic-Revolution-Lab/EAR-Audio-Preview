@@ -1,4 +1,23 @@
 import { Disposable } from "../dispose";
+import type {
+  FoaMonitorSettings,
+  FoaPlaybackRoute,
+  OfflineMonitorProgramPayload,
+} from "./types/foaMonitor";
+
+/**
+ * Payload types for the FOA monitor events, so consumers can narrow `detail`
+ * without re-declaring shapes.
+ */
+export interface FoaMonitorEventDetail {
+  readonly value: Readonly<FoaMonitorSettings>;
+}
+
+export interface FoaRouteChangedEventDetail {
+  readonly route: FoaPlaybackRoute;
+}
+
+export type OfflineMonitorProgramEventDetail = OfflineMonitorProgramPayload;
 
 export class EventType {
   // vscode
@@ -13,6 +32,19 @@ export class EventType {
   public static readonly PS_UPDATE_LPF_FREQUENCY = "update-lpf-frequency";
   public static readonly PS_UPDATE_MATCH_FILTER_FREQUENCY_TO_SPECTROGRAM =
     "update-match-filter-frequency-to-spectrogram";
+  /** `detail: { value: Readonly<FoaMonitorSettings> }` — FOA monitor snapshot. */
+  public static readonly PS_UPDATE_FOA_MONITOR = "update-foa-monitor";
+  /**
+   * `detail: { route: FoaPlaybackRoute }` — the live FOA route stage changed
+   * (source / loading / stereo / binaural / unavailable).
+   */
+  public static readonly PLAYER_FOA_ROUTE_CHANGED = "player-foa-route-changed";
+  /**
+   * `detail: { value: OfflineMonitorProgram, settings }` — which program the
+   * offline/export render must produce.
+   */
+  public static readonly OFFLINE_MONITOR_PROGRAM_CHANGED =
+    "offline-monitor-program-changed";
   // analyzer
   public static readonly ANALYZE = "analyze";
   // analyzeSettings

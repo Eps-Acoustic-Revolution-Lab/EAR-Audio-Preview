@@ -9,6 +9,12 @@ export interface Config {
   fileName?: string;
   /** VS Code webview URI for `dist/loudness.worklet.js` (AudioWorklet module). */
   loudnessWorkletUri?: string;
+  /**
+   * VS Code webview URI for the vendored classic Omnitone 1.3.0 script
+   * (`third-party/omnitone/omnitone.min.js`). Set only from `asWebviewUri`, so the
+   * webview never fetches it from the network.
+   */
+  omnitoneUri?: string;
   sequenceWorkerUri?: string;
   essentiaWasmUri?: string;
   /** True once the user has completed/skipped the cold-start onboarding tour. */

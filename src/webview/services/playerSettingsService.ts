@@ -2,6 +2,13 @@ import { PlayerDefault } from "../../config";
 import { getValueInRange, getLimitedValueInRange } from "../../util";
 import Service from "../service";
 import { EventType } from "../events";
+import {
+  FOA_MONITOR_CHANNEL_COUNT,
+  foaMonitorSettingsEqual,
+  readonlyFoaMonitorSettings,
+  sanitizeFoaMonitorSettings,
+  type FoaMonitorSettings,
+} from "../types/foaMonitor";
 
 export default class PlayerSettingsService extends Service {
   public static readonly VOLUME_DB_MAX = 0.0;
@@ -13,6 +20,8 @@ export default class PlayerSettingsService extends Service {
   public static readonly FILTER_FREQUENCY_LPF_DEFAULT = 10000;
 
   private _sampleRate: number;
+  private _foaMonitorSettings: FoaMonitorSettings;
+  private _foaMonitorChannelCount = 0;
 
   private _volumeUnitDb: boolean;
   public get volumeUnitDb() {
@@ -166,6 +175,56 @@ export default class PlayerSettingsService extends Service {
     this._enableLpf = enableLpf;
     this._lpfFrequency = lpfFrequency;
     this._matchFilterFrequencyToSpectrogram = matchFilterFrequencyToSpectrogram;
+    this._foaMonitorSettings = sanitizeFoaMonitorSettings(undefined, {
+      canUseMonitor: false,
+    });
+  }
+
+  /**
+   * Read-only FOA monitor snapshot.
+   *
+   * Always `off` unless the decoded file has exactly four channels and the user
+   * picked a program; nothing here is persisted between documents.
+   */
+  public get foaMonitorSettings(): Readonly<FoaMonitorSettings> {
+    return readonlyFoaMonitorSettings(this._foaMonitorSettings);
+  }
+
+  /** `true` when the current document can run the FOA monitor (4 channels). */
+  public get canUseFoaMonitor(): boolean {
+    return this._foaMonitorChannelCount === FOA_MONITOR_CHANNEL_COUNT;
+  }
+
+  /** Decoded channel count this document exposes to the monitor. */
+  public get foaChannelCount(): number {
+    return this._foaMonitorChannelCount;
+  }
+
+  /**
+   * Apply a partial FOA monitor update.
+   *
+   * Values are validated (unknown modes/orders fall back, yaw wraps, pitch clamps)
+   * and the monitor stays `off` for layouts other than four channels. Emits
+   * `PS_UPDATE_FOA_MONITOR` only when the snapshot actually changed.
+   */
+  public updateFoaMonitorSettings(
+    partial: Partial<FoaMonitorSettings>,
+  ): Readonly<FoaMonitorSettings> {
+    const next = sanitizeFoaMonitorSettings(
+      { ...this._foaMonitorSettings, ...partial },
+      { canUseMonitor: this.canUseFoaMonitor },
+    );
+    if (!foaMonitorSettingsEqual(next, this._foaMonitorSettings)) {
+      this._foaMonitorSettings = next;
+      this.dispatchEvent(
+        new CustomEvent(EventType.PS_UPDATE_FOA_MONITOR, {
+          detail: {
+            value: readonlyFoaMonitorSettings(this._foaMonitorSettings),
+          },
+        }),
+      );
+    }
+    return this.foaMonitorSettings;
   }
 
   public static fromDefaultSetting(
@@ -188,6 +247,12 @@ export default class PlayerSettingsService extends Service {
 
     // set sample rate of audio buffer to instance
     setting._sampleRate = audioBuffer.sampleRate;
+    // FOA monitor stays off unless the document is exactly 4-channel; the
+    // selection is manual and never restored from a previous document.
+    setting._foaMonitorChannelCount = audioBuffer.numberOfChannels;
+    setting._foaMonitorSettings = sanitizeFoaMonitorSettings(undefined, {
+      canUseMonitor: setting.canUseFoaMonitor,
+    });
 
     // init volume unit
     setting.volumeUnitDb = defaultSetting.volumeUnitDb;
