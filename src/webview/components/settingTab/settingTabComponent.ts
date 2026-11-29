@@ -42,17 +42,21 @@ export default class SettingTab extends Component {
       </div>
     `;
 
-    new PlayerSettingsComponent(
-      `${coponentRootSelector} .js-settingTabContent-player`,
-      playerSettingsService,
-      analyzeService,
-      analyzeSettingsService,
-      playerService,
+    this._register(
+      new PlayerSettingsComponent(
+        `${coponentRootSelector} .js-settingTabContent-player`,
+        playerSettingsService,
+        analyzeService,
+        analyzeSettingsService,
+        playerService,
+      ),
     );
-    new AnalyzeSettingsComponent(
-      `${coponentRootSelector} .js-settingTabContent-analyze`,
-      analyzeService,
-      analyzeSettingsService,
+    this._register(
+      new AnalyzeSettingsComponent(
+        `${coponentRootSelector} .js-settingTabContent-analyze`,
+        analyzeService,
+        analyzeSettingsService,
+      ),
     );
 
     const saveSpectrogramBtn = this._componentRoot.querySelector(

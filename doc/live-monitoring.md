@@ -15,6 +15,17 @@ source → [HPF] → [LPF] → gain → [monitor band matrix] → destination
 
 The splitter → analyser → gain-matrix → merger sub-graph is created on demand when `showLevelMeter` or `showLiveAnalysis` is enabled, and destroyed when both are off. This avoids unnecessary CPU usage when meters are hidden.
 
+### Four-channel FOA
+
+For a four-channel file manually declared as FOA, the live source first goes through discrete channel reordering and normalization. It is decoded to L/R by the fixed Stereo matrix or Omnitone Binaural, then sent through the existing playback processing, including headphone EQ. Level meters, the goniometer, phase, Live Spec and live loudness keep their existing stereo taps on that path. The route badge describes the effective signal, not merely the requested mode. Binaural loading keeps the previous audible program, and failure returns to source playback with a retry option. Stereo and a ready Binaural renderer switch over a 10 ms crossfade.
+
+```
+four-channel source → order + normalization → Stereo or Binaural (L/R)
+                                             → existing playback + live taps
+```
+
+Turning FOA Off leaves the original playback path in place. `Swap`, solo L/R and M/S channel routing remain limited to one- and two-channel sources. The Waveform and STFT/Mel views still show original channels, and offline measurements use the selected decode before live playback processing. See the [FOA details](foa-monitor.md) and [offline signal path](background-analysis.md).
+
 ### Monitoring matrix
 
 The 2×2 gain matrix (`gLL`, `gLR`, `gRL`, `gRR`) routes analyser outputs to stereo channels based on the selected monitoring mode:

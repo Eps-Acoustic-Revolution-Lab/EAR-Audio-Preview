@@ -1,12 +1,12 @@
-# FOA monitor DSP foundation (v0.7.0) — API contract
+# FOA monitoring (v0.7.0)
 
 [English overview](../README.md) · [中文概览](../README.zh-CN.md)
 
-This page is the hand-off contract for the first-order ambisonics (FOA) monitor
-foundation. It documents the modules, the exact graph topology and the loader
-behaviour that the realtime playback and offline-export work build on. Nothing
-here is wired into `playerService.ts` yet: this layer only provides the reusable
-pieces and their tested contracts.
+The single-file editor uses one first-order Ambisonics (FOA) settings instance
+for playback, source labels and offline measurements. Playback inserts the FOA
+graph ahead of existing filters and meters. Offline LUFS and sequence analysis
+share a separate, lazy stereo render of the full source. Raw plots and WAV
+export never read that render.
 
 ## Scope
 
@@ -43,8 +43,8 @@ interface FoaMonitorSettings {
 Rules the implementation enforces:
 
 - `canUseFoaMonitor` is true only for **exactly 4** decoded channels. With any
-  other channel count `updateFoaMonitorSettings` forces `mode: "off"` while still
-  recording `order`/`normalization`/pose for the next 4-channel document.
+  other channel count `updateFoaMonitorSettings` forces `mode: "off"`. Values
+  cannot carry over to another document.
 - Selection is **manual** and **not persisted**: there is no `PlayerDefault`
   field, no `globalState` key and no workspace file. Every document starts `off`.
 - `foaMonitorSettings` returns a frozen copy. An event is dispatched only when
@@ -166,8 +166,10 @@ Realtime versus offline:
   no convolver, no 4-channel merger.
 
 Binaural failure is not silence: if the factory throws, `initialize()` rejects, or
-no factory exists, the graph reports `stage === "unavailable"` and leaves the
-stereo side at unity.
+no factory exists, the graph reports `stage === "unavailable"` and leaves its
+internal stereo side at unity. The live player disconnects this graph and keeps
+playing the original source. The offline provider reports the requested render
+as unavailable and does not measure a different program under its name.
 
 ## Loader API
 
@@ -217,14 +219,27 @@ CSP relaxation is part of this foundation.
 pinned hash/size drift; `scripts/omnitone-vendor.test.mjs` checks the same facts
 without packaging.
 
-## What is verified, and what is not
+## Installed VSIX smoke test
 
-Verified: pure mapping/pose math, settings validation and event payloads, graph
-topology and complementary-fade scheduling against a deterministic fake Web Audio
-graph, loader caching/failure/stale-init behaviour, CONFIG URI publication, the
-test inventory, and the real VSIX package audit.
+Run `npm run ci` to build and audit the VSIX. To try the production bundle in
+desktop VS Code without replacing your normal installation, use separate user
+data and extensions directories for both installation and launch:
 
-Not verified here: audible output. The graph tests use a fake node graph, so they
-prove wiring and gain scheduling, **not** the sound of the binaural render or real
-Web Audio timing. A real-browser or installed-VSIX smoke run is still required
-once playback is wired.
+```sh
+smoke_dir=$(mktemp -d)
+ffmpeg -f lavfi -i 'aevalsrc=0.1*sin(2*PI*220*t)|0.1*sin(2*PI*330*t)|0.1*sin(2*PI*440*t)|0.1*sin(2*PI*550*t):s=48000:d=6:c=quad' -c:a pcm_s16le "$smoke_dir/foa.wav"
+ffmpeg -i "$smoke_dir/foa.wav" -c:a flac "$smoke_dir/foa.flac"
+code --user-data-dir "$smoke_dir/user" --extensions-dir "$smoke_dir/extensions" --install-extension ear-audio-preview-0.7.0.vsix
+code --user-data-dir "$smoke_dir/user" --extensions-dir "$smoke_dir/extensions" --new-window "$smoke_dir/foa.wav"
+```
+
+1. If a different editor opens, use **Reopen Editor With… → Audio Preview**. Check `4 ch` and `ch1`–`ch4` with FOA Off. Open Settings → Playback → FOA Monitor and select Stereo. Confirm `4 ch (FOA)` and `W/Y/Z/X` on Waveform, STFT and Edit & Export. With `WYZX`, the 440 Hz Z tone is absent from the fixed stereo render.
+2. Select `WXYZ`, then switch back. The labels change in place. Compare the tone peaks in STFT and confirm the four source lanes remain in the same order. In Edit & Export, verify `As-is` is the only channel mode and export a four-channel WAV.
+3. Play the file with Live Spec open. Switch from Stereo to Binaural and change yaw or pitch. Confirm the effective badge shows Binaural, playback continues, and the spectrum or meters change. Check the Webview developer console for script or CSP errors. Repeat with headphones to assess perceived motion.
+4. Open Loudness and verify the selected FOA program is shown and a loudness profile and F0 are generated. Change pose in Binaural, then select Off and verify the analysis returns to Source.
+5. Repeat with the FLAC. Reopen either file and verify the monitor starts Off. A stereo file should have no FOA controls.
+
+The fixture uses distinct tones to expose sample-order mistakes. It is not a
+perceptual reference for binaural localization. Jest uses a fake Web Audio
+graph for routing and gain scheduling. The installed smoke test exercises the
+actual Webview, packaged script and native audio graph.

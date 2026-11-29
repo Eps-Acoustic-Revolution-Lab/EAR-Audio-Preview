@@ -25,7 +25,7 @@
   <p>
     <a href="#-快速开始">快速开始</a> ·
     <a href="#-核心工作流">核心工作流</a> ·
-    <a href="#whats-new">版本更新 (v0.6.1)</a> ·
+    <a href="#whats-new">版本更新 (v0.7.0)</a> ·
     <a href="#-为什么选择-ear">核心优势</a> ·
     <a href="#-底层技术架构">底层架构</a> ·
     <a href="#-开发与贡献">开发指南</a>
@@ -105,13 +105,11 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <a id="whats-new"></a>
 
 <!-- release:zh:start -->
-## v0.6.1 更新
+## v0.7.0 更新
 
-- **可选谐波时间线。** 单文件 Loudness 面板新增 Chroma 和主旋律估计，支持全屏。适用于 0.1 秒至 5 分钟、8/32/44.1/48 kHz 音频；主旋律估计不等于多音符转录。
-- **更丰富的实时分析。** 单文件与比较视图可显示频谱质心、展宽和 85% 滚降频率；电平表支持 Z/A/B/C RMS 权重。A/B/C 数值为 dBFS 估计，不是校准声压级。
-- **后台特征分析。** F0、起音点和谐波分析移入可取消的浏览器 Worker；F0 和起音点在 Worker 失败时可回退到扩展宿主；谐波分析依赖 Worker，失败时提示错误，可重试。
-- **可独立接入的可视化模块。** 提供电平表、频谱、声场、相位相关、描述符与组合面板六类视图，以及共用的 PCM/Web Audio 输入、DSP 和局部样式。SDK 保持实验版 0.1.0，通过本地构建 tarball 安装，尚未发布到 npm。参见[接入指南](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md)。
-- **稳定性修复。** 处理谐波空峰帧和频谱描述符的直流偏移，修复 webview CSP 下的 Worker WASM 加载，及时刷新轨道显隐后的比较读数，并在面板暂停或销毁时结束拖拽。缓存 PCM FFT 系数，保持数值输出一致。
+- **一阶 Ambisonics 监听。** 四声道文件可手动开启 Stereo 或 Binaural，支持 `WYZX`、`WXYZ` 声道顺序和 `SN3D`、`N3D` 归一化。Binaural 使用随扩展安装的 Omnitone 滤波器，可调偏航角和俯仰角。重新打开文件后恢复默认设置。
+- **原始通道图与解码监听分开。** Waveform、STFT/Mel 和编辑预览按原顺序显示所有通道。实时电平、声场、相位和频谱读取监听信号。多声道 WAV 保留原通道顺序，不写入 FOA 解码结果。
+- **离线测量使用当前解码结果。** LUFS 和真峰值基于耳机 EQ 等播放处理之前的 L/R，F0、起音点、Chroma 和主旋律使用这份 L/R 的 `(L+R)/2`。关闭 FOA 时沿用原有测量逻辑。多文件比较仍仅支持单声道和立体声。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)

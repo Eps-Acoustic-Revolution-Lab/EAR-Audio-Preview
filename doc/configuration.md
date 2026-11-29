@@ -48,6 +48,10 @@ All settings use the `EarAudioPreview.*` namespace, declared in `package.json` �
 
 Both filters use Butterworth (Q = 1/√2) biquad filters. Changing filter settings during playback restarts the source node to apply the new configuration.
 
+### First-order Ambisonics monitoring
+
+The Playback settings sheet shows the FOA Monitor panel only for exactly four decoded channels. It starts Off and only interprets the source as FOA after you choose Stereo or Binaural. Choose `WYZX` (default) or `WXYZ` order, and `SN3D` (default) or `N3D` normalization. Binaural yaw wraps at ±180° and pitch is limited to ±87°, both starting at 0°. Fixed Stereo ignores head pose. `WXYZ` is an order option, not support for FuMa normalization. FOA settings are per editor session and are not read from or written to `playerDefault`, `settings.json`, or `globalState`. See the [FOA signal path and validation steps](foa-monitor.md).
+
 ---
 
 ## Analyze settings (`EarAudioPreview.analyzeDefault`)
