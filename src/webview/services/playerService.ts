@@ -1849,12 +1849,14 @@ export default class PlayerService extends Service implements ISeekTransport {
     // A paused session keeps no source to publish a route for, so the worklet
     // is retired explicitly: its port must not deliver into a disposed service.
     this._retireLoudnessWorklet();
-    // Close the AudioContext so switching files does not accumulate live
-    // audio rendering threads in long webview sessions.
-    try {
-      void this._audioContext.close();
-    } catch {
-      // context may already be closed/closing — nothing to release
+    // Release live rendering threads. A finished offline render has already
+    // closed its context, so another close would reject.
+    if (this._audioContext.state !== "closed") {
+      try {
+        void this._audioContext.close();
+      } catch {
+        // The supplied context may not provide a close operation.
+      }
     }
     super.dispose();
   }
