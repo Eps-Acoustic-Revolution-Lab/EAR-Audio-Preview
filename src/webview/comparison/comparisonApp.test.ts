@@ -1532,4 +1532,61 @@ describe("comparison worker startup", () => {
     expect(app.session.tracks[0].muted).toBe(false);
     expect(app.session.tracks[1].muted).toBe(true);
   });
+
+  test("cumulative file snapshots during startup load and replace once", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    const replace = jest.spyOn(app.session, "replace");
+    const read = jest.mocked(app["_post"]);
+    // Two cumulative snapshots arrive while worker startup is still pending.
+    app["receive"](files(["a"], true));
+    app["receive"](files(["a", "b"], false));
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(
+      read.mock.calls.filter(([message]) => message.type === "compare.read"),
+    ).toHaveLength(2);
+    expect(replace).not.toHaveBeenCalled();
+    expect(app.session.tracks[0].muted).toBe(false);
+    expect(app.session.tracks[1].muted).toBe(true);
+    expect(document.querySelector("[data-status]").textContent).toContain(
+      "2 / 8 audio files",
+    );
+  });
+
+  test("an empty or stale snapshot does not consume the first-load branch", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    // An empty batch carries no work, and a batch whose file is removed while
+    // it waits is skipped, so neither may consume the first-load branch.
+    app["receive"](files([], true));
+    app["receive"](files(["gone"], true));
+    app["_loader"].remove("gone");
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    app["receive"](files(["a", "b"], false));
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(app.session.tracks[0].muted).toBe(false);
+    expect(app.session.tracks[1].muted).toBe(true);
+  });
 });
