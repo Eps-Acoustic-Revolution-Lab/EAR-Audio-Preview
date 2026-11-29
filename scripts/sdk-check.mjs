@@ -76,8 +76,71 @@ try {
     ],
     { cwd: consumer, stdio: "inherit" },
   );
+  // Every declared subpath must resolve, and its declaration must typecheck in the
+  // installed package. A runtime import alone accepts a stale `types` path, which is
+  // exactly the failure a module move causes, so both checks run.
+  const subpathImports = [];
+  const subpathSpecifiers = [];
+  for (const name of new Set(names)) {
+    const manifest = JSON.parse(
+      await fs.readFile(
+        path.join(root, "packages", name, "package.json"),
+        "utf8",
+      ),
+    );
+    for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
+      if (subpath === "." || subpath.endsWith(".css")) continue;
+      assert.ok(
+        typeof target === "object" && target.types,
+        `${sdkName(name)}${subpath.slice(1)} must declare a "types" target`,
+      );
+      const specifier = sdkName(name) + subpath.slice(1);
+      subpathImports.push(`await import('${specifier}');`);
+      subpathSpecifiers.push(specifier);
+    }
+  }
+  // An empty list would make the subpath checks below pass without checking anything.
+  assert.ok(
+    subpathSpecifiers.length > 0,
+    "No declared SDK subpaths were found; the exports map or package list changed",
+  );
+  await fs.writeFile(
+    path.join(consumer, "subpaths.mjs"),
+    subpathImports.join("\n") + "\n",
+  );
+  execFileSync(process.execPath, ["subpaths.mjs"], {
+    cwd: consumer,
+    stdio: "inherit",
+  });
+  await fs.writeFile(
+    path.join(consumer, "subpaths.ts"),
+    subpathSpecifiers
+      .map(
+        (specifier, index) =>
+          `import * as subpath${index} from '${specifier}';\nexport const used${index} = [subpath${index}];`,
+      )
+      .join("\n") + "\n",
+  );
+  execFileSync(
+    process.execPath,
+    [
+      path.join(root, "node_modules/typescript/bin/tsc"),
+      "--noEmit",
+      "--strict",
+      "--module",
+      "nodenext",
+      "--moduleResolution",
+      "nodenext",
+      "--target",
+      "es2020",
+      "--lib",
+      "es2020,dom",
+      "subpaths.ts",
+    ],
+    { cwd: consumer, stdio: "inherit" },
+  );
   console.log(
-    "SDK tarballs install, import without DOM, and typecheck in an isolated consumer.",
+    "SDK tarballs install, import without DOM, resolve every declared subpath, and typecheck in an isolated consumer.",
   );
 } finally {
   await fs.rm(consumer, { recursive: true, force: true });

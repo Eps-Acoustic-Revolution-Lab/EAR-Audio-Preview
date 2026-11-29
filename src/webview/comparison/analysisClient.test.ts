@@ -1,5 +1,5 @@
 import { ComparisonAnalysisClient } from "./analysisClient";
-import type { AnalysisJob } from "./analysisProtocol";
+import type { AnalysisJob } from "../../shared/analysisProtocol";
 
 function harness() {
   const worker = {

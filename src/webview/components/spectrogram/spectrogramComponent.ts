@@ -14,7 +14,7 @@ import {
   piecewiseLogAxisBoundaries,
   hybridHzFromNorm,
   clampFrequencyScaleHybridRatio,
-} from "../../spectrogramFrequencyLayout";
+} from "../../../shared/spectrogramFrequencyLayout";
 
 /** GPU texture/canvas safety caps for the supersampled backing store
     (desktop WebGL2 implementations expose ≥ 16384; stay conservative). */

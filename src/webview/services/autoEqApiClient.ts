@@ -6,7 +6,7 @@ import type {
   EqFilterBand,
   EqFilterType,
   HeadphoneEqProfile,
-} from "../types/headphoneEq";
+} from "../../shared/headphoneEq";
 import type { AutoEqRequestEndpoint } from "../../message";
 
 const CACHE_MAX = 48;

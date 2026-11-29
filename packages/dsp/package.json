@@ -45,7 +45,7 @@
       "import": "./dist/goertzelCqt.js"
     },
     "./aWeighting": {
-      "types": "./dist/types/webview/utils/aWeighting.d.ts",
+      "types": "./dist/types/shared/aWeighting.d.ts",
       "import": "./dist/aWeighting.js"
     }
   },

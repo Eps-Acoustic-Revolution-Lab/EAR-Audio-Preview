@@ -3,8 +3,8 @@ import {
   type ComparisonFrequencyScale,
   type ComparisonStftSettings,
 } from "./stftSettings";
-import { aWeightDb } from "../utils/aWeighting";
-export { aWeightDb } from "../utils/aWeighting";
+import { aWeightDb } from "./aWeighting";
+export { aWeightDb } from "./aWeighting";
 import Ooura from "ooura";
 
 export interface NativeAudioWindow {

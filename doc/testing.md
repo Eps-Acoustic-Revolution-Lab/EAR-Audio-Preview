@@ -9,10 +9,10 @@ Keep tests beside their source modules as `module.test.ts`. Use `module.integrat
 | Group | Source and test locations | Coverage and examples |
 | --- | --- | --- |
 | `host` | `src/audioPreviewEditor*`, `src/comparison/`, `src/extensionHost/` | File reloads, editor disposal, URIs and host messaging; see `audioPreviewEditor.test.ts` |
-| `shared` | `src/shared/`, excluding explicit integration tests | STFT, sequence features, sample hops and EQ parsing; see `sequenceFeatureCompute.test.ts` |
+| `shared` | `src/shared/`, excluding explicit integration tests | STFT, sequence features, sample hops, EQ parsing/validation, EQ types, shared frequency axes and comparison DSP/analysis jobs; see `sequenceFeatureCompute.test.ts`, `comparisonDsp.test.ts` and `computeAnalysisJob.test.ts` |
 | `services` | `src/webview/services/` | Single-file playback, monitoring, settings, analysis and export lifecycles; see `playerService.test.ts` and `editListenService.test.ts` |
 | `comparison` | `src/webview/comparison/` | Multi-track state, shared transport, workers, caching, measurements and page coordination; see `comparisonSession.test.ts` and `comparisonApp.test.ts` |
-| `ui` | `src/webview/components/`, `spectrogramFrequencyLayout.test.ts` | DOM behavior, interaction events, controls and layout; see `contextMenu.test.ts` and `webview.test.ts` |
+| `ui` | `src/webview/components/` | DOM behavior, interaction events, controls and layout; see `contextMenu.test.ts` and `webview.test.ts` |
 | `utils` | `src/webview/utils/` | DSP kernels, coordinate geometry, plotting helpers and runtime loaders; see `stereoPolarField.regression.test.ts` and `foaRenderGraph.test.ts` |
 | `types` | `src/webview/types/` | Shared webview state contracts and validators; see `foaMonitor.test.ts` |
 | `codecs` | `src/webview/decoders/`, `encoder.test.ts` | Decoder fallback, resource cleanup and PCM encoding |
@@ -20,6 +20,8 @@ Keep tests beside their source modules as `module.test.ts`. Use `module.integrat
 | `integration` | `*.integration.test.ts` under `src/` | Real third-party dependencies; currently actual Essentia feature computation |
 
 Group rules live in [scripts/test-groups.mjs](../scripts/test-groups.mjs). New tests inside existing module directories are classified automatically. When adding an architectural directory, update the rules and this table. Each test belongs to one execution group; explicit integration tests take precedence over module groups.
+
+Runtime-neutral modules used by both the Node extension host and the browser webview belong in `src/shared/`. `.eslintrc.json` rejects host-side imports of `src/webview/` and webview imports of `vscode`/`src/extensionHost/`; `src/eslintPolicy.test.ts` runs that configuration itself, so a rejected case and an allowed case are both asserted. Moving a module between `src/webview/` and `src/shared/` also moves any `bench/` loader that reads it by path.
 
 ```sh
 # Show groups and current file counts; check for unclassified tests
@@ -64,7 +66,7 @@ Organize each test file's `describe` blocks around applicable behaviors: normal 
 
 | Layer | Entry points | When to extend |
 | --- | --- | --- |
-| Release tooling | `scripts/*.test.mjs`; `npm run test:tooling` | Release-note extraction, version validation, test grouping and other Node tools |
+| Release tooling | `scripts/*.test.mjs`; `npm run test:tooling` | Release-note extraction, version validation, test grouping, formatting scope and other Node tools |
 | Browser acceptance | `bench/comparisonBrowserHarness.mjs`, `comparisonAcceptance.mjs`, `comparisonStress.mjs` | Production bundles, real Web Audio, workers, four/eight-track load and menu actions; requires built assets, external audio and Playwright |
 | Numerical and performance benchmarks | `bench/benchmark.ts`, `comparisonDsp.mjs`, `polarGeometryValidation.mjs` | DSP optimization and geometry correctness; see the [development guide](development.md#benchmarks-and-demos) for commands and historical baseline boundaries |
 | Native editor acceptance | F5; [installed-extension validation](../bench/plugins/README.md) | File dialogs, real filesystem providers, persistence, close/reopen behavior and installed packages |
@@ -72,7 +74,7 @@ Organize each test file's `describe` blocks around applicable behaviors: normal 
 
 Browser stress scripts require separate four-track and eight-track harness servers on ports 9344 and 9348. `npm test` does not start them. Run performance measurements separately and serially, preserving `bench/baseline.json` and established thresholds. Historical `.cross-gan/` review evidence remains in Git history; `doc/metrics/` retains published measurements; durable new regressions belong beside the source or in the appropriate acceptance harness.
 
-Before committing, run affected groups, the full source suite, `test:tooling`, type checks, lint and formatting checks. Before release, use `npm run ci` to include production packaging. Passing DOM tests does not establish real-browser layout or audio-output correctness.
+Before committing, run affected groups, the full source suite, `test:tooling`, type checks, lint and formatting checks. `npm run check` is the canonical static-plus-test path CI runs (`typecheck`, `lint-check`, `format-check`, `test:tooling`, `docs:check`, full Jest); `npm run ci` adds production packaging, the package audit and `check:sdk`. Passing DOM tests does not establish real-browser layout or audio-output correctness.
 
 ## Monitor startup PCM regression
 

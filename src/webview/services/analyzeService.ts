@@ -12,7 +12,7 @@ import {
   hybridHzFromNorm,
   piecewiseLogAxisBoundaries,
   piecewiseYNormToHz,
-} from "../spectrogramFrequencyLayout";
+} from "../../shared/spectrogramFrequencyLayout";
 import EssentiaHostClient, {
   type StftSettingsWire,
 } from "./essentiaHostClient";

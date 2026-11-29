@@ -15,7 +15,7 @@ import type {
   AutoEqEntryVariant,
   AutoEqTarget,
   HeadphoneEqProfile,
-} from "../../types/headphoneEq";
+} from "../../../shared/headphoneEq";
 import ParametricEqEditorComponent from "./parametricEqEditorComponent";
 import { isTypingTarget } from "../../utils/keyboardTarget";
 

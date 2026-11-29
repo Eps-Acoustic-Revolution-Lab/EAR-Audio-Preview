@@ -1,9 +1,6 @@
-import type {
-  AnalysisJob,
-  AnalysisReply,
-} from "../webview/comparison/analysisProtocol";
+import type { AnalysisJob, AnalysisReply } from "../shared/analysisProtocol";
 /** Comparison panels have their own protocol; single-file IPC stays compatible. */
-import type { HeadphoneEqPersistedState } from "../webview/types/headphoneEq";
+import type { HeadphoneEqPersistedState } from "../shared/headphoneEq";
 import type {
   ExtSequenceFeaturesMessage,
   WebviewAutoEqRequestMessage,

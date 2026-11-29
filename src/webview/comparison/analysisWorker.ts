@@ -1,6 +1,6 @@
-import { computeAnalysisJob } from "./computeAnalysisJob";
-import { NativeSpectrum } from "./comparisonDsp";
-import type { AnalysisJob, AnalysisReply } from "./analysisProtocol";
+import { computeAnalysisJob } from "../../shared/computeAnalysisJob";
+import { NativeSpectrum } from "../../shared/comparisonDsp";
+import type { AnalysisJob, AnalysisReply } from "../../shared/analysisProtocol";
 import type { AlignmentJob, AlignmentReply } from "./alignmentProtocol";
 import {
   estimateAlignment,

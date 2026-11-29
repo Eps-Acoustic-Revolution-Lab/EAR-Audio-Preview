@@ -1,5 +1,5 @@
 import SpectralDescriptorLane from "./spectralDescriptorLane";
-import { aWeightDb } from "../../utils/aWeighting";
+import { aWeightDb } from "../../../shared/aWeighting";
 import { EventType } from "../../events";
 import Component from "../../component";
 import type {

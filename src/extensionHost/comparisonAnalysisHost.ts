@@ -1,11 +1,8 @@
 import { loadEssentiaInNode } from "./essentiaHost";
-import { NativeSpectrum } from "../webview/comparison/comparisonDsp";
-import { essentiaSpectrum } from "../webview/comparison/essentiaSpectrum";
-import { computeAnalysisJob } from "../webview/comparison/computeAnalysisJob";
-import type {
-  AnalysisJob,
-  AnalysisReply,
-} from "../webview/comparison/analysisProtocol";
+import { NativeSpectrum } from "../shared/comparisonDsp";
+import { essentiaSpectrum } from "../shared/essentiaSpectrum";
+import { computeAnalysisJob } from "../shared/computeAnalysisJob";
+import type { AnalysisJob, AnalysisReply } from "../shared/analysisProtocol";
 
 /** Page-owned engines; Essentia's dynamic JS glue is restricted to the Node host. */
 export class ComparisonAnalysisHost {

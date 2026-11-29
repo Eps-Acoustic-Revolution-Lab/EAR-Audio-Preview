@@ -1,5 +1,5 @@
 import type { ComparisonView, ComparisonPane } from "./comparisonSession";
-import type { ComparisonStftSettings } from "./stftSettings";
+import type { ComparisonStftSettings } from "../../shared/stftSettings";
 interface ScrollState {
   left: number;
   top: number;

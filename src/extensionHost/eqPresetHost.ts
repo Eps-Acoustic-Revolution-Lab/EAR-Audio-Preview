@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { HeadphoneEqProfile } from "../webview/types/headphoneEq";
+import type { HeadphoneEqProfile } from "../shared/headphoneEq";
 import { sanitizePresetFileName } from "../shared/parseEqPreset";
 
 export const workspaceEqPresetsDir = "ear-eq-presets";

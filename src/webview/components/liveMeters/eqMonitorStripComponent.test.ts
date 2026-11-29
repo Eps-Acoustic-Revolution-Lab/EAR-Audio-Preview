@@ -1,7 +1,7 @@
 import { EventType } from "../../events";
 import HeadphoneEqSettingsService from "../../services/headphoneEqSettingsService";
 import EqMonitorStripComponent from "./eqMonitorStripComponent";
-import type { HeadphoneEqProfile } from "../../types/headphoneEq";
+import type { HeadphoneEqProfile } from "../../../shared/headphoneEq";
 
 function click(el: HTMLElement) {
   el.dispatchEvent(new MouseEvent(EventType.CLICK));

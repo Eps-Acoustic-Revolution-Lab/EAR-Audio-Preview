@@ -1,7 +1,7 @@
 import { toWebAudioType } from "./autoEqApiClient";
 import { computeListenMatchDb } from "../utils/eqCanvasMath";
 import type HeadphoneEqSettingsService from "./headphoneEqSettingsService";
-import type { EqFilterBand } from "../types/headphoneEq";
+import type { EqFilterBand } from "../../shared/headphoneEq";
 
 export interface EqChainNodes {
   input: AudioNode;

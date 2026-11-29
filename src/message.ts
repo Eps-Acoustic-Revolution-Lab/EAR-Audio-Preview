@@ -1,5 +1,5 @@
 import { Config } from "./config";
-import type { HeadphoneEqPersistedState } from "./webview/types/headphoneEq";
+import type { HeadphoneEqPersistedState } from "./shared/headphoneEq";
 import type { SequenceFeatureProfileWire } from "./shared/sequenceFeatureCompute";
 import type { StftSpectrogramWire } from "./shared/stftEssentiaCompute";
 

@@ -56,7 +56,7 @@ import { computeSequenceFeatures } from "../src/shared/sequenceFeatureCompute";
 import { flattenSpectrogramForUpload } from "../src/webview/components/spectrogram/spectrogramRenderer";
 import AnalyzeService from "../src/webview/services/analyzeService";
 import type { EssentiaInstance } from "../src/shared/essentiaTypes";
-import type { EqFilterBand } from "../src/webview/types/headphoneEq";
+import type { EqFilterBand } from "../src/shared/headphoneEq";
 
 const FRAME_BUDGET_MS = 1000 / 60;
 

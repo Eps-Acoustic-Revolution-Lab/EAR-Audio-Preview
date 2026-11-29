@@ -33,8 +33,7 @@ export const groups = [
   {
     name: "ui",
     description: "Components, DOM interaction and spectrogram layout",
-    matches:
-      /^(src\/webview\/components\/|src\/webview\/spectrogramFrequencyLayout\.)/,
+    matches: /^src\/webview\/components\//,
   },
   {
     name: "utils",

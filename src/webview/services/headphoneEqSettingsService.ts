@@ -4,7 +4,7 @@ import { isHeadphoneEqProfile } from "../../shared/headphoneEqValidation";
 import type {
   HeadphoneEqPersistedState,
   HeadphoneEqProfile,
-} from "../types/headphoneEq";
+} from "../../shared/headphoneEq";
 
 export default class HeadphoneEqSettingsService extends Service {
   private _bypassed = true;

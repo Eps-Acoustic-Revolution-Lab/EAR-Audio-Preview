@@ -6,4 +6,4 @@ export * from "../webview/utils/stereoPolarField";
 export * from "../webview/utils/liveBallistics";
 export * from "../webview/utils/liveMonitoring";
 export * from "../webview/utils/goertzelCqt";
-export * from "../webview/utils/aWeighting";
+export * from "../shared/aWeighting";

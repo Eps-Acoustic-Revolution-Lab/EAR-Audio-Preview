@@ -15,25 +15,28 @@ const args = process.argv.slice(2);
 const option = (name, fallback) =>
   args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
 const baseline = option("--baseline", "06705d4");
-const target = "src/webview/comparison/comparisonDsp.ts";
-const original = execFileSync("git", ["show", `${baseline}:${target}`], {
-  cwd: root,
-  encoding: "utf8",
-});
+// The baseline commit keeps this module in the webview; it now lives in shared/.
+const baselineTarget = "src/webview/comparison/comparisonDsp.ts";
+const target = "src/shared/comparisonDsp.ts";
 const current = fs.readFileSync(path.join(root, target), "utf8");
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
-function load(source) {
+/** Each tree resolves its own relative imports: the baseline from Git, the working tree from disk. */
+function load(entry, read) {
   const cache = new Map();
-  function compile(filename, code = fs.readFileSync(filename, "utf8")) {
-    if (cache.has(filename)) {
-      return cache.get(filename).exports;
+  function compile(file, code = read(file)) {
+    if (cache.has(file)) {
+      return cache.get(file).exports;
     }
     const module = { exports: {} };
-    cache.set(filename, module);
-    const require = createRequire(filename);
+    cache.set(file, module);
+    const require = createRequire(path.join(root, file));
     const localRequire = (name) => {
-      const candidate = path.resolve(path.dirname(filename), name) + ".ts";
-      return name.startsWith(".") && fs.existsSync(candidate)
+      const relative = path
+        .relative(root, path.resolve(path.dirname(path.join(root, file)), name))
+        .split(path.sep)
+        .join("/");
+      const candidate = relative + ".ts";
+      return name.startsWith(".") && read(candidate) !== undefined
         ? compile(candidate)
         : require(name);
     };
@@ -51,10 +54,27 @@ function load(source) {
     );
     return module.exports;
   }
-  return compile(path.join(root, target), source).NativeSpectrum;
+  return compile(entry, read(entry)).NativeSpectrum;
 }
-const Before = load(original),
-  After = load(current);
+const fromGit = (file) => {
+  try {
+    return execFileSync("git", ["show", `${baseline}:${file}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return undefined;
+  }
+};
+const fromDisk = (file) => {
+  const absolute = path.join(root, file);
+  return fs.existsSync(absolute) ? fs.readFileSync(absolute, "utf8") : undefined;
+};
+const originalSource = fromGit(baselineTarget),
+  currentSource = current;
+const Before = load(baselineTarget, fromGit),
+  After = load(target, fromDisk);
 function audio(rate, signal, stereo = true) {
   let seed = 12345;
   const left = Float32Array.from({ length: Math.ceil(rate * 0.4) }, (_, i) => {
@@ -242,8 +262,8 @@ for (const entry of cases) {
 assert.ok(Number.isFinite(sink));
 const report = {
   baseline,
-  baselineSourceSha256: sha256(original),
-  currentSourceSha256: sha256(current),
+  baselineSourceSha256: sha256(originalSource),
+  currentSourceSha256: sha256(currentSource),
   node: process.version,
   cpu: os.cpus()[0].model,
   platform: process.platform,
