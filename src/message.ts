@@ -154,15 +154,18 @@ export class ExtEqPresetOpResultMessage {
 }
 
 /**
- * Authoritative outcome of a single-file `WRITE_WAV` request. `requestId`
- * correlates the reply with exactly one export attempt from one page;
- * `path` is set only when the host actually wrote the file, and `error`
- * carries a host-side failure such as a missing workspace folder. A reply
- * with neither means the host did not write anything (cancel).
+ * Authoritative outcome of a single-file `WRITE_WAV` request, shaped like the
+ * other host results so `PageRpcClient` can settle it: `payload` carries the
+ * written path, `error` carries a host-side failure such as a missing
+ * workspace folder, and the two are never both set.
  */
+export interface WavWriteResultPayload {
+  path: string;
+}
+
 export interface ExtWriteWavResultMessageData {
   requestId: string;
-  path?: string;
+  payload?: WavWriteResultPayload;
   error?: string;
 }
 

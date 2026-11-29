@@ -31,6 +31,7 @@ import AutoEqHostClient from "../../services/autoEqHostClient";
 import EqPresetHostClient from "../../services/eqPresetHostClient";
 import { AutoEqApiClient } from "../../services/autoEqApiClient";
 import { PageRpcClient } from "../../services/pageRpcClient";
+import WavWriterClient from "../../services/wavWriterClient";
 import { setLoudnessWorkletModuleUrl } from "../../utils/loudnessWorkletLoader";
 import { FoaMonitorGraph } from "../../utils/foaRenderGraph";
 import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
@@ -76,6 +77,7 @@ export default class WebView extends Component {
 
   private _postMessage: PostMessage;
   private _rpc: PageRpcClient;
+  private _wavWriter: WavWriterClient;
   private _createAudioContext: CreateAudioContext;
   private _createDecoder: CreateDecoder;
   private _fileExt: string = "";
@@ -114,6 +116,7 @@ export default class WebView extends Component {
     this._isDisposed = false;
     this._editExportComponent = null;
     this._rpc = this._register(new PageRpcClient(this._postMessage));
+    this._wavWriter = new WavWriterClient(this._rpc);
     this._fileData = undefined;
 
     this._addEventlistener(
@@ -544,9 +547,9 @@ export default class WebView extends Component {
 
       case ExtMessageType.WRITE_WAV_RESULT:
         if (ExtMessageType.isWriteWavResult(msg)) {
-          // The reply settles one export attempt; an unmounted view simply
-          // ignores it, so a stale page can never report a foreign success.
-          this._editExportComponent?.handleWriteWavResult(msg.data);
+          // Page-scoped RPC ownership: only the request this page issued can
+          // settle, so a reloaded page never adopts a stale export result.
+          this._rpc.handleResponse(msg);
         }
         break;
     }
@@ -1126,7 +1129,7 @@ export default class WebView extends Component {
         playerSettingsService,
         analyzeSettingsService,
         playerService,
-        this._postMessage,
+        this._wavWriter,
         sourceBitDepth,
         headphoneEqSettings,
         foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),

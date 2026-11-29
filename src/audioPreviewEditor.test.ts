@@ -561,7 +561,10 @@ describe("WRITE_WAV result contract", () => {
     expect(results(h)).toEqual([
       {
         type: ExtMessageType.WRITE_WAV_RESULT,
-        data: { requestId: "export-1", path: "/workspace/export.wav" },
+        data: {
+          requestId: "export-1",
+          payload: { path: "/workspace/export.wav" },
+        },
       },
     ]);
     expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
@@ -590,6 +593,7 @@ describe("WRITE_WAV result contract", () => {
         type: ExtMessageType.WRITE_WAV_RESULT,
         data: {
           requestId: "export-2",
+          payload: undefined,
           error: "No workspace folder available for export.",
         },
       },
@@ -609,7 +613,11 @@ describe("WRITE_WAV result contract", () => {
     expect(results(h)).toEqual([
       {
         type: ExtMessageType.WRITE_WAV_RESULT,
-        data: { requestId: "export-3", error: "EACCES: permission denied" },
+        data: {
+          requestId: "export-3",
+          payload: undefined,
+          error: "EACCES: permission denied",
+        },
       },
     ]);
     expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
@@ -633,8 +641,16 @@ describe("WRITE_WAV result contract", () => {
         (message) => (message as { data: { requestId: string } }).data,
       ),
     ).toEqual([
-      { requestId: "export-a", error: "disk full" },
-      { requestId: "export-b", path: "/workspace/export.wav" },
+      {
+        requestId: "export-a",
+        payload: undefined,
+        error: "disk full",
+      },
+      {
+        requestId: "export-b",
+        payload: { path: "/workspace/export.wav" },
+        error: undefined,
+      },
     ]);
   });
 
@@ -651,6 +667,56 @@ describe("WRITE_WAV result contract", () => {
     await receiving;
 
     expect(results(h)).toEqual([]);
+    expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+
+  test("a destination resolution failure is one authoritative error result", async () => {
+    const h = harness();
+    await h.open();
+    jest
+      .mocked(vscode.workspace.getWorkspaceFolder)
+      .mockImplementationOnce(() => {
+        throw new Error("workspace index unavailable");
+      });
+
+    await h.receive({
+      type: WebviewMessageType.WRITE_WAV,
+      data: {
+        requestId: "export-uri",
+        samples: new Uint8Array([1]).buffer,
+        filename: "export.wav",
+        destination: "workspace_root",
+      },
+    });
+
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(results(h)).toEqual([
+      {
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: {
+          requestId: "export-uri",
+          payload: undefined,
+          error: "workspace index unavailable",
+        },
+      },
+    ]);
+    expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+
+  test("a write failure after close replies to nobody and notifies nobody", async () => {
+    const h = harness();
+    await h.open();
+    const pending = deferred<void>();
+    jest
+      .mocked(vscode.workspace.fs.writeFile)
+      .mockReturnValueOnce(pending.promise as Promise<void>);
+    const receiving = h.receive(request("export-doomed"));
+    h.close();
+    pending.reject(new Error("EIO: i/o error"));
+    await receiving;
+
+    expect(results(h)).toEqual([]);
+    expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
     expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
   });
 });

@@ -2,11 +2,8 @@ import type HeadphoneEqSettingsService from "../../services/headphoneEqSettingsS
 import { snapshotExportEq } from "../../services/headphoneEqService";
 import "../figureInteraction/figureInteractionComponent.css";
 import "./editExportComponent.css";
-import {
-  PostMessage,
-  WebviewMessageType,
-  type ExtWriteWavResultMessageData,
-} from "../../../message";
+import type { WavWriteResultPayload } from "../../../message";
+import type WavWriterClient from "../../services/wavWriterClient";
 import Component from "../../component";
 import { EventType } from "../../events";
 import AnalyzeSettingsService, {
@@ -94,7 +91,7 @@ export default class EditExportComponent extends Component {
   private _playerSettings: PlayerSettingsService;
   private _analyzeSettings: AnalyzeSettingsService;
   private _playerService: PlayerService;
-  private _postMessage: PostMessage;
+  private _wavWriter: WavWriterClient;
 
   private _waveMount: HTMLElement;
   private _waveBoxSelector: string;
@@ -115,12 +112,6 @@ export default class EditExportComponent extends Component {
   private _listenSegment: EarEqSegmentedControl;
   private _destinationSegment: EarEqSegmentedControl;
   private _busy = false;
-  /** In-flight host writes keyed by requestId; a reply settles exactly one. */
-  private _pendingWrites = new Map<
-    string,
-    (r: ExtWriteWavResultMessageData) => void
-  >();
-  private _writeRequestSeq = 0;
   private readonly _format = new WavFormatControls();
 
   constructor(
@@ -131,7 +122,7 @@ export default class EditExportComponent extends Component {
     playerSettingsService: PlayerSettingsService,
     analyzeSettingsService: AnalyzeSettingsService,
     playerService: PlayerService,
-    postMessage: PostMessage,
+    wavWriter: WavWriterClient,
     private readonly _sourceBitDepth: number | null = null,
     private readonly _headphoneEq?: HeadphoneEqSettingsService,
     /** Optional raw channel labels (e.g. W/Y/Z/X) supplied by integration. */
@@ -145,7 +136,7 @@ export default class EditExportComponent extends Component {
     this._playerSettings = playerSettingsService;
     this._analyzeSettings = analyzeSettingsService;
     this._playerService = playerService;
-    this._postMessage = postMessage;
+    this._wavWriter = wavWriter;
 
     const root = document.querySelector(componentRootSelector) as HTMLElement;
     root.innerHTML = `
@@ -817,26 +808,29 @@ export default class EditExportComponent extends Component {
         return;
       }
       const filename = sanitizeFilename(this._filenameInput.value);
-      const requestId = this._nextWriteRequestId();
-      const result = await this._requestHostWrite(requestId, {
-        requestId,
-        filename,
-        samples,
-        destination: settings.destination,
-      });
+      let written: WavWriteResultPayload;
+      try {
+        written = await this._wavWriter.write({
+          filename,
+          samples,
+          destination: settings.destination,
+        });
+      } catch (err) {
+        if (this._isDisposed) {
+          return;
+        }
+        this._setBusy(false);
+        this._setStatus(
+          err instanceof Error
+            ? `Export failed: ${err.message}`
+            : "Export failed.",
+        );
+        return;
+      }
       if (this._isDisposed) {
         return;
       }
-      if (result.error) {
-        this._setBusy(false);
-        this._setStatus(`Export failed: ${result.error}`);
-        return;
-      }
-      if (!result.path) {
-        this._setBusy(false, "Export cancelled");
-        return;
-      }
-      this._setBusy(false, `Exported ${result.path}`);
+      this._setBusy(false, `Exported ${written.path}`);
     } catch (err) {
       if (this._isDisposed) {
         return;
@@ -844,71 +838,5 @@ export default class EditExportComponent extends Component {
       this._setBusy(false);
       this._setStatus(err instanceof Error ? err.message : "Export failed.");
     }
-  }
-
-  private _nextWriteRequestId(): string {
-    this._writeRequestSeq += 1;
-    return `wav-${this._writeRequestSeq}-${Date.now()}`;
-  }
-
-  /**
-   * Post one `WRITE_WAV` and wait for the host's `WRITE_WAV_RESULT` with the
-   * same requestId. UI success is only reachable through that reply, so a
-   * host-side write failure cannot surface as "Exported". Disposal settles
-   * every waiter as cancelled and stops late replies from touching the DOM.
-   */
-  private _requestHostWrite(
-    requestId: string,
-    data: {
-      requestId: string;
-      filename: string;
-      samples: Uint8Array;
-      destination: string;
-    },
-  ): Promise<ExtWriteWavResultMessageData> {
-    return new Promise((resolve) => {
-      this._pendingWrites.set(requestId, resolve);
-      try {
-        this._postMessage({
-          type: WebviewMessageType.WRITE_WAV,
-          data,
-        });
-      } catch (err) {
-        this._settleWrite(requestId, {
-          requestId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    });
-  }
-
-  /** Consume a host reply; unknown or already-settled ids are ignored. */
-  public handleWriteWavResult(result: ExtWriteWavResultMessageData): boolean {
-    return this._settleWrite(result.requestId, result);
-  }
-
-  private _settleWrite(
-    requestId: string,
-    result: ExtWriteWavResultMessageData,
-  ): boolean {
-    const resolve = this._pendingWrites.get(requestId);
-    if (!resolve) {
-      return false;
-    }
-    this._pendingWrites.delete(requestId);
-    resolve(result);
-    return true;
-  }
-
-  public dispose() {
-    if (this._isDisposed) {
-      return;
-    }
-    for (const [requestId, resolve] of this._pendingWrites) {
-      // No path and no error: the caller treats it as cancelled.
-      resolve({ requestId });
-    }
-    this._pendingWrites.clear();
-    super.dispose();
   }
 }

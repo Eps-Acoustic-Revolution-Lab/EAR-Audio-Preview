@@ -525,7 +525,10 @@ describe("webview single-file export wiring", () => {
   test("Export stays pending until the host writes, then reports the path", async () => {
     const sent = await openWithHost(2, (message) => ({
       type: ExtMessageType.WRITE_WAV_RESULT,
-      data: { requestId: message.data.requestId, path: "/w/out.wav" },
+      data: {
+        requestId: message.data.requestId,
+        payload: { path: "/w/out.wav" },
+      },
     }));
 
     document.querySelector<HTMLButtonElement>(".js-editExport-export").click();
@@ -577,8 +580,8 @@ describe("webview single-file export wiring", () => {
     postMessageFromExt({
       type: ExtMessageType.WRITE_WAV_RESULT,
       data: {
-        requestId: (write as { data: { requestId: string } }).data.requestId,
-        path: "/w/late.wav",
+        requestId: write.data.requestId,
+        payload: { path: "/w/late.wav" },
       },
     });
     await wait(0);
@@ -589,7 +592,10 @@ describe("webview single-file export wiring", () => {
   test("4ch export is As-is, keeps the full frame count and is acknowledged once", async () => {
     const sent = await openWithHost(4, (message) => ({
       type: ExtMessageType.WRITE_WAV_RESULT,
-      data: { requestId: message.data.requestId, path: "/w/4ch.wav" },
+      data: {
+        requestId: message.data.requestId,
+        payload: { path: "/w/4ch.wav" },
+      },
     }));
 
     document
@@ -616,31 +622,71 @@ describe("webview single-file export wiring", () => {
   });
 
   test("a reply that arrives after RELOAD cannot revive the old page's export", async () => {
-    let pendingId: string | undefined;
-    const sent = await openWithHost(2, (message) => {
-      pendingId = message.data.requestId;
-      return undefined; // Hold the reply, like a slow host write.
-    });
+    // A frozen clock makes any wall-clock id scheme collide across the reload;
+    // request identity must come from the page RPC's monotonic counter.
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const ids: string[] = [];
+    try {
+      const sent = await openWithHost(2, (message) => {
+        ids.push(message.data.requestId);
+        return undefined; // Hold the reply, like a slow host write.
+      });
 
-    document.querySelector<HTMLButtonElement>(".js-editExport-export").click();
-    await wait(0);
-    expect(pendingId).toBeDefined();
-    expect(status()?.textContent).toBe("Rendering export…");
+      document
+        .querySelector<HTMLButtonElement>(".js-editExport-export")
+        .click();
+      await wait(0);
+      expect(ids).toHaveLength(1);
+      expect(status()?.textContent).toBe("Rendering export…");
 
-    postMessageFromExt({ type: ExtMessageType.RELOAD });
-    await wait(0);
-    expect(document.querySelector(".js-editExport-status")).toBeNull();
+      postMessageFromExt({ type: ExtMessageType.RELOAD });
+      await wait(0);
+      expect(document.querySelector(".js-editExport-status")).toBeNull();
 
-    postMessageFromExt({
-      type: ExtMessageType.WRITE_WAV_RESULT,
-      data: { requestId: pendingId!, path: "/w/stale.wav" },
-    });
-    await wait(0);
+      postMessageFromExt({
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: ids[0], payload: { path: "/w/stale.wav" } },
+      });
+      await wait(0);
 
-    // The reloaded page has no edit view and must stay free of the stale reply.
-    expect(document.querySelector(".js-editExport-status")).toBeNull();
-    expect(
-      sent.filter((m) => m.type === WebviewMessageType.WRITE_WAV),
-    ).toHaveLength(1);
+      // The reloaded page has no edit view and must stay free of the reply.
+      expect(document.querySelector(".js-editExport-status")).toBeNull();
+      expect(writes(sent)).toHaveLength(1);
+
+      // A fresh export on the reloaded page gets its own distinct request id
+      // and settles on its own acknowledgement. RELOAD rebuilds the page, so
+      // it must be re-activated with CONFIG + DATA before panes are wired.
+      postMessageFromExt({
+        type: ExtMessageType.CONFIG,
+        data: {
+          autoAnalyze: false,
+          playerDefault: {} as Config["playerDefault"],
+          analyzeDefault: {} as Config["analyzeDefault"],
+          onboardingSeen: true,
+        },
+      });
+      postMessageFromExt({
+        type: ExtMessageType.DATA,
+        data: { start: 0, end: 1, wholeLength: 1, samples: new Uint8Array(1) },
+      });
+      await wait(0);
+      document.querySelector<HTMLButtonElement>("#tabEdit").click();
+      await wait(0);
+      document
+        .querySelector<HTMLButtonElement>(".js-editExport-export")
+        .click();
+      await wait(0);
+      expect(writes(sent)).toHaveLength(2);
+      expect(ids[1]).not.toBe(ids[0]);
+
+      postMessageFromExt({
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: ids[1], payload: { path: "/w/fresh.wav" } },
+      });
+      await wait(0);
+      expect(status()?.textContent).toBe("Exported /w/fresh.wav");
+    } finally {
+      now.mockRestore();
+    }
   });
 });
