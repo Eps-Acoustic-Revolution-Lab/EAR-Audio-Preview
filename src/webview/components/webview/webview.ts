@@ -92,6 +92,8 @@ export default class WebView extends Component {
   private _decodeProgressStartedAt = 0;
   private _visualLoadProgress = 0;
   private _reduceMotion = false;
+  /** Lazily mounted single-file export view; owns pending WRITE_WAV waits. */
+  private _editExportComponent: EditExportComponent | null = null;
 
   constructor(
     postMessage: PostMessage,
@@ -110,6 +112,7 @@ export default class WebView extends Component {
 
   private initWebview() {
     this._isDisposed = false;
+    this._editExportComponent = null;
     this._rpc = this._register(new PageRpcClient(this._postMessage));
     this._fileData = undefined;
 
@@ -536,6 +539,14 @@ export default class WebView extends Component {
       case ExtMessageType.EQ_PRESET_OP_RESULT:
         if (ExtMessageType.isEqPresetOpResult(msg)) {
           this._rpc.handleResponse(msg);
+        }
+        break;
+
+      case ExtMessageType.WRITE_WAV_RESULT:
+        if (ExtMessageType.isWriteWavResult(msg)) {
+          // The reply settles one export attempt; an unmounted view simply
+          // ignores it, so a stale page can never report a foreign success.
+          this._editExportComponent?.handleWriteWavResult(msg.data);
         }
         break;
     }
@@ -1099,16 +1110,15 @@ export default class WebView extends Component {
       playerService,
     );
     this._disposables.push(editListenService);
-    let editExportComponent: EditExportComponent | undefined;
     const editGraphMount = document.getElementById(
       "editGraphMount",
     ) as HTMLElement | null;
     const ensureEditMounted = () => {
-      if (editExportComponent || !editGraphMount) {
+      if (this._editExportComponent || !editGraphMount) {
         return;
       }
       editGraphMount.removeAttribute("hidden");
-      editExportComponent = new EditExportComponent(
+      this._editExportComponent = new EditExportComponent(
         "#editGraphMount",
         audioBuffer,
         editExportSettingsService,
@@ -1121,7 +1131,7 @@ export default class WebView extends Component {
         headphoneEqSettings,
         foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),
       );
-      this._disposables.push(editExportComponent);
+      this._disposables.push(this._editExportComponent);
     };
 
     if (playerSettingsService.canUseFoaMonitor) {
@@ -1139,7 +1149,7 @@ export default class WebView extends Component {
           infoTableComponent.setFoaDeclared(next !== null);
           waveBandComponent.setRawViewOptions(rawView);
           stftAnalyzer?.setRawViewOptions(rawView);
-          editExportComponent?.setRawChannelLabels(
+          this._editExportComponent?.setRawChannelLabels(
             foaChannelAxes(audioBuffer.numberOfChannels, next),
           );
         },

@@ -2,7 +2,11 @@ import type HeadphoneEqSettingsService from "../../services/headphoneEqSettingsS
 import { snapshotExportEq } from "../../services/headphoneEqService";
 import "../figureInteraction/figureInteractionComponent.css";
 import "./editExportComponent.css";
-import { PostMessage, WebviewMessageType } from "../../../message";
+import {
+  PostMessage,
+  WebviewMessageType,
+  type ExtWriteWavResultMessageData,
+} from "../../../message";
 import Component from "../../component";
 import { EventType } from "../../events";
 import AnalyzeSettingsService, {
@@ -111,6 +115,12 @@ export default class EditExportComponent extends Component {
   private _listenSegment: EarEqSegmentedControl;
   private _destinationSegment: EarEqSegmentedControl;
   private _busy = false;
+  /** In-flight host writes keyed by requestId; a reply settles exactly one. */
+  private _pendingWrites = new Map<
+    string,
+    (r: ExtWriteWavResultMessageData) => void
+  >();
+  private _writeRequestSeq = 0;
   private readonly _format = new WavFormatControls();
 
   constructor(
@@ -799,23 +809,106 @@ export default class EditExportComponent extends Component {
           ? snapshotExportEq(this._headphoneEq)
           : undefined,
       );
+      if (this._isDisposed) {
+        return;
+      }
       if (!samples) {
         this._setBusy(false, "Export cancelled");
         return;
       }
       const filename = sanitizeFilename(this._filenameInput.value);
-      this._postMessage({
-        type: WebviewMessageType.WRITE_WAV,
-        data: {
-          filename,
-          samples,
-          destination: settings.destination,
-        },
+      const requestId = this._nextWriteRequestId();
+      const result = await this._requestHostWrite(requestId, {
+        requestId,
+        filename,
+        samples,
+        destination: settings.destination,
       });
-      this._setBusy(false, `Exported ${filename}`);
+      if (this._isDisposed) {
+        return;
+      }
+      if (result.error) {
+        this._setBusy(false);
+        this._setStatus(`Export failed: ${result.error}`);
+        return;
+      }
+      if (!result.path) {
+        this._setBusy(false, "Export cancelled");
+        return;
+      }
+      this._setBusy(false, `Exported ${result.path}`);
     } catch (err) {
+      if (this._isDisposed) {
+        return;
+      }
       this._setBusy(false);
       this._setStatus(err instanceof Error ? err.message : "Export failed.");
     }
+  }
+
+  private _nextWriteRequestId(): string {
+    this._writeRequestSeq += 1;
+    return `wav-${this._writeRequestSeq}-${Date.now()}`;
+  }
+
+  /**
+   * Post one `WRITE_WAV` and wait for the host's `WRITE_WAV_RESULT` with the
+   * same requestId. UI success is only reachable through that reply, so a
+   * host-side write failure cannot surface as "Exported". Disposal settles
+   * every waiter as cancelled and stops late replies from touching the DOM.
+   */
+  private _requestHostWrite(
+    requestId: string,
+    data: {
+      requestId: string;
+      filename: string;
+      samples: Uint8Array;
+      destination: string;
+    },
+  ): Promise<ExtWriteWavResultMessageData> {
+    return new Promise((resolve) => {
+      this._pendingWrites.set(requestId, resolve);
+      try {
+        this._postMessage({
+          type: WebviewMessageType.WRITE_WAV,
+          data,
+        });
+      } catch (err) {
+        this._settleWrite(requestId, {
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+  }
+
+  /** Consume a host reply; unknown or already-settled ids are ignored. */
+  public handleWriteWavResult(result: ExtWriteWavResultMessageData): boolean {
+    return this._settleWrite(result.requestId, result);
+  }
+
+  private _settleWrite(
+    requestId: string,
+    result: ExtWriteWavResultMessageData,
+  ): boolean {
+    const resolve = this._pendingWrites.get(requestId);
+    if (!resolve) {
+      return false;
+    }
+    this._pendingWrites.delete(requestId);
+    resolve(result);
+    return true;
+  }
+
+  public dispose() {
+    if (this._isDisposed) {
+      return;
+    }
+    for (const [requestId, resolve] of this._pendingWrites) {
+      // No path and no error: the caller treats it as cancelled.
+      resolve({ requestId });
+    }
+    this._pendingWrites.clear();
+    super.dispose();
   }
 }

@@ -6,8 +6,12 @@ import { fetchAutoEqEntriesInHost } from "./extensionHost/autoEqHost";
 import { analyzeStftInHost } from "./extensionHost/stftHost";
 import { analyzeSequenceFeaturesInHost } from "./extensionHost/sequenceFeatureHost";
 import { pickEqPresetFileInHost } from "./extensionHost/eqPresetHost";
-import { WebviewMessage, WebviewMessageType, ExtMessageType } from "./message";
-
+import {
+  ExtMessage,
+  WebviewMessage,
+  WebviewMessageType,
+  ExtMessageType,
+} from "./message";
 jest.mock(
   "vscode",
   () => ({
@@ -516,6 +520,7 @@ test.each([
     await h.receive({
       type: WebviewMessageType.WRITE_WAV,
       data: {
+        requestId: "src-export",
         samples: new Uint8Array([1, 2]).buffer,
         filename: "export.wav",
         destination: "source_dir",
@@ -529,6 +534,126 @@ test.each([
     expect(bytes).toEqual(new Uint8Array([1, 2]));
   },
 );
+
+describe("WRITE_WAV result contract", () => {
+  const request = (requestId: string): WebviewMessage => ({
+    type: WebviewMessageType.WRITE_WAV,
+    data: {
+      requestId,
+      samples: new Uint8Array([1, 2, 3, 4]).buffer,
+      filename: "export.wav",
+      destination: "source_dir",
+    },
+  });
+
+  const results = (h: ReturnType<typeof harness>) =>
+    jest
+      .mocked(h.webview.postMessage)
+      .mock.calls.map((call) => (call as unknown[])[0] as ExtMessage)
+      .filter((message) => message.type === ExtMessageType.WRITE_WAV_RESULT);
+
+  test("a written file replies with its path and the request id", async () => {
+    const h = harness();
+    await h.open();
+
+    await h.receive(request("export-1"));
+
+    expect(results(h)).toEqual([
+      {
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: "export-1", path: "/workspace/export.wav" },
+      },
+    ]);
+    expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+      "Success! Wav file written to: /workspace/export.wav",
+    );
+  });
+
+  test("a missing workspace folder replies with an error and writes nothing", async () => {
+    const h = harness();
+    await h.open();
+    jest.mocked(vscode.workspace.getWorkspaceFolder).mockReturnValue(undefined);
+
+    await h.receive({
+      type: WebviewMessageType.WRITE_WAV,
+      data: {
+        requestId: "export-2",
+        samples: new Uint8Array([1, 2, 3, 4]).buffer,
+        filename: "export.wav",
+        destination: "workspace_root",
+      },
+    });
+
+    expect(vscode.workspace.fs.writeFile).not.toHaveBeenCalled();
+    expect(results(h)).toEqual([
+      {
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: {
+          requestId: "export-2",
+          error: "No workspace folder available for export.",
+        },
+      },
+    ]);
+    expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+
+  test("a failed host write replies with the failure instead of success", async () => {
+    const h = harness();
+    await h.open();
+    jest
+      .mocked(vscode.workspace.fs.writeFile)
+      .mockRejectedValueOnce(new Error("EACCES: permission denied"));
+
+    await h.receive(request("export-3"));
+
+    expect(results(h)).toEqual([
+      {
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: "export-3", error: "EACCES: permission denied" },
+      },
+    ]);
+    expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+      "Export failed: EACCES: permission denied",
+    );
+  });
+
+  test("each request id is answered once and replies stay correlated", async () => {
+    const h = harness();
+    await h.open();
+    jest
+      .mocked(vscode.workspace.fs.writeFile)
+      .mockRejectedValueOnce(new Error("disk full"));
+
+    await h.receive(request("export-a"));
+    await h.receive(request("export-b"));
+
+    expect(
+      results(h).map(
+        (message) => (message as { data: { requestId: string } }).data,
+      ),
+    ).toEqual([
+      { requestId: "export-a", error: "disk full" },
+      { requestId: "export-b", path: "/workspace/export.wav" },
+    ]);
+  });
+
+  test("a reply after close is dropped", async () => {
+    const h = harness();
+    await h.open();
+    const pending = deferred<void>();
+    jest
+      .mocked(vscode.workspace.fs.writeFile)
+      .mockReturnValueOnce(pending.promise as Promise<void>);
+    const receiving = h.receive(request("export-late"));
+    h.close();
+    pending.resolve();
+    await receiving;
+
+    expect(results(h)).toEqual([]);
+    expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+});
 
 test("analysis cancellation reaches running computation and skips queued requests", async () => {
   const h = harness();

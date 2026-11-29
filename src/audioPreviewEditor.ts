@@ -410,8 +410,18 @@ export class AudioPreviewEditorProvider
 
       case WebviewMessageType.WRITE_WAV:
         if (WebviewMessageType.isWriteWav(msg)) {
+          const requestId = msg.data.requestId;
           const content = new Uint8Array(msg.data.samples);
           const destination = msg.data.destination ?? "workspace_root";
+          const reply = (data: {
+            path?: string;
+            error?: string;
+            cancelled?: boolean;
+          }) =>
+            this.postMessage(webview, {
+              type: ExtMessageType.WRITE_WAV_RESULT,
+              data: { requestId, ...data },
+            });
           let wavUri: vscode.Uri;
           if (destination === "source_dir") {
             wavUri = vscode.Uri.joinPath(document.uri, "..", msg.data.filename);
@@ -421,14 +431,26 @@ export class AudioPreviewEditorProvider
               vscode.window.showErrorMessage(
                 "No workspace folder available for export.",
               );
+              reply({ error: "No workspace folder available for export." });
               break;
             }
             wavUri = vscode.Uri.joinPath(dir.uri, msg.data.filename);
           }
-          await vscode.workspace.fs.writeFile(wavUri, content);
+          try {
+            await vscode.workspace.fs.writeFile(wavUri, content);
+          } catch (err) {
+            const detail = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Export failed: ${detail}`);
+            reply({ error: detail });
+            break;
+          }
+          if (!this.webviewLifetimes.get(webview)?.active) {
+            break;
+          }
           vscode.window.showInformationMessage(
             `Success! Wav file written to: ${wavUri.fsPath}`,
           );
+          reply({ path: wavUri.fsPath });
         }
         break;
 
