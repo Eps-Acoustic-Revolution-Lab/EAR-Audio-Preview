@@ -296,6 +296,264 @@ describe("webview error handling", () => {
   });
 });
 
+describe("webview load ownership", () => {
+  const channelInfo = ".js-audioMeta-number_of_channel .audioMeta__value";
+
+  function decoder(channels: number) {
+    const length = 2048;
+    return {
+      numChannels: channels,
+      sampleRate: 44100,
+      fileSize: 1,
+      format: "s16",
+      encoding: "pcm_s16le",
+      bitDepth: 16,
+      duration: length / 44100,
+      samples: Array.from({ length: channels }, () => new Float32Array(length)),
+      length,
+      readAudioInfo: jest.fn(),
+      decode: jest.fn(),
+      dispose: jest.fn(),
+    };
+  }
+
+  function postReady() {
+    postMessageFromExt({
+      type: ExtMessageType.CONFIG,
+      data: {
+        autoAnalyze: false,
+        playerDefault: {} as Config["playerDefault"],
+        analyzeDefault: {} as Config["analyzeDefault"],
+        onboardingSeen: true,
+      },
+    });
+    postMessageFromExt({
+      type: ExtMessageType.DATA,
+      data: { start: 0, end: 1, wholeLength: 1, samples: new Uint8Array(1) },
+    });
+  }
+
+  const labels = (selector: string) =>
+    Array.from(document.querySelectorAll(selector), (node) =>
+      node.textContent?.trim(),
+    );
+
+  test("a decoder that resolves after RELOAD cannot replace the newer document", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const stale = decoder(4);
+    const current = decoder(2);
+    let resolveStale: (value: typeof stale) => void = () => {};
+    const pending = new Promise<typeof stale>((resolve) => {
+      resolveStale = resolve;
+    });
+    const createDecoder = jest
+      .fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(current);
+    const createContext = jest.fn(createAudioContext);
+    const post = jest.fn();
+    const webview = new Webview(post, createContext, createDecoder);
+    try {
+      postReady();
+      postMessageFromExt({ type: ExtMessageType.RELOAD });
+      postReady();
+      await wait(0);
+      const accepted = {
+        channels: labels(channelInfo),
+        contexts: createContext.mock.calls.length,
+        lanes: document.querySelectorAll(".waveBand__channel").length,
+      };
+      expect(accepted).toEqual({
+        channels: ["2 ch (stereo)"],
+        contexts: 1,
+        lanes: 2,
+      });
+      post.mockClear();
+
+      resolveStale(stale);
+      await wait(0);
+
+      expect(labels(channelInfo)).toEqual(accepted.channels);
+      expect(document.querySelectorAll(".waveBand__channel")).toHaveLength(
+        accepted.lanes,
+      );
+      expect(createContext).toHaveBeenCalledTimes(accepted.contexts);
+      expect(stale.dispose).toHaveBeenCalledTimes(1);
+      expect(post).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: WebviewMessageType.ERROR }),
+      );
+    } finally {
+      webview.dispose();
+    }
+  });
+
+  test("a decoder that resolves after close leaves no DOM, context or error", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const stale = decoder(4);
+    let resolveStale: (value: typeof stale) => void = () => {};
+    const pending = new Promise<typeof stale>((resolve) => {
+      resolveStale = resolve;
+    });
+    const createContext = jest.fn(createAudioContext);
+    const post = jest.fn();
+    const webview = new Webview(
+      post,
+      createContext,
+      jest.fn().mockReturnValue(pending),
+    );
+    postReady();
+    await wait(0);
+    webview.dispose();
+    const afterClose = document.getElementById("root")?.innerHTML;
+
+    resolveStale(stale);
+    await wait(0);
+
+    expect(document.getElementById("root")?.innerHTML).toBe(afterClose);
+    expect(createContext).not.toHaveBeenCalled();
+    expect(stale.dispose).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: WebviewMessageType.ERROR }),
+    );
+  });
+
+  test("a stale decoder rejection does not report an error for the newer load", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    let rejectStale: (error: Error) => void = () => {};
+    const pending = new Promise((_resolve, reject) => {
+      rejectStale = reject;
+    });
+    const createDecoder = jest
+      .fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(decoder(2));
+    const post = jest.fn();
+    const webview = new Webview(
+      post,
+      jest.fn(createAudioContext),
+      createDecoder,
+    );
+    try {
+      postReady();
+      postMessageFromExt({ type: ExtMessageType.RELOAD });
+      postReady();
+      await wait(0);
+      post.mockClear();
+
+      rejectStale(new Error("stale decode failed"));
+      await wait(0);
+
+      expect(post).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: WebviewMessageType.ERROR }),
+      );
+      const fab = document.getElementById("settingsFab") as HTMLButtonElement;
+      expect(fab.disabled).toBe(false);
+      expect(fab.getAttribute("aria-busy")).toBe("false");
+    } finally {
+      webview.dispose();
+    }
+  });
+
+  test("the current load still reports its own decode failure", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const post = jest.fn();
+    const webview = new Webview(
+      post,
+      jest.fn(createAudioContext),
+      jest.fn().mockRejectedValue(new Error("current decode failed")),
+    );
+    try {
+      postReady();
+      await wait(0);
+      expect(post).toHaveBeenCalledWith({
+        type: WebviewMessageType.ERROR,
+        data: { message: "current decode failed" },
+      });
+      const fab = document.getElementById("settingsFab") as HTMLButtonElement;
+      expect(fab.disabled).toBe(true);
+    } finally {
+      webview.dispose();
+    }
+  });
+
+  test("a completed load still resets its own ring after the settle delay", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const webview = new Webview(
+      jest.fn(),
+      jest.fn(createAudioContext),
+      jest.fn().mockResolvedValue(decoder(2)),
+    );
+    try {
+      postReady();
+      await wait(0);
+      const fab = document.getElementById("settingsFab") as HTMLButtonElement;
+      expect(fab.classList.contains("settingsDock__fab--loading")).toBe(true);
+
+      await wait(260);
+
+      expect(fab.classList.contains("settingsDock__fab--loading")).toBe(false);
+      expect(
+        document.querySelector(".settingsDock__fabRingSvg--hidden"),
+      ).not.toBeNull();
+      expect(
+        document.querySelector(".js-settingsFabPercent")?.textContent,
+      ).toBe("0%");
+    } finally {
+      webview.dispose();
+    }
+  });
+
+  test("a finished load's deferred ring reset cannot clear the next load's progress", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const webview = new Webview(
+      jest.fn(),
+      jest.fn(createAudioContext),
+      jest.fn().mockResolvedValue(decoder(2)),
+    );
+    try {
+      postReady();
+      await wait(0);
+      const firstPercent = document.querySelector(
+        ".js-settingsFabPercent",
+      )?.textContent;
+      expect(firstPercent).toBe("100%");
+
+      // RELOAD inside the ring's 220 ms settle window, then start receiving
+      // the next file so the new page owns its own progress.
+      postMessageFromExt({ type: ExtMessageType.RELOAD });
+      postMessageFromExt({
+        type: ExtMessageType.DATA,
+        data: {
+          start: 0,
+          end: 500000,
+          wholeLength: 500001,
+          samples: new Uint8Array(500000),
+        },
+      });
+      await wait(0);
+      const percent = () =>
+        document.querySelector(".js-settingsFabPercent")?.textContent;
+      const inFlight = percent();
+      expect(inFlight).toBe("38%");
+
+      await wait(260);
+
+      expect(percent()).toBe(inFlight);
+      expect(
+        document.querySelector(".settingsDock__fabRingSvg--hidden"),
+      ).toBeNull();
+      // The retired page's deferred class removal must not clear the new one.
+      expect(
+        document
+          .getElementById("settingsFab")
+          ?.classList.contains("settingsDock__fab--loading"),
+      ).toBe(true);
+    } finally {
+      webview.dispose();
+    }
+  });
+});
+
 describe("webview FOA integration", () => {
   let webview: Webview;
   const neutral = ["ch1", "ch2", "ch3", "ch4"];

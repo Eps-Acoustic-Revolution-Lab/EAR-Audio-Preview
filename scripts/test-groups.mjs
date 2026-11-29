@@ -53,9 +53,9 @@ export const groups = [
   },
   {
     name: "contracts",
-    description: "Message protocol, event names and repository policy",
+    description: "Message protocol, event names, disposal contracts and policy",
     matches:
-      /^src\/(message\.contract|eslintPolicy)\.|^src\/webview\/(service|events)\./,
+      /^src\/(message\.contract|eslintPolicy|dispose)\.|^src\/webview\/(service|events)\./,
   },
   {
     name: "integration",

@@ -54,11 +54,26 @@ type CreateDecoder = (
   ext: string,
 ) => Promise<IAudioDecoder>;
 
+/**
+ * Ownership token for one accepted audio load. Decoding is async, so the page
+ * it started on may already be replaced (RELOAD) or gone (close) when the
+ * decoder resolves; only the current lease may touch DOM, services or the
+ * AudioContext.
+ */
+interface LoadLease {
+  isCurrent(): boolean;
+}
+
 /** Ring geometry matches viewBox / circle `r` in webview template (px). */
 const fabLoadRingRadiusPx = 23;
 const fabLoadRingCircumference = 2 * Math.PI * fabLoadRingRadiusPx;
 /** Portion of the ring reserved for file transfer into the webview (rest = decode + UI). */
 const loadProgressReceiveShare = 0.38;
+
+/** Error text for the ERROR message; non-Error rejections must stay readable. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function updateWorkspaceTabFocus(): void {
   const strip = document.getElementById("workspaceStrip");
@@ -82,6 +97,8 @@ export default class WebView extends Component {
 
   private _config: Config;
 
+  private _loadGeneration = 0;
+
   private _metaFab: MetaFabComponent | null = null;
   private _transportFab: TransportFabComponent | null = null;
   private _settingsFab: HTMLButtonElement | null = null;
@@ -90,6 +107,8 @@ export default class WebView extends Component {
   private _loadRingBar: SVGCircleElement | null = null;
   private _decodeProgressRaf = 0;
   private _decodeProgressStartedAt = 0;
+  private _loadRingHideRaf = 0;
+  private _loadRingHideTimer = 0;
   private _visualLoadProgress = 0;
   private _reduceMotion = false;
 
@@ -110,8 +129,12 @@ export default class WebView extends Component {
 
   private initWebview() {
     this._isDisposed = false;
+    // Any decoder still resolving belongs to the previous page.
+    this._beginLoad();
     this._rpc = this._register(new PageRpcClient(this._postMessage));
     this._fileData = undefined;
+    this._transportFab = null;
+    this._visualLoadProgress = 0;
 
     this._addEventlistener(
       window,
@@ -388,6 +411,45 @@ export default class WebView extends Component {
     }
   }
 
+  /** Cancels the deferred load-ring reset so a new page keeps its own state. */
+  private _cancelLoadRingHide() {
+    if (this._loadRingHideRaf !== 0) {
+      cancelAnimationFrame(this._loadRingHideRaf);
+      this._loadRingHideRaf = 0;
+    }
+    if (this._loadRingHideTimer !== 0) {
+      window.clearTimeout(this._loadRingHideTimer);
+      this._loadRingHideTimer = 0;
+    }
+  }
+
+  /**
+   * Starts a load owned by the current page and retires every earlier one.
+   * A load begun here stays current until RELOAD, close, or the next load.
+   */
+  private _beginLoad(): LoadLease {
+    const generation = ++this._loadGeneration;
+    return { isCurrent: () => generation === this._loadGeneration };
+  }
+
+  public dispose() {
+    // Retire in-flight decoders so a late resolution cannot rebuild a page
+    // whose DOM, services and AudioContext were already released.
+    this._beginLoad();
+    this._prepareForReplacement();
+    super.dispose();
+  }
+
+  /**
+   * Releases everything the previous page owned. Deferred load-ring callbacks
+   * are canceled before the generation retires so they cannot reset the ring
+   * of the page that replaces this one.
+   */
+  private _prepareForReplacement() {
+    this._cancelLoadRingHide();
+    this._cancelDecodeProgressRaf();
+  }
+
   private _beginDecodePhaseProgress() {
     this._cancelDecodeProgressRaf();
     this._visualLoadProgress = Math.max(
@@ -429,10 +491,13 @@ export default class WebView extends Component {
       this._settingsFab.disabled = true;
       this._settingsFab.setAttribute("title", "Could not load audio");
     }
-    requestAnimationFrame(() => {
+    this._cancelLoadRingHide();
+    this._loadRingHideRaf = requestAnimationFrame(() => {
+      this._loadRingHideRaf = 0;
       this._settingsFab?.classList.remove("settingsDock__fab--loading");
     });
-    window.setTimeout(() => {
+    this._loadRingHideTimer = window.setTimeout(() => {
+      this._loadRingHideTimer = 0;
       this._loadRingSvg?.classList.add("settingsDock__fabRingSvg--hidden");
       this._visualLoadProgress = 0;
       this._paintLoadRingProgress(0);
@@ -489,23 +554,46 @@ export default class WebView extends Component {
             msg.data.wholeLength,
             msg.data.wholeLength,
           );
+          // This load owns the page until RELOAD, close, or a newer load.
+          const lease = this._beginLoad();
           this._beginDecodePhaseProgress();
           try {
-            await this.activateUI();
+            const applied = await this.activateUI(lease);
+            if (!applied || !lease.isCurrent()) {
+              // A newer page owns the DOM, services and load ring now.
+              return;
+            }
             this._finishAndHideLoadRing(true);
           } catch (err) {
+            if (!lease.isCurrent()) {
+              // The failure belongs to a load the user already left.
+              return;
+            }
             this._finishAndHideLoadRing(false);
             this._postMessage({
               type: WebviewMessageType.ERROR,
-              data: { message: err.message },
+              data: { message: errorMessage(err) },
             });
           }
         }
         break;
 
       case ExtMessageType.RELOAD: {
-        this.dispose();
+        let teardownError: unknown;
+        try {
+          this.dispose();
+        } catch (err) {
+          // Teardown releases every resource before reporting, so a failing
+          // disposer must not block the new page from initializing.
+          teardownError = err;
+        }
         this.initWebview();
+        if (teardownError !== undefined) {
+          this._postMessage({
+            type: WebviewMessageType.ERROR,
+            data: { message: errorMessage(teardownError) },
+          });
+        }
         break;
       }
 
@@ -541,8 +629,19 @@ export default class WebView extends Component {
     }
   }
 
-  private async activateUI() {
+  private async activateUI(lease: LoadLease): Promise<boolean> {
     const decoder = await this._createDecoder(this._fileData, this._fileExt);
+    if (!lease.isCurrent()) {
+      // The page this decoder was requested for is gone (RELOAD/close) or was
+      // superseded. Release the decoder without touching the current page:
+      // no DOM, no settings service, no second AudioContext.
+      try {
+        decoder.dispose();
+      } catch {
+        // No page remains that could report this failure to the user.
+      }
+      return false;
+    }
     const sourceBitDepth = decoder.bitDepth;
 
     // Phase 1: show header info immediately (fast path)
@@ -1267,5 +1366,6 @@ export default class WebView extends Component {
     setActiveWorkspacePane("none");
 
     decoder.dispose();
+    return true;
   }
 }

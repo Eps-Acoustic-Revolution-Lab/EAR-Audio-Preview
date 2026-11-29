@@ -16,7 +16,7 @@ Keep tests beside their source modules as `module.test.ts`. Use `module.integrat
 | `utils` | `src/webview/utils/` | DSP kernels, coordinate geometry, plotting helpers and runtime loaders; see `stereoPolarField.regression.test.ts` and `foaRenderGraph.test.ts` |
 | `types` | `src/webview/types/` | Shared webview state contracts and validators; see `foaMonitor.test.ts` |
 | `codecs` | `src/webview/decoders/`, `encoder.test.ts` | Decoder fallback, resource cleanup and PCM encoding |
-| `contracts` | `src/message.contract.test.ts`, `src/eslintPolicy.test.ts`, `src/webview/service.test.ts`, `src/webview/events.test.ts` | Message protocol, event names and repository coding policies |
+| `contracts` | `src/message.contract.test.ts`, `src/eslintPolicy.test.ts`, `src/dispose.test.ts`, `src/webview/service.test.ts`, `src/webview/events.test.ts` | Message protocol, event names, disposal contracts and repository coding policies |
 | `integration` | `*.integration.test.ts` under `src/` | Real third-party dependencies; currently actual Essentia feature computation |
 
 Group rules live in [scripts/test-groups.mjs](../scripts/test-groups.mjs). New tests inside existing module directories are classified automatically. When adding an architectural directory, update the rules and this table. Each test belongs to one execution group; explicit integration tests take precedence over module groups.
