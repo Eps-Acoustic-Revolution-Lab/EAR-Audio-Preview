@@ -27,6 +27,12 @@ export class ComparisonFileLoader {
    * revision stays unchanged.
    */
   private _loaded = new Map<string, number>();
+  /**
+   * Whether any batch ever admitted a track. Removing every track must not
+   * make a later non-initial addition look like the first load, so this only
+   * advances on a real add or replace and never clears.
+   */
+  private _hasAdmittedTrack = false;
   constructor(
     private readonly session: ComparisonSession,
     private readonly _post: (message: ComparisonRequest) => void,
@@ -89,10 +95,14 @@ export class ComparisonFileLoader {
                 !this.applied(file.id, file.revision) &&
                 this._files.get(file.id)?.revision === file.revision,
             );
-            // The batch that creates the first tracks is the first load, so a
-            // retried first batch keeps its unmuted defaults and an empty or
-            // stale batch never advances that state.
-            await this.loadFiles(work, this.session.tracks.length === 0);
+            // The batch that admits the first tracks is the first load, whether
+            // the host still marks it initial or republishes after a failed
+            // startup. Empty, stale and cancelled batches admit nothing and so
+            // never advance this state.
+            await this.loadFiles(
+              work,
+              message.initial || !this._hasAdmittedTrack,
+            );
           })
           .catch((error) => this.status(String(error)));
         break;
@@ -272,6 +282,7 @@ export class ComparisonFileLoader {
       } else {
         this.session.add(track, initial);
       }
+      this._hasAdmittedTrack = true;
       this._loaded.set(track.id, track.revision);
       await this.prepare(this.session.tracks.find((t) => t.id === track.id));
     }

@@ -1589,4 +1589,26 @@ describe("comparison worker startup", () => {
     expect(app.session.tracks[0].muted).toBe(false);
     expect(app.session.tracks[1].muted).toBe(true);
   });
+
+  test("adding a file after removing every track stays muted", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(
+      serveFetch(() => Promise.resolve(response(true))) as never,
+    );
+    app["receive"](files(["a"], true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a"]);
+    expect(app.session.tracks[0].muted).toBe(false);
+    // Removing the only admitted track empties the session, but the host
+    // publishes initial: false for Add, so the next file is an addition and
+    // must keep the muted default that appends always had.
+    app["_loader"].remove("a");
+    app.session.remove("a");
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    app["receive"](files(["b"], false));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["b"]);
+    expect(app.session.tracks[0].muted).toBe(true);
+  });
 });
