@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -28,8 +29,12 @@ const cli =
 const output = path.resolve(outputArg);
 await fs.mkdir(output, { recursive: true });
 const run = await fs.mkdtemp(path.join(output, "installed-export-"));
-const profile = path.join(run, "user");
-const extensions = path.join(run, "extensions");
+// VS Code's main IPC socket has a short path limit on macOS.
+const runtime = await fs.mkdtemp(
+  path.join(process.platform === "darwin" ? "/tmp" : os.tmpdir(), "ear-vsix-"),
+);
+const profile = path.join(runtime, "user");
+const extensions = path.join(runtime, "extensions");
 const isolation = [
   `--user-data-dir=${profile}`,
   `--extensions-dir=${extensions}`,
@@ -111,52 +116,52 @@ async function waitFor(label, operation, timeout = 30000) {
   throw Error(`Timed out waiting for ${label}`, { cause: error });
 }
 
-await fs.mkdir(path.join(profile, "User"), { recursive: true });
-await fs.writeFile(
-  path.join(profile, "User", "settings.json"),
-  JSON.stringify({
-    "workbench.startupEditor": "none",
-    "window.restoreWindows": "none",
-    "extensions.autoUpdate": "off",
-    "extensions.autoCheckUpdates": false,
-    "telemetry.telemetryLevel": "off",
-    "update.mode": "none",
-    "security.workspace.trust.enabled": false,
-    "workbench.editorAssociations": { "*.wav": "earAudioPreview.audioPreview" },
-  }),
-);
-await fs.writeFile(fixture, makeFixture());
-const install = await exec(cli, [...isolation, "--install-extension", vsix], {
-  timeout: 60000,
-});
-await fs.writeFile(
-  path.join(run, "install.log"),
-  install.stdout + install.stderr,
-);
-const log = await fs.open(path.join(run, "editor.log"), "w");
-const editor = spawn(
-  binary,
-  [
-    ...isolation,
-    "--remote-debugging-address=127.0.0.1",
-    "--remote-debugging-port=0",
-    "--skip-welcome",
-    "--skip-release-notes",
-    "--mute-audio",
-    "--new-window",
-  ],
-  { stdio: ["ignore", log.fd, log.fd] },
-);
-const stopped = once(editor, "exit");
-// Route launch failures through the readiness path and suppress an unhandled rejection.
-let launchError;
-void stopped.catch((error) => {
-  launchError = error;
-});
 const results = { vsix, run };
 const clients = [];
+let log;
+let editor;
+let stopped;
 
 try {
+  await fs.mkdir(path.join(profile, "User"), { recursive: true });
+  await fs.writeFile(
+    path.join(profile, "User", "settings.json"),
+    JSON.stringify({
+      "workbench.startupEditor": "none",
+      "window.restoreWindows": "none",
+      "extensions.autoUpdate": "off",
+      "extensions.autoCheckUpdates": false,
+      "telemetry.telemetryLevel": "off",
+      "update.mode": "none",
+      "security.workspace.trust.enabled": false,
+      "workbench.editorAssociations": {
+        "*.wav": "earAudioPreview.audioPreview",
+      },
+    }),
+  );
+  await fs.writeFile(fixture, makeFixture());
+  const install = await exec(cli, [...isolation, "--install-extension", vsix], {
+    timeout: 60000,
+  });
+  await fs.writeFile(
+    path.join(run, "install.log"),
+    install.stdout + install.stderr,
+  );
+  log = await fs.open(path.join(run, "editor.log"), "w");
+  editor = spawn(
+    binary,
+    [
+      ...isolation,
+      "--remote-debugging-address=127.0.0.1",
+      "--remote-debugging-port=0",
+      "--skip-welcome",
+      "--skip-release-notes",
+      "--mute-audio",
+      "--new-window",
+    ],
+    { stdio: ["ignore", log.fd, log.fd] },
+  );
+  stopped = once(editor, "exit");
   const port = await Promise.race([
     waitFor("isolated VS Code DevTools port", async () => {
       const activePort = await fs.readFile(
@@ -290,21 +295,23 @@ try {
     [],
   );
 } catch (error) {
-  results.failure = String(launchError ?? error);
+  results.failure = String(error);
   throw error;
 } finally {
   for (const client of clients) {
     client.close();
   }
-  editor.kill();
-  await Promise.race([
-    stopped.catch(() => {}),
-    delay(3000, null, { ref: false }),
-  ]);
-  if (editor.exitCode === null && editor.signalCode === null) {
-    editor.kill("SIGKILL");
+  if (editor?.pid) {
+    const exited = stopped.catch(() => {});
+    editor.kill();
+    await Promise.race([exited, delay(3000, null, { ref: false })]);
+    if (editor.exitCode === null && editor.signalCode === null) {
+      editor.kill("SIGKILL");
+      await exited;
+    }
   }
-  await log.close();
+  await log?.close();
+  await fs.rm(runtime, { recursive: true, force: true });
   await fs.writeFile(
     path.join(run, "result.json"),
     JSON.stringify(results, null, 2) + "\n",
