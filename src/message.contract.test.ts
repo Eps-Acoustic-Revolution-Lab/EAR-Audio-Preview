@@ -29,6 +29,7 @@ describe("message type contract", () => {
         "RELOAD",
         "SEQUENCE_FEATURES",
         "STFT_RESULT",
+        "WRITE_WAV_RESULT",
       ].sort(),
     );
   });

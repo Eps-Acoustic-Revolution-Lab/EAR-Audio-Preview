@@ -1,4 +1,10 @@
-import { ExtMessageType, WebviewMessageType } from "../../../message";
+import {
+  ExtMessage,
+  ExtMessageType,
+  WebviewMessage,
+  WebviewMessageType,
+  WebviewWriteWavMessage,
+} from "../../../message";
 import { IAudioDecoder } from "../../decoders/audioDecoderInterface";
 import Webview from "./webview";
 import {
@@ -689,5 +695,256 @@ describe("webview FOA integration", () => {
       true,
     );
     expect(labels(channelInfo)).toEqual(["2 ch (stereo)"]);
+  });
+});
+
+describe("webview single-file export wiring", () => {
+  let webview: Webview;
+  const originalOffline = globalThis.OfflineAudioContext;
+
+  beforeAll(() => {
+    globalThis.OfflineAudioContext = function offline(
+      _channels: number,
+      _length: number,
+      rate: number,
+    ) {
+      return createAudioContext(rate);
+    } as unknown as typeof OfflineAudioContext;
+  });
+  afterAll(() => {
+    globalThis.OfflineAudioContext = originalOffline;
+  });
+  afterEach(() => {
+    webview.dispose();
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * Drive the webview with real DOM events. `host` stands in for the
+   * extension host: it answers each WRITE_WAV with the reply shape the host
+   * produces, so the assertions cover UI event -> message -> status.
+   */
+  async function openWithHost(
+    channels: number,
+    host: (message: WebviewWriteWavMessage) => ExtMessage | undefined,
+  ) {
+    document.body.innerHTML = '<div id="root"></div>';
+    const sent: WebviewMessage[] = [];
+    const post = jest.fn((message: WebviewMessage) => {
+      sent.push(message);
+      if (WebviewMessageType.isWriteWav(message)) {
+        const reply = host(message);
+        if (reply) {
+          postMessageFromExt(reply);
+        }
+      }
+    });
+    webview = new Webview(post, createAudioContext, async () => ({
+      numChannels: channels,
+      sampleRate: 44100,
+      fileSize: 1,
+      format: "s16",
+      encoding: "pcm_s16le",
+      bitDepth: 16,
+      duration: 2048 / 44100,
+      samples: Array.from({ length: channels }, () => new Float32Array(2048)),
+      length: 2048,
+      readAudioInfo: () => {},
+      decode: () => {},
+      dispose: () => {},
+    }));
+    postMessageFromExt({
+      type: ExtMessageType.CONFIG,
+      data: {
+        autoAnalyze: false,
+        playerDefault: {} as Config["playerDefault"],
+        analyzeDefault: {} as Config["analyzeDefault"],
+        onboardingSeen: true,
+      },
+    });
+    postMessageFromExt({
+      type: ExtMessageType.DATA,
+      data: { start: 0, end: 1, wholeLength: 1, samples: new Uint8Array(1) },
+    });
+    await wait(0);
+    document.querySelector<HTMLButtonElement>("#tabEdit").click();
+    await wait(0);
+    return sent;
+  }
+
+  const status = () =>
+    document.querySelector<HTMLElement>(".js-editExport-status");
+  const writes = (sent: WebviewMessage[]) =>
+    sent.filter(
+      (message): message is WebviewWriteWavMessage =>
+        message.type === WebviewMessageType.WRITE_WAV,
+    );
+
+  test("Export stays pending until the host writes, then reports the path", async () => {
+    const sent = await openWithHost(2, (message) => ({
+      type: ExtMessageType.WRITE_WAV_RESULT,
+      data: {
+        requestId: message.data.requestId,
+        payload: { path: "/w/out.wav" },
+      },
+    }));
+
+    document.querySelector<HTMLButtonElement>(".js-editExport-export").click();
+    await wait(0);
+
+    const [write] = writes(sent);
+    expect(write).toBeDefined();
+    expect(status()?.textContent).toBe("Exported /w/out.wav");
+  });
+
+  test("a host error never surfaces as a successful export", async () => {
+    const sent = await openWithHost(2, (message) => ({
+      type: ExtMessageType.WRITE_WAV_RESULT,
+      data: {
+        requestId: message.data.requestId,
+        error: "No workspace folder available for export.",
+      },
+    }));
+
+    document
+      .querySelector<HTMLButtonElement>(
+        '.js-editExport-destinations [data-value="workspace_root"]',
+      )
+      .click();
+    document.querySelector<HTMLButtonElement>(".js-editExport-export").click();
+    await wait(0);
+
+    expect(writes(sent)).toHaveLength(1);
+    expect(status()?.textContent).toBe(
+      "Export failed: No workspace folder available for export.",
+    );
+    expect(status()?.textContent).not.toMatch(/^Exported/);
+  });
+
+  test("an unanswered export stays busy until the host replies", async () => {
+    const sent = await openWithHost(2, () => undefined);
+
+    const button = document.querySelector<HTMLButtonElement>(
+      ".js-editExport-export",
+    );
+    button.click();
+    await wait(0);
+
+    const [write] = writes(sent);
+    expect(write).toBeDefined();
+    expect(status()?.textContent).toBe("Rendering export…");
+    expect(button.disabled).toBe(true);
+
+    postMessageFromExt({
+      type: ExtMessageType.WRITE_WAV_RESULT,
+      data: {
+        requestId: write.data.requestId,
+        payload: { path: "/w/late.wav" },
+      },
+    });
+    await wait(0);
+    expect(status()?.textContent).toBe("Exported /w/late.wav");
+    expect(button.disabled).toBe(false);
+  });
+
+  test("4ch export is As-is, keeps the full frame count and is acknowledged once", async () => {
+    const sent = await openWithHost(4, (message) => ({
+      type: ExtMessageType.WRITE_WAV_RESULT,
+      data: {
+        requestId: message.data.requestId,
+        payload: { path: "/w/4ch.wav" },
+      },
+    }));
+
+    document
+      .querySelector<HTMLButtonElement>(".js-editExport-selectAll")
+      .click();
+    const button = document.querySelector<HTMLButtonElement>(
+      ".js-editExport-export",
+    );
+    button.click();
+    await wait(0);
+
+    const [write] = writes(sent);
+    const { data } = write;
+    expect(data.destination).toBe("source_dir");
+    const bytes = new Uint8Array(data.samples);
+    const view = new DataView(bytes.buffer);
+    expect(bytes.byteLength).toBeGreaterThan(44);
+    expect(view.getUint16(22, true)).toBe(4);
+    expect(view.getUint32(24, true)).toBe(44100);
+    expect(view.getUint32(40, true) / (4 * 2)).toBe(2048);
+    expect(status()?.textContent).toBe("Exported /w/4ch.wav");
+    // One click produces one request; the reply is consumed, not re-sent.
+    expect(writes(sent)).toHaveLength(1);
+  });
+
+  test("a reply that arrives after RELOAD cannot revive the old page's export", async () => {
+    // A frozen clock makes any wall-clock id scheme collide across the reload;
+    // request identity must come from the page RPC's monotonic counter.
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const ids: string[] = [];
+    try {
+      const sent = await openWithHost(2, (message) => {
+        ids.push(message.data.requestId);
+        return undefined; // Hold the reply, like a slow host write.
+      });
+
+      document
+        .querySelector<HTMLButtonElement>(".js-editExport-export")
+        .click();
+      await wait(0);
+      expect(ids).toHaveLength(1);
+      expect(status()?.textContent).toBe("Rendering export…");
+
+      postMessageFromExt({ type: ExtMessageType.RELOAD });
+      await wait(0);
+      expect(document.querySelector(".js-editExport-status")).toBeNull();
+
+      postMessageFromExt({
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: ids[0], payload: { path: "/w/stale.wav" } },
+      });
+      await wait(0);
+
+      // The reloaded page has no edit view and must stay free of the reply.
+      expect(document.querySelector(".js-editExport-status")).toBeNull();
+      expect(writes(sent)).toHaveLength(1);
+
+      // A fresh export on the reloaded page gets its own distinct request id
+      // and settles on its own acknowledgement. RELOAD rebuilds the page, so
+      // it must be re-activated with CONFIG + DATA before panes are wired.
+      postMessageFromExt({
+        type: ExtMessageType.CONFIG,
+        data: {
+          autoAnalyze: false,
+          playerDefault: {} as Config["playerDefault"],
+          analyzeDefault: {} as Config["analyzeDefault"],
+          onboardingSeen: true,
+        },
+      });
+      postMessageFromExt({
+        type: ExtMessageType.DATA,
+        data: { start: 0, end: 1, wholeLength: 1, samples: new Uint8Array(1) },
+      });
+      await wait(0);
+      document.querySelector<HTMLButtonElement>("#tabEdit").click();
+      await wait(0);
+      document
+        .querySelector<HTMLButtonElement>(".js-editExport-export")
+        .click();
+      await wait(0);
+      expect(writes(sent)).toHaveLength(2);
+      expect(ids[1]).not.toBe(ids[0]);
+
+      postMessageFromExt({
+        type: ExtMessageType.WRITE_WAV_RESULT,
+        data: { requestId: ids[1], payload: { path: "/w/fresh.wav" } },
+      });
+      await wait(0);
+      expect(status()?.textContent).toBe("Exported /w/fresh.wav");
+    } finally {
+      now.mockRestore();
+    }
   });
 });

@@ -6,6 +6,9 @@ import EditListenService from "../../services/editListenService";
 import PlayerService from "../../services/playerService";
 import PlayerSettingsService from "../../services/playerSettingsService";
 import EditExportComponent from "./editExportComponent";
+import type WavWriterClient from "../../services/wavWriterClient";
+import type { WavWriteRequest } from "../../services/wavWriterClient";
+import type { WavWriteResultPayload } from "../../../message";
 
 function makeBuffer(channels: number): AudioBuffer {
   const buffer = new MockAudioBuffer(
@@ -22,7 +25,45 @@ function makeBuffer(channels: number): AudioBuffer {
   return buffer;
 }
 
-function mountComponent(channels: number, labels?: string[]) {
+/**
+ * Stand-in for the page RPC writer: records requests and settles each one on
+ * demand, so tests control exactly when the host acknowledgement arrives.
+ */
+class FakeWriter {
+  public readonly requests: WavWriteRequest[] = [];
+  private readonly _pending: Array<{
+    resolve: (value: WavWriteResultPayload) => void;
+    reject: (error: Error) => void;
+  }> = [];
+
+  public readonly write = jest.fn(
+    (request: WavWriteRequest): Promise<WavWriteResultPayload> => {
+      this.requests.push(request);
+      return new Promise((resolve, reject) => {
+        this._pending.push({ resolve, reject });
+      });
+    },
+  );
+
+  /** Settle the oldest outstanding request with a written path. */
+  public acknowledge(path = "/tmp/export.wav") {
+    this._pending.shift()?.resolve({ path });
+  }
+
+  /** Settle the oldest outstanding request with a host failure. */
+  public fail(message = "Export failed") {
+    this._pending.shift()?.reject(new Error(message));
+  }
+
+  public get pendingCount() {
+    return this._pending.length;
+  }
+}
+function mountComponent(
+  channels: number,
+  labels?: string[],
+  writer = new FakeWriter(),
+) {
   document.body.innerHTML = '<div id="editHost"></div>';
   const audioContext = createAudioContext(48000);
   const audioBuffer = makeBuffer(channels);
@@ -56,7 +97,7 @@ function mountComponent(channels: number, labels?: string[]) {
     playerSettings,
     analyzeSettings,
     playerService,
-    jest.fn(),
+    writer as unknown as WavWriterClient,
     null,
     undefined,
     labels,
@@ -64,6 +105,7 @@ function mountComponent(channels: number, labels?: string[]) {
   return {
     component,
     editExportSettings,
+    writer,
     dispose: () => {
       component.dispose();
       editListenService.dispose();
@@ -233,6 +275,164 @@ describe("EditExportComponent raw multichannel preview", () => {
     const { dispose, component } = mountComponent(4, ["W", "Y", "Z", "X"]);
     component.setRawChannelLabels(["W", "", "  ", "Q"]);
     expect(laneLabels()).toEqual(["W", "ch2", "ch3", "Q"]);
+    dispose();
+  });
+});
+
+describe("EditExportComponent host write acknowledgement", () => {
+  // Region slicing allocates through OfflineAudioContext; the mock keeps the
+  // export path real while avoiding a browser audio graph in jsdom.
+  const originalOffline = globalThis.OfflineAudioContext;
+  beforeAll(() => {
+    globalThis.OfflineAudioContext = function offline(
+      _channels: number,
+      _length: number,
+      rate: number,
+    ) {
+      return createAudioContext(rate);
+    } as unknown as typeof OfflineAudioContext;
+  });
+  afterAll(() => {
+    globalThis.OfflineAudioContext = originalOffline;
+  });
+
+  const statusEl = () =>
+    document.querySelector<HTMLElement>(".js-editExport-status");
+  const exportBtn = () =>
+    document.querySelector<HTMLButtonElement>(".js-editExport-export");
+
+  /** Let queued export continuations run; export awaits several promises. */
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await Promise.resolve();
+    }
+  }
+
+  /** Click Export and wait until the writer received one more request. */
+  async function clickExport(writer: FakeWriter) {
+    const before = writer.requests.length;
+    exportBtn().click();
+    for (let i = 0; i < 20 && writer.requests.length === before; i++) {
+      await Promise.resolve();
+    }
+    expect(writer.requests.length).toBe(before + 1);
+    return writer.requests[writer.requests.length - 1];
+  }
+
+  test("success text appears only after the host acknowledges the write", async () => {
+    const { writer, dispose } = mountComponent(2);
+    const request = await clickExport(writer);
+
+    expect(request.filename).toMatch(/\.wav$/);
+    expect(request.destination).toBe("source_dir");
+    expect(request.samples).toBeInstanceOf(Uint8Array);
+    expect(statusEl()?.textContent).toBe("Rendering export…");
+    expect(exportBtn()?.disabled).toBe(true);
+
+    writer.acknowledge("/tmp/export.wav");
+    await flush();
+    expect(statusEl()?.textContent).toBe("Exported /tmp/export.wav");
+    expect(exportBtn()?.disabled).toBe(false);
+    dispose();
+  });
+
+  test("a host error is reported instead of a success message", async () => {
+    const { writer, dispose } = mountComponent(2);
+    await clickExport(writer);
+
+    writer.fail("No workspace folder available for export.");
+    await flush();
+    expect(statusEl()?.textContent).toBe(
+      "Export failed: No workspace folder available for export.",
+    );
+    expect(statusEl()?.textContent).not.toMatch(/^Exported/);
+    expect(exportBtn()?.disabled).toBe(false);
+    dispose();
+  });
+
+  test("a timed-out or disposed write fails instead of staying busy", async () => {
+    const { writer, dispose } = mountComponent(2);
+    await clickExport(writer);
+
+    writer.fail("WRITE_WAV_RESULT request timed out");
+    await flush();
+    expect(statusEl()?.textContent).toBe(
+      "Export failed: WRITE_WAV_RESULT request timed out",
+    );
+    expect(exportBtn()?.disabled).toBe(false);
+    dispose();
+  });
+
+  test("disposal settles a pending export without reporting success", async () => {
+    const { writer, dispose } = mountComponent(2);
+    await clickExport(writer);
+    const status = statusEl();
+    expect(status?.textContent).toBe("Rendering export…");
+
+    dispose();
+    await flush();
+    // The RPC owns the wait; the disposed view never claims a write.
+    expect(status?.textContent).not.toMatch(/^Exported/);
+    writer.acknowledge("/late.wav");
+    await flush();
+    expect(statusEl()?.textContent).not.toMatch(/^Exported/);
+  });
+
+  test("back-to-back exports are separate writer requests", async () => {
+    const { writer, dispose } = mountComponent(2);
+    await clickExport(writer);
+    writer.acknowledge("/first.wav");
+    await flush();
+    expect(statusEl()?.textContent).toBe("Exported /first.wav");
+    expect(exportBtn()?.disabled).toBe(false);
+
+    await clickExport(writer);
+    expect(writer.requests).toHaveLength(2);
+    expect(statusEl()?.textContent).toBe("Rendering export…");
+    writer.acknowledge("/second.wav");
+    await flush();
+    expect(statusEl()?.textContent).toBe("Exported /second.wav");
+    dispose();
+  });
+
+  test("remount does not reuse a stale acknowledgement from a previous view", async () => {
+    // Both mounts happen inside the same millisecond, so any per-component
+    // Date.now()-based id scheme would collide here.
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    try {
+      const first = mountComponent(2);
+      await clickExport(first.writer);
+      first.dispose();
+
+      const second = mountComponent(2);
+      await clickExport(second.writer);
+
+      // The disposed view's request can never settle the new view.
+      first.writer.acknowledge("/stale.wav");
+      await flush();
+      expect(statusEl()?.textContent).toBe("Rendering export…");
+      expect(second.writer.pendingCount).toBe(1);
+
+      second.writer.acknowledge("/fresh.wav");
+      await flush();
+      expect(statusEl()?.textContent).toBe("Exported /fresh.wav");
+      second.dispose();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("WRITE_WAV keeps the selected destination and filename in the request", async () => {
+    const { writer, dispose } = mountComponent(4);
+    document
+      .querySelector<HTMLButtonElement>(
+        '.js-editExport-destinations [data-value="workspace_root"]',
+      )
+      .click();
+    const request = await clickExport(writer);
+    expect(request.destination).toBe("workspace_root");
+    expect(request.filename).toMatch(/\.wav$/);
+    expect(request.samples).toBeInstanceOf(Uint8Array);
     dispose();
   });
 });

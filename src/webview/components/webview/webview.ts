@@ -31,6 +31,7 @@ import AutoEqHostClient from "../../services/autoEqHostClient";
 import EqPresetHostClient from "../../services/eqPresetHostClient";
 import { AutoEqApiClient } from "../../services/autoEqApiClient";
 import { PageRpcClient } from "../../services/pageRpcClient";
+import WavWriterClient from "../../services/wavWriterClient";
 import { setLoudnessWorkletModuleUrl } from "../../utils/loudnessWorkletLoader";
 import { FoaMonitorGraph } from "../../utils/foaRenderGraph";
 import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
@@ -91,6 +92,7 @@ export default class WebView extends Component {
 
   private _postMessage: PostMessage;
   private _rpc: PageRpcClient;
+  private _wavWriter: WavWriterClient;
   private _createAudioContext: CreateAudioContext;
   private _createDecoder: CreateDecoder;
   private _fileExt: string = "";
@@ -111,6 +113,8 @@ export default class WebView extends Component {
   private _loadRingHideTimer = 0;
   private _visualLoadProgress = 0;
   private _reduceMotion = false;
+  /** Lazily mounted single-file export view; owns pending WRITE_WAV waits. */
+  private _editExportComponent: EditExportComponent | null = null;
 
   constructor(
     postMessage: PostMessage,
@@ -131,7 +135,9 @@ export default class WebView extends Component {
     this._isDisposed = false;
     // Any decoder still resolving belongs to the previous page.
     this._beginLoad();
+    this._editExportComponent = null;
     this._rpc = this._register(new PageRpcClient(this._postMessage));
+    this._wavWriter = new WavWriterClient(this._rpc);
     this._fileData = undefined;
     this._transportFab = null;
     this._visualLoadProgress = 0;
@@ -623,6 +629,14 @@ export default class WebView extends Component {
 
       case ExtMessageType.EQ_PRESET_OP_RESULT:
         if (ExtMessageType.isEqPresetOpResult(msg)) {
+          this._rpc.handleResponse(msg);
+        }
+        break;
+
+      case ExtMessageType.WRITE_WAV_RESULT:
+        if (ExtMessageType.isWriteWavResult(msg)) {
+          // Page-scoped RPC ownership: only the request this page issued can
+          // settle, so a reloaded page never adopts a stale export result.
           this._rpc.handleResponse(msg);
         }
         break;
@@ -1198,16 +1212,15 @@ export default class WebView extends Component {
       playerService,
     );
     this._disposables.push(editListenService);
-    let editExportComponent: EditExportComponent | undefined;
     const editGraphMount = document.getElementById(
       "editGraphMount",
     ) as HTMLElement | null;
     const ensureEditMounted = () => {
-      if (editExportComponent || !editGraphMount) {
+      if (this._editExportComponent || !editGraphMount) {
         return;
       }
       editGraphMount.removeAttribute("hidden");
-      editExportComponent = new EditExportComponent(
+      this._editExportComponent = new EditExportComponent(
         "#editGraphMount",
         audioBuffer,
         editExportSettingsService,
@@ -1215,12 +1228,12 @@ export default class WebView extends Component {
         playerSettingsService,
         analyzeSettingsService,
         playerService,
-        this._postMessage,
+        this._wavWriter,
         sourceBitDepth,
         headphoneEqSettings,
         foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),
       );
-      this._disposables.push(editExportComponent);
+      this._disposables.push(this._editExportComponent);
     };
 
     if (playerSettingsService.canUseFoaMonitor) {
@@ -1238,7 +1251,7 @@ export default class WebView extends Component {
           infoTableComponent.setFoaDeclared(next !== null);
           waveBandComponent.setRawViewOptions(rawView);
           stftAnalyzer?.setRawViewOptions(rawView);
-          editExportComponent?.setRawChannelLabels(
+          this._editExportComponent?.setRawChannelLabels(
             foaChannelAxes(audioBuffer.numberOfChannels, next),
           );
         },

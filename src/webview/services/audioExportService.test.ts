@@ -5,9 +5,46 @@ import {
   extractRegion,
   renderExportBuffer,
   renderExportWav,
+  resolveRegionFrames,
 } from "./audioExportService";
 import EditExportSettingsService from "./editExportSettingsService";
 import { createAudioContext, MockAudioBuffer } from "../../__mocks__/helper";
+
+/** Frame count and data offset of a RIFF/PCM WAV produced by our encoder. */
+function wavLayout(wav: Uint8Array) {
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const channels = view.getUint16(22, true);
+  const depth = view.getUint16(34, true);
+  const isFloat = view.getUint16(20, true) === 3;
+  const dataOffset = isFloat ? 58 : 44;
+  const dataBytes = view.getUint32(dataOffset - 4, true);
+  const bytesPerFrame = channels * (depth / 8);
+  return {
+    view,
+    channels,
+    depth,
+    dataOffset,
+    frames: dataBytes / bytesPerFrame,
+    sample: (frame: number, ch: number) => {
+      const offset = dataOffset + (frame * channels + ch) * (depth / 8);
+      if (depth === 32) {
+        return view.getFloat32(offset, true);
+      }
+      if (depth === 16) {
+        return view.getInt16(offset, true) / 0x8000;
+      }
+      if (depth === 8) {
+        return (view.getUint8(offset) - 128) / 128;
+      }
+      const raw =
+        view.getUint8(offset) |
+        (view.getUint8(offset + 1) << 8) |
+        (view.getUint8(offset + 2) << 16);
+      const signed = raw & 0x800000 ? raw | 0xff000000 : raw;
+      return signed / 0x800000;
+    },
+  };
+}
 
 function makeBuffer(
   sampleRate: number,
@@ -239,5 +276,163 @@ describe("audioExportService", () => {
         );
       });
     });
+  });
+
+  describe("full-file frame boundaries", () => {
+    /** Small deterministic PRNG so the invariant sweep is reproducible. */
+    function seeded(seed: number) {
+      let state = seed >>> 0;
+      return () => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state / 0x100000000;
+      };
+    }
+
+    /** 4-channel fixture whose only energy is the impulse in the last frame. */
+    function lastFrameMultichannel(frames: number, sampleRate: number) {
+      const buffer = new MockAudioBuffer(
+        4,
+        frames,
+        sampleRate,
+      ) as unknown as AudioBuffer;
+      for (let ch = 0; ch < 4; ch++) {
+        buffer.getChannelData(ch)[frames - 1] = 0.125 * (ch + 1);
+      }
+      return buffer;
+    }
+
+    test("4ch source-rate As-is export keeps the last-frame impulse (44109 @ 44.1 kHz)", async () => {
+      const frames = 44109;
+      const buffer = lastFrameMultichannel(frames, 44100);
+      const settings = EditExportSettingsService.create(buffer).toProps();
+      const wav = await renderExportWav(buffer, settings, 32, {
+        sampleRate: null,
+        bitDepth: 32,
+        channelMode: "as_is",
+      });
+      const wavInfo = wavLayout(wav);
+      expect(wavInfo.channels).toBe(4);
+      expect(wavInfo.frames).toBe(frames);
+      for (let ch = 0; ch < 4; ch++) {
+        expect(wavInfo.sample(frames - 2, ch)).toBe(0);
+        expect(wavInfo.sample(frames - 1, ch)).toBeCloseTo(0.125 * (ch + 1), 6);
+      }
+    });
+
+    test("integer frames survive the float duration round-trip across rates and lengths", () => {
+      // 44109 frames at 44.1 kHz is 44108.99999999999 when multiplied back.
+      const cases: Array<[frames: number, rate: number]> = [
+        [44109, 44100],
+        [96001, 96000],
+        [1001, 1000],
+        [48000, 48000],
+        [22050, 22050],
+        [88200, 88200],
+        [192000, 192000],
+      ];
+      for (const [frames, rate] of cases) {
+        const buffer = lastFrameMultichannel(frames, rate);
+        const { start, end } = resolveRegionFrames(buffer, 0, buffer.duration);
+        expect({ frames, rate, start, end }).toEqual({
+          frames,
+          rate,
+          start: 0,
+          end: frames,
+        });
+      }
+    });
+
+    test("interior and fractional selections keep established floor bounds", () => {
+      const rate = 44100;
+      const buffer = makeBuffer(rate, 1, 1, () => 0);
+      // The intentional fractional selection still floors both bounds.
+      expect(resolveRegionFrames(buffer, 0.2, 0.5)).toEqual({
+        start: 8820,
+        end: 22050,
+      });
+      // A region that stops short of the file end is not extended.
+      expect(resolveRegionFrames(buffer, 0, 0.75)).toEqual({
+        start: 0,
+        end: 33075,
+      });
+      // Clamped to the buffer, never past its explicit full-file end.
+      expect(resolveRegionFrames(buffer, -1, 99)).toEqual({
+        start: 0,
+        end: buffer.length,
+      });
+    });
+
+    test("systematic invariant: every rate and length keeps all frames and values", async () => {
+      const random = seeded(0x0ea5);
+      const rates = [8000, 22050, 32000, 44100, 48000, 96000];
+      // Lengths just past a whole second are the ones the float duration
+      // round-trip truncates (44109 @ 44.1 kHz, 96001 @ 96 kHz, ...), so the
+      // sweep uses them explicitly instead of trusting random luck.
+      for (const rate of rates) {
+        for (let delta = 0; delta <= 6; delta++) {
+          const frames = rate + delta;
+          const channels = 1 + Math.floor(random() * 4);
+          const buffer = new MockAudioBuffer(
+            channels,
+            frames,
+            rate,
+          ) as unknown as AudioBuffer;
+          // Sparse impulses make a dropped or shifted frame visible.
+          for (let ch = 0; ch < channels; ch++) {
+            const data = buffer.getChannelData(ch);
+            data[0] = 0.25;
+            data[frames - 1] = -0.5;
+          }
+          const settings = EditExportSettingsService.create(buffer).toProps();
+          const wav = await renderExportWav(buffer, settings, 32, {
+            sampleRate: null,
+            bitDepth: 32,
+            channelMode: "as_is",
+          });
+          const wavInfo = wavLayout(wav);
+          expect({ channels, frames, rate }).toEqual({
+            channels,
+            frames,
+            rate,
+          });
+          expect(wavInfo.frames).toBe(frames);
+          for (let ch = 0; ch < channels; ch++) {
+            expect(wavInfo.sample(0, ch)).toBeCloseTo(0.25, 6);
+            expect(wavInfo.sample(frames - 1, ch)).toBeCloseTo(-0.5, 6);
+          }
+        }
+      }
+    });
+
+    test.each([
+      ["mono", 1],
+      ["stereo", 2],
+    ])(
+      "%s full-file export keeps the last frame at each integer depth",
+      async (_label, channels) => {
+        const rate = 44100;
+        const frames = 44109;
+        const buffer = new MockAudioBuffer(
+          channels,
+          frames,
+          rate,
+        ) as unknown as AudioBuffer;
+        for (let ch = 0; ch < channels; ch++) {
+          buffer.getChannelData(ch)[frames - 1] = 0.5;
+        }
+        for (const depth of [16, 24, 32] as const) {
+          const settings = EditExportSettingsService.create(buffer).toProps();
+          const wav = await renderExportWav(buffer, settings, depth);
+          const wavInfo = wavLayout(wav);
+          expect(wavInfo.channels).toBe(channels);
+          expect(wavInfo.depth).toBe(depth);
+          expect(wavInfo.frames).toBe(frames);
+          for (let ch = 0; ch < channels; ch++) {
+            expect(wavInfo.sample(frames - 2, ch)).toBe(0);
+            expect(wavInfo.sample(frames - 1, ch)).toBeCloseTo(0.5, 4);
+          }
+        }
+      },
+    );
   });
 });

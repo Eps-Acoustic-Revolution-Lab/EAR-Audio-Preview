@@ -22,22 +22,48 @@ export type { OfflineFilterOptions } from "./audioBufferTransforms";
 
 const filterQ = Math.SQRT1_2;
 
+/**
+ * Resolve a seconds region to explicit integer frame bounds.
+ *
+ * `duration * sampleRate` can fall a hair below the true frame count (44109
+ * frames at 44.1 kHz is 44108.99999999999), so flooring the requested end
+ * would silently drop the file's last frame. A region that reaches the end of
+ * the source therefore keeps `buffer.length` frames; interior bounds keep the
+ * established floor semantics for intentional fractional selections.
+ */
+export function resolveRegionFrames(
+  buffer: AudioBuffer,
+  startSec: number,
+  endSec: number,
+): { start: number; end: number } {
+  const duration = buffer.duration;
+  const start = Math.max(0, Math.min(startSec, duration));
+  const end = Math.max(start, Math.min(endSec, duration));
+  const minIndex = Math.floor(start * buffer.sampleRate);
+  const endIndex =
+    end >= duration ? buffer.length : Math.floor(end * buffer.sampleRate);
+  return {
+    start: minIndex,
+    end: Math.min(buffer.length, Math.max(minIndex + 1, endIndex)),
+  };
+}
+
 export function extractRegion(
   buffer: AudioBuffer,
   startSec: number,
   endSec: number,
 ): AudioBuffer {
-  const duration = buffer.duration;
-  const start = Math.max(0, Math.min(startSec, duration));
-  const end = Math.max(start, Math.min(endSec, duration));
-  const sampleRate = buffer.sampleRate;
-  const minIndex = Math.floor(start * sampleRate);
-  const maxIndex = Math.min(
-    buffer.length,
-    Math.max(minIndex + 1, Math.floor(end * sampleRate)),
+  const { start: minIndex, end: maxIndex } = resolveRegionFrames(
+    buffer,
+    startSec,
+    endSec,
   );
   const length = Math.max(1, maxIndex - minIndex);
-  const out = createEmptyBuffer(buffer.numberOfChannels, length, sampleRate);
+  const out = createEmptyBuffer(
+    buffer.numberOfChannels,
+    length,
+    buffer.sampleRate,
+  );
 
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     const src = buffer.getChannelData(ch);

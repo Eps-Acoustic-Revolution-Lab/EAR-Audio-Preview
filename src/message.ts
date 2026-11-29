@@ -12,6 +12,7 @@ export class ExtMessageType {
   public static readonly STFT_RESULT = "STFT_RESULT";
   public static readonly AUTOEQ_RESULT = "AUTOEQ_RESULT";
   public static readonly EQ_PRESET_OP_RESULT = "EQ_PRESET_OP_RESULT";
+  public static readonly WRITE_WAV_RESULT = "WRITE_WAV_RESULT";
 
   public static isCONFIG(msg: ExtMessage): msg is ExtConfigMessage {
     return msg.type === ExtMessageType.CONFIG;
@@ -44,6 +45,12 @@ export class ExtMessageType {
   ): msg is ExtEqPresetOpResultMessage {
     return msg.type === ExtMessageType.EQ_PRESET_OP_RESULT;
   }
+
+  public static isWriteWavResult(
+    msg: ExtMessage,
+  ): msg is ExtWriteWavResultMessage {
+    return msg.type === ExtMessageType.WRITE_WAV_RESULT;
+  }
 }
 
 export type ExtMessage =
@@ -53,7 +60,8 @@ export type ExtMessage =
   | ExtSequenceFeaturesMessage
   | ExtStftResultMessage
   | ExtAutoEqResultMessage
-  | ExtEqPresetOpResultMessage;
+  | ExtEqPresetOpResultMessage
+  | ExtWriteWavResultMessage;
 
 export class ExtConfigMessage {
   type = ExtMessageType.CONFIG;
@@ -143,6 +151,27 @@ export interface ExtEqPresetOpResultMessageData {
 export class ExtEqPresetOpResultMessage {
   type = ExtMessageType.EQ_PRESET_OP_RESULT;
   data: ExtEqPresetOpResultMessageData;
+}
+
+/**
+ * Authoritative outcome of a single-file `WRITE_WAV` request, shaped like the
+ * other host results so `PageRpcClient` can settle it: `payload` carries the
+ * written path, `error` carries a host-side failure such as a missing
+ * workspace folder, and the two are never both set.
+ */
+export interface WavWriteResultPayload {
+  path: string;
+}
+
+export interface ExtWriteWavResultMessageData {
+  requestId: string;
+  payload?: WavWriteResultPayload;
+  error?: string;
+}
+
+export class ExtWriteWavResultMessage {
+  type = ExtMessageType.WRITE_WAV_RESULT;
+  data: ExtWriteWavResultMessageData;
 }
 
 // Type of messages from Webview to Extension
@@ -270,6 +299,8 @@ export class WebviewWriteWavMessage {
 export type WriteWavDestination = "source_dir" | "workspace_root";
 
 export interface WebviewWriteWavMessageData {
+  /** Correlates the host's `WRITE_WAV_RESULT` reply with this attempt. */
+  requestId: string;
   filename: string;
   samples: ArrayBufferLike;
   destination?: WriteWavDestination;

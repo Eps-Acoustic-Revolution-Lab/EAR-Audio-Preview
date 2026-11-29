@@ -2,7 +2,8 @@ import type HeadphoneEqSettingsService from "../../services/headphoneEqSettingsS
 import { snapshotExportEq } from "../../services/headphoneEqService";
 import "../figureInteraction/figureInteractionComponent.css";
 import "./editExportComponent.css";
-import { PostMessage, WebviewMessageType } from "../../../message";
+import type { WavWriteResultPayload } from "../../../message";
+import type WavWriterClient from "../../services/wavWriterClient";
 import Component from "../../component";
 import { EventType } from "../../events";
 import AnalyzeSettingsService, {
@@ -90,7 +91,7 @@ export default class EditExportComponent extends Component {
   private _playerSettings: PlayerSettingsService;
   private _analyzeSettings: AnalyzeSettingsService;
   private _playerService: PlayerService;
-  private _postMessage: PostMessage;
+  private _wavWriter: WavWriterClient;
 
   private _waveMount: HTMLElement;
   private _waveBoxSelector: string;
@@ -121,7 +122,7 @@ export default class EditExportComponent extends Component {
     playerSettingsService: PlayerSettingsService,
     analyzeSettingsService: AnalyzeSettingsService,
     playerService: PlayerService,
-    postMessage: PostMessage,
+    wavWriter: WavWriterClient,
     private readonly _sourceBitDepth: number | null = null,
     private readonly _headphoneEq?: HeadphoneEqSettingsService,
     /** Optional raw channel labels (e.g. W/Y/Z/X) supplied by integration. */
@@ -135,7 +136,7 @@ export default class EditExportComponent extends Component {
     this._playerSettings = playerSettingsService;
     this._analyzeSettings = analyzeSettingsService;
     this._playerService = playerService;
-    this._postMessage = postMessage;
+    this._wavWriter = wavWriter;
 
     const root = document.querySelector(componentRootSelector) as HTMLElement;
     root.innerHTML = `
@@ -799,21 +800,41 @@ export default class EditExportComponent extends Component {
           ? snapshotExportEq(this._headphoneEq)
           : undefined,
       );
+      if (this._isDisposed) {
+        return;
+      }
       if (!samples) {
         this._setBusy(false, "Export cancelled");
         return;
       }
       const filename = sanitizeFilename(this._filenameInput.value);
-      this._postMessage({
-        type: WebviewMessageType.WRITE_WAV,
-        data: {
+      let written: WavWriteResultPayload;
+      try {
+        written = await this._wavWriter.write({
           filename,
           samples,
           destination: settings.destination,
-        },
-      });
-      this._setBusy(false, `Exported ${filename}`);
+        });
+      } catch (err) {
+        if (this._isDisposed) {
+          return;
+        }
+        this._setBusy(false);
+        this._setStatus(
+          err instanceof Error
+            ? `Export failed: ${err.message}`
+            : "Export failed.",
+        );
+        return;
+      }
+      if (this._isDisposed) {
+        return;
+      }
+      this._setBusy(false, `Exported ${written.path}`);
     } catch (err) {
+      if (this._isDisposed) {
+        return;
+      }
       this._setBusy(false);
       this._setStatus(err instanceof Error ? err.message : "Export failed.");
     }
