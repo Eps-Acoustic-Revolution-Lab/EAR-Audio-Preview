@@ -2,15 +2,14 @@
 
 [English overview](../README.md) · [中文概览](../README.zh-CN.md)
 
-This page is the hand-off contract for the raw source views owned by the
-`v070-foa-source-views` branch: the waveform band, the STFT/Mel analyzer, the
-figure hover readout and the metadata table. It documents exactly what an
-integrator has to pass in, what is guaranteed to stay untouched, and what is
-deliberately out of scope.
+This page documents the raw waveform, STFT/Mel, hover and metadata contracts.
+The single-file Webview passes the declared order into these views and the
+Edit & Export preview. The views read the original decoded buffer, not the
+live or offline stereo render.
 
 ## Scope
 
-Owned by this branch:
+Implementation:
 
 - `src/webview/components/waveBand/waveBandComponent.ts`
 - `src/webview/components/analyzer/analyzerComponent.ts`
@@ -21,10 +20,8 @@ Owned by this branch:
 - `src/webview/utils/rawChannelLabels.ts` (shared label formula)
 - `src/webview/styles/figure.css` (DOM channel tags)
 
-Not touched here, and still owned by their own branches: `webview.ts` wiring,
-settings services, playback, export, offline rendering, the SDK and the
-comparison views. Every new input below is **optional**, so existing call sites
-compile and behave exactly as before.
+The SDK and comparison views do not opt into FOA. The new view inputs are
+**optional**, so these and other existing callers retain their behavior.
 
 ## The one rule: raw means original order
 
@@ -169,5 +166,7 @@ before a deferred host STFT resolves painting the new labels without another
 request, stale-render rejection, viewed-channel dBTP, and mono/stereo
 regression.
 
-Not verified here: audible playback and the real WebGL/GPU paint. Those live in
-the playback, export and offline branches, and the wiring in `webview.ts`.
+The Webview integration test covers settings-driven retagging, metadata,
+late-mounted STFT and Edit & Export panes, and returning to neutral labels.
+See the [installed VSIX smoke test](foa-monitor.md#installed-vsix-smoke-test)
+for native checks.

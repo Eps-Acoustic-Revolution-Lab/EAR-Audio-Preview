@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0]
+
+### Added
+
+- Optional first-order Ambisonics monitoring for four-channel files with fixed stereo and Omnitone binaural decoding, channel-order and normalization controls, and binaural head pose.
+- Live monitoring badges identify the audible source or decoded FOA program. Offline LUFS and true peak use the selected decode before playback processing, and F0, onset and harmonic analysis use its mono fold-down.
+
+### Changed
+
+- Waveform, STFT/Mel and Edit & Export show every original channel in order. FOA axis tags follow the declared layout without changing the source samples.
+- Multichannel WAV export keeps all channels in their original order and does not bake in FOA decoding. Stereo channel controls are disabled for sources with more than two channels.
+
 ## [0.6.1] - 2026-10-26
 
 ### Added

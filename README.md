@@ -26,7 +26,7 @@
   <p>
     <a href="#-quick-start">Quick Start</a> ·
     <a href="#-see-it-in-action">Workflows</a> ·
-    <a href="#whats-new">What's New (v0.6.1)</a> ·
+    <a href="#whats-new">What's New (v0.7.0)</a> ·
     <a href="#-why-ear">Why EAR?</a> ·
     <a href="#-under-the-hood">Architecture</a> ·
     <a href="#-development">Development</a>
@@ -108,13 +108,11 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 <a id="whats-new"></a>
 
 <!-- release:en:start -->
-## What's new in v0.6.1
+## What's new in v0.7.0
 
-- **Optional harmonic timelines.** Inspect Chroma and predominant melody in the single-file Loudness pane, including fullscreen. Supports 0.1-second to 5-minute clips at 8/32/44.1/48 kHz; this is melody estimation, not polyphonic transcription.
-- **More live analysis.** Enable spectral centroid, spread and 85% rolloff in single-file and comparison views. Choose Z/A/B/C RMS weighting on the level meter; A/B/C values are dBFS estimates, not calibrated sound-pressure measurements.
-- **Background feature analysis.** Run F0, onset and harmonic analysis in cancellable browser workers. F0 and onset can fall back to the extension host if the worker fails; harmonic analysis requires the worker and reports an error for retry.
-- **Reusable visualization modules.** Build six standalone views—level meter, spectrum, stereo field, phase correlation, descriptors and a combined live panel—with shared PCM/Web Audio inputs, DSP and scoped styling. The experimental SDK packages remain version 0.1.0 and are available as locally built tarballs; they are not published to npm. See the [integration guide](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md).
-- **Reliability fixes.** Handle empty harmonic peak frames and DC offset in spectral descriptors, load worker WASM under the webview CSP, refresh comparison descriptors after track visibility changes, and end active panel drags on suspension or disposal. Cache PCM FFT coefficients without changing numerical output.
+- **First-order Ambisonics monitoring.** Manually enable Stereo or Binaural for a four-channel file. Choose `WYZX` or `WXYZ` channel order and `SN3D` or `N3D` normalization. Binaural uses packaged Omnitone filters and adjustable yaw and pitch. Settings reset when you reopen the file.
+- **Raw views, decoded monitoring.** Waveform, STFT/Mel and Edit & Export show all original channels in order. The live level meter, stereo field, phase and spectrum use the monitoring signal. Multichannel WAV export stays in the original channel order and never includes the FOA decode.
+- **Offline analysis of the selected decode.** LUFS and true peak measure the decoded stereo pair, before headphone EQ or other playback processing. F0, onsets, Chroma and predominant melody use the mono sum `(L+R)/2`. With FOA off, offline analysis keeps its previous behavior. Comparison remains mono/stereo.
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)

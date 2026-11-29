@@ -9,6 +9,9 @@ import {
   wait,
 } from "../../../__mocks__/helper";
 import PlayerSettingsService from "../../services/playerSettingsService";
+import OfflineMonitorProgramService from "../../services/offlineMonitorProgramService";
+import { getOmnitoneScriptUri } from "../../utils/omnitoneLoader";
+import type { Config } from "../../../config";
 
 describe("webview", () => {
   let webview: Webview;
@@ -290,5 +293,143 @@ describe("webview error handling", () => {
       type: WebviewMessageType.ERROR,
       data: { message: "error in webview" },
     });
+  });
+});
+
+describe("webview FOA integration", () => {
+  let webview: Webview;
+  const neutral = ["ch1", "ch2", "ch3", "ch4"];
+  const waveLabels = ".waveBand__channelLabel";
+  const stftLabels = ".analyzer__channelLabel";
+  const editLabels = ".editExport__laneLabel";
+  const channelInfo = ".js-audioMeta-number_of_channel .audioMeta__value";
+  const uri = "https://file.vscode-resource.test/omnitone.min.js";
+
+  function click(selector: string) {
+    const button = document.querySelector<HTMLButtonElement>(selector);
+    expect(button).not.toBeNull();
+    button!.click();
+  }
+
+  function labels(selector: string) {
+    return Array.from(document.querySelectorAll(selector), (node) =>
+      node.textContent?.trim(),
+    );
+  }
+
+  async function open(channels: number) {
+    const length = 2048;
+    document.body.innerHTML = '<div id="root"></div>';
+    const post = jest.fn();
+    webview = new Webview(post, createAudioContext, async () => ({
+      numChannels: channels,
+      sampleRate: 44100,
+      fileSize: 1,
+      format: "s16",
+      encoding: "pcm_s16le",
+      bitDepth: 16,
+      duration: length / 44100,
+      samples: Array.from({ length: channels }, () => new Float32Array(length)),
+      length,
+      readAudioInfo: () => {},
+      decode: () => {},
+      dispose: () => {},
+    }));
+    postMessageFromExt({
+      type: ExtMessageType.CONFIG,
+      data: {
+        autoAnalyze: false,
+        // Empty persisted settings use the service defaults.
+        playerDefault: {} as Config["playerDefault"],
+        analyzeDefault: {} as Config["analyzeDefault"],
+        onboardingSeen: true,
+        omnitoneUri: uri,
+      },
+    });
+    postMessageFromExt({
+      type: ExtMessageType.DATA,
+      data: { start: 0, end: 1, wholeLength: 1, samples: new Uint8Array(1) },
+    });
+    await wait(0);
+    expect(post).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: WebviewMessageType.ERROR }),
+    );
+  }
+
+  afterEach(() => {
+    webview.dispose();
+    jest.restoreAllMocks();
+  });
+
+  test("late-mounted raw panes get the declared order and retag in place", async () => {
+    await open(4);
+    expect(getOmnitoneScriptUri()).toBe(uri);
+    expect(labels(channelInfo)).toEqual(["4 ch"]);
+    expect(labels(waveLabels)).toEqual(neutral);
+    expect(labels(stftLabels)).toEqual([]);
+    expect(labels(editLabels)).toEqual([]);
+
+    click('.js-foaMonitorMode[data-mode="stereo"]');
+    expect(labels(channelInfo)).toEqual(["4 ch (FOA)"]);
+    expect(labels(waveLabels)).toEqual(["W", "Y", "Z", "X"]);
+    click("#tabStft");
+    click("#tabEdit");
+    const tagNodes = Array.from(
+      document.querySelectorAll(`${waveLabels}, ${stftLabels}, ${editLabels}`),
+    );
+    for (const selector of [stftLabels, editLabels]) {
+      expect(labels(selector)).toEqual(["W", "Y", "Z", "X"]);
+    }
+
+    click('.js-foaMonitorOrder[data-order="WXYZ"]');
+    for (const selector of [waveLabels, stftLabels, editLabels]) {
+      expect(labels(selector)).toEqual(["W", "X", "Y", "Z"]);
+    }
+    click('.js-foaMonitorMode[data-mode="off"]');
+    expect(labels(channelInfo)).toEqual(["4 ch"]);
+    for (const selector of [waveLabels, stftLabels, editLabels]) {
+      expect(labels(selector)).toEqual(neutral);
+    }
+    document
+      .querySelectorAll(`${waveLabels}, ${stftLabels}, ${editLabels}`)
+      .forEach((node, index) => expect(node).toBe(tagNodes[index]));
+  });
+
+  test("both offline analysis services share one lazily used provider", async () => {
+    const providers: OfflineMonitorProgramService[] = [];
+    const request = jest
+      .spyOn(OfflineMonitorProgramService.prototype, "request")
+      .mockImplementation(function (this: OfflineMonitorProgramService) {
+        providers.push(this);
+        return Promise.resolve({ status: "cancelled", revision: 0 });
+      });
+    const dispose = jest.spyOn(
+      OfflineMonitorProgramService.prototype,
+      "dispose",
+    );
+    await open(4);
+    click('.js-foaMonitorMode[data-mode="stereo"]');
+    expect(request).not.toHaveBeenCalled();
+
+    click("#tabLoudness");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(providers[0]).toBe(providers[1]);
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      "stereo",
+      expect.objectContaining({ order: "WYZX", normalization: "SN3D" }),
+    );
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+    webview.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test("a stereo file does not expose the FOA panel", async () => {
+    await open(2);
+    expect(document.querySelector(".js-foaMonitorPanel")).toHaveProperty(
+      "hidden",
+      true,
+    );
+    expect(labels(channelInfo)).toEqual(["2 ch (stereo)"]);
   });
 });

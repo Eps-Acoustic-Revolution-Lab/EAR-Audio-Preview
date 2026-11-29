@@ -25,12 +25,17 @@ import WaveBandComponent from "../waveBand/waveBandComponent";
 import LoudnessComponent from "../loudness/loudnessComponent";
 import LoudnessService from "../../services/loudnessService";
 import SequenceFeatureService from "../../services/sequenceFeatureService";
+import OfflineMonitorProgramService from "../../services/offlineMonitorProgramService";
 import EssentiaHostClient from "../../services/essentiaHostClient";
 import AutoEqHostClient from "../../services/autoEqHostClient";
 import EqPresetHostClient from "../../services/eqPresetHostClient";
 import { AutoEqApiClient } from "../../services/autoEqApiClient";
 import { PageRpcClient } from "../../services/pageRpcClient";
 import { setLoudnessWorkletModuleUrl } from "../../utils/loudnessWorkletLoader";
+import { FoaMonitorGraph } from "../../utils/foaRenderGraph";
+import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
+import { foaChannelAxes } from "../../utils/rawChannelLabels";
+import type { FoaChannelOrder } from "../../types/foaMonitor";
 import { setActiveWorkspacePane } from "../../workspacePane";
 import { updateEarEqSlidingFocus } from "../../utils/earEqSlidingFocus";
 import EditExportComponent from "../editExport/editExportComponent";
@@ -443,6 +448,7 @@ export default class WebView extends Component {
         if (ExtMessageType.isCONFIG(msg)) {
           this._config = msg.data;
           this._fileExt = msg.data.fileExt ?? "";
+          setOmnitoneScriptUri(msg.data.omnitoneUri ?? null);
           if (msg.data.loudnessWorkletUri) {
             setLoudnessWorkletModuleUrl(msg.data.loudnessWorkletUri);
           }
@@ -570,16 +576,31 @@ export default class WebView extends Component {
       audioBuffer.copyToChannel(d, ch);
     }
 
-    const playerSettingsService = PlayerSettingsService.fromDefaultSetting(
-      this._config.playerDefault,
-      audioBuffer,
+    const playerSettingsService = this._register(
+      PlayerSettingsService.fromDefaultSetting(
+        this._config.playerDefault,
+        audioBuffer,
+      ),
     );
+    const offlineMonitor = playerSettingsService.canUseFoaMonitor
+      ? {
+          settings: playerSettingsService,
+          provider: this._register(
+            new OfflineMonitorProgramService(audioBuffer, {
+              createOmnitone: (context) =>
+                FoaMonitorGraph.fromPackagedScript(context),
+            }),
+          ),
+        }
+      : undefined;
 
     const analyzeService = new AnalyzeService(audioBuffer);
     analyzeService.attachEssentiaHostClient(
       this._register(new EssentiaHostClient(this._rpc)),
     );
-    const loudnessService = new LoudnessService(audioBuffer);
+    const loudnessService = this._register(
+      new LoudnessService(audioBuffer, offlineMonitor),
+    );
     const analyzeSettingsService = AnalyzeSettingsService.fromDefaultSetting(
       this._config.analyzeDefault,
       audioBuffer,
@@ -614,6 +635,7 @@ export default class WebView extends Component {
       playerSettingsService,
       analyzeSettingsService,
       headphoneEqSettings,
+      { omnitoneScriptUri: this._config.omnitoneUri },
     );
     this._disposables.push(playerService);
 
@@ -664,6 +686,7 @@ export default class WebView extends Component {
       playerSettingsService,
       analyzeService,
       analyzeSettingsService,
+      playerService,
     );
     const keyboardShortcutsOverlay = new KeyboardShortcutsOverlayComponent(
       "#keyboardShortcutsOverlay",
@@ -996,6 +1019,7 @@ export default class WebView extends Component {
       this._register({ dispose: () => resizeObserver.disconnect() });
     }
 
+    let rawFoaOrder: FoaChannelOrder | null = null;
     let stftAnalyzer: AnalyzerComponent | undefined;
     const stftGraphMount = document.getElementById(
       "stftGraphMount",
@@ -1013,6 +1037,7 @@ export default class WebView extends Component {
         analyzeSettingsService,
         playerService,
         loudnessService,
+        { foaOrder: rawFoaOrder },
       );
       this._disposables.push(stftAnalyzer);
     };
@@ -1049,6 +1074,7 @@ export default class WebView extends Component {
         this._rpc,
         undefined,
         this._config,
+        offlineMonitor,
       );
       this._disposables.push(sequenceFeatureService);
       loudnessGraphMount.removeAttribute("hidden");
@@ -1093,9 +1119,32 @@ export default class WebView extends Component {
         this._postMessage,
         sourceBitDepth,
         headphoneEqSettings,
+        foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),
       );
       this._disposables.push(editExportComponent);
     };
+
+    if (playerSettingsService.canUseFoaMonitor) {
+      this._addEventlistener(
+        playerSettingsService,
+        EventType.PS_UPDATE_FOA_MONITOR,
+        () => {
+          const { mode, order } = playerSettingsService.foaMonitorSettings;
+          const next = mode === "off" ? null : order;
+          if (next === rawFoaOrder) {
+            return;
+          }
+          rawFoaOrder = next;
+          const rawView = { foaOrder: next };
+          infoTableComponent.setFoaDeclared(next !== null);
+          waveBandComponent.setRawViewOptions(rawView);
+          stftAnalyzer?.setRawViewOptions(rawView);
+          editExportComponent?.setRawChannelLabels(
+            foaChannelAxes(audioBuffer.numberOfChannels, next),
+          );
+        },
+      );
+    }
 
     const wirePaneSelect = (
       sel: string,
