@@ -91,7 +91,7 @@ A separate `AudioWorkletNode` (`LoudnessWorkletNode`) connects between the gain 
 
 The worklet is loaded lazily on first play. During the loading gap, the signal passes directly to the splitter; once the worklet is ready, the graph is rewired to insert it in the chain.
 
-Session max true peak is tracked across the entire playback session and displayed in the loudness pane.
+Session max true peak is tracked across the current program's playback session and displayed in the loudness pane. Because the processor reports a lifetime maximum, the node is replaced — not merely disconnected — whenever the audible program changes or the session peak is cleared. Snapshots it posted before that switch are dropped, so a stale measurement is never credited to the new program. Pose, order and normalization edits keep the same node.
 
 ---
 
