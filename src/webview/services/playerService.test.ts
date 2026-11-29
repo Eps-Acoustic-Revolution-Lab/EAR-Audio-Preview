@@ -133,6 +133,35 @@ describe("playerService", () => {
   });
 });
 
+describe("PlayerService context disposal", () => {
+  test.each([
+    ["closed", 0],
+    ["suspended", 1],
+  ])("disposes a %s context with %i close calls", (state, expectedCalls) => {
+    jest.useFakeTimers();
+    try {
+      const context = createAudioContext(44100);
+      const close = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(context, "state", { value: state });
+      context.close = close;
+      const buffer = context.createBuffer(1, 16, 44100);
+      const player = new PlayerService(
+        context,
+        buffer,
+        PlayerSettingsService.fromDefaultSetting({} as PlayerDefault, buffer),
+        AnalyzeSettingsService.fromDefaultSetting({} as AnalyzeDefault, buffer),
+      );
+
+      player.dispose();
+
+      expect(close).toHaveBeenCalledTimes(expectedCalls);
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe("live routing transitions", () => {
   let context: AudioContext;
   let settings: AnalyzeSettingsService;

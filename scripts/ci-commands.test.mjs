@@ -111,7 +111,12 @@ test("the CI assertion rejects a workflow that duplicates local steps or drops S
 
 test("package scripts expose one entry point for checks and one for the release gate", () => {
   const { check, ci } = pkg.scripts;
-  assert.match(check, /typecheck/, "check must typecheck");
+  const steps = check.split(/\s*&&\s*/);
+  assert.ok(steps.includes("npm run typecheck"), "check must typecheck src");
+  assert.ok(
+    steps.includes("npm run bench:typecheck"),
+    "check must typecheck the benchmark entries without running timings",
+  );
   assert.match(check, /lint-check/, "check must lint");
   assert.match(check, /format-check/, "check must check formatting");
   assert.match(check, /test:tooling/, "check must run tooling tests");

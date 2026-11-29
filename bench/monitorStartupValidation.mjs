@@ -66,13 +66,15 @@ await new Promise((resolve, reject) => {
     resolve: {
       extensions: [".ts", ".js"],
       modules: [path.join(repository, "node_modules")],
+      // The entry uses real paths for tsc. Redirect only its exact requests
+      // when bundling against another snapshot or a substituted PlayerService.
       alias: {
-        "@monitor-player": selectedPlayer,
-        "@monitor-player-settings": path.join(
+        "../src/webview/services/playerService$": selectedPlayer,
+        "../src/webview/services/playerSettingsService$": path.join(
           serviceRoot,
           "playerSettingsService.ts",
         ),
-        "@monitor-analyze-settings": path.join(
+        "../src/webview/services/analyzeSettingsService$": path.join(
           serviceRoot,
           "analyzeSettingsService.ts",
         ),

@@ -9,7 +9,7 @@ See the [test architecture and extension guide](testing.md) for module groups, f
 Use Node.js 22 or later and `npm ci`. CI uses Node 22 and npm's lockfile cache.
 
 ```sh
-npm run check   # typecheck, lint-check, format-check, test:tooling, docs:check, full Jest
+npm run check   # source and benchmark typechecks, lint, format, tooling, docs, full Jest
 npm run vsix -- --out artifacts/ear-audio-preview.vsix
 node scripts/package-audit.mjs artifacts/ear-audio-preview.vsix --save artifacts/package-audit.json
 npm run check:sdk   # packs the SDK tarballs and validates isolated consumers
@@ -41,6 +41,8 @@ Manual dispatch takes an existing version **without** the `v` prefix, such as `0
 The hosted Actions run and actual publication can only be confirmed after the workflow is committed and triggered. Local validation does not establish that a GitHub Release was created.
 
 ## Benchmarks and demos
+
+`npm run bench:typecheck` also runs in the canonical check path. It compiles benchmark and browser-harness entries without running timings. The [monitor startup validation](testing.md#monitor-startup-pcm-regression) resolves alternate source snapshots only when building the browser harness.
 
 ```sh
 npm run bench
