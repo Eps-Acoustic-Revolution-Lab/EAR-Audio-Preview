@@ -1,7 +1,6 @@
-// The harness resolves these aliases to the selected source tree in its temporary build.
-import PlayerService from "@monitor-player";
-import PlayerSettingsService from "@monitor-player-settings";
-import AnalyzeSettingsService from "@monitor-analyze-settings";
+import PlayerService from "../src/webview/services/playerService";
+import PlayerSettingsService from "../src/webview/services/playerSettingsService";
+import AnalyzeSettingsService from "../src/webview/services/analyzeSettingsService";
 
 Object.assign(window, {
   monitorStartupApi: {
