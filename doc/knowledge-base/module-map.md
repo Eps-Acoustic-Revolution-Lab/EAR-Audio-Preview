@@ -25,6 +25,14 @@ src/
 │   ├── sequenceHop.ts              # Hop-based iteration utility
 │   ├── autoEqEqualizePayload.ts    # AutoEq request builder
 │   ├── parseEqPreset.ts            # EQ preset parser (APO + JSON formats)
+│   ├── headphoneEq.ts              # HeadphoneEqProfile + HeadphoneEqPersistedState
+│   ├── headphoneEqValidation.ts    # EQ profile validation shared by both contexts
+│   ├── aWeighting.ts               # A-weighting curve (host, webview and SDK DSP)
+│   ├── spectrogramFrequencyLayout.ts # Frequency scale mapping (linear/log/mel/hybrid)
+│   ├── stftSettings.ts             # Comparison STFT settings + frequency-at-fraction
+│   ├── comparisonDsp.ts            # NativeSpectrum FFT engine and STFT tiles
+│   ├── analysisProtocol.ts         # Comparison analysis job/reply wire types
+│   ├── essentiaSpectrum.ts         # Essentia FFT magnitude backend
 │   └── essentiaTypes.ts            # Essentia.js TypeScript types
 │
 ├── webview/                        # Browser sandbox (webview bundle)
@@ -34,10 +42,9 @@ src/
 │   ├── events.ts                   # EventType constants + DisposableEventListener
 │   ├── encoder.ts                  # WAV file encoder for export
 │   ├── workspacePane.ts            # Workspace pane state management
-│   ├── spectrogramFrequencyLayout.ts # Frequency scale mapping
 │   │
 │   ├── types/
-│   │   └── headphoneEq.ts          # HeadphoneEqProfile + HeadphoneEqPersistedState
+│   │   └── foaMonitor.ts           # FOA monitor settings, routes and program payloads
 │   │
 │   ├── decoders/
 │   │   ├── audioDecoderInterface.ts # IAudioDecoder interface
@@ -151,12 +158,14 @@ Test files are colocated with source: `foo.ts` → `foo.test.ts`. Key test files
 - `src/shared/sequenceHop.test.ts`
 - `src/shared/autoEqEqualizePayload.test.ts`
 - `src/shared/parseEqPreset.test.ts`
+- `src/shared/comparisonDsp.test.ts`, `computeAnalysisJob.test.ts`, `essentiaSpectrum.test.ts`
 - `src/webview/utils/*.test.ts` (volumeMapping, liveBallistics, stereoPolarField, etc.)
 - `src/webview/services/*.test.ts` (playerService, loudnessService, analyzeService, etc.)
 - `src/webview/components/*/...test.ts` (webview, transportFab, liveMeters, etc.)
-- `src/eslintPolicy.test.ts` (ESLint convention verification)
+- `src/eslintPolicy.test.ts` (ESLint naming and execution-context boundary verification)
 
 ## CI/CD
 
-- `.github/workflows/ci.yml` — Runs on push/PR to `main`: `npm ci` → lint-check → format-check → test → webpack → vsce package
+- `.github/workflows/ci.yml` — Runs on push/PR to `main` by calling `verify.yml`
+- `.github/workflows/verify.yml` — `check` job runs `npm run check` then packages and audits the VSIX; `sdk` job runs `npm run check:sdk` against packed tarballs and real consumers
 - `.github/workflows/release.yml` — Release workflow

@@ -4,7 +4,7 @@ import type {
   EqFilterType,
   HeadphoneEqPersistedState,
   HeadphoneEqProfile,
-} from "../webview/types/headphoneEq";
+} from "./headphoneEq";
 
 function mapFilterType(raw: string): EqFilterType {
   const t = raw.toUpperCase();

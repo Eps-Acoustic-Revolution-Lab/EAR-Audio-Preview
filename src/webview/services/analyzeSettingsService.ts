@@ -25,7 +25,7 @@ import {
 import {
   clampFrequencyScaleHybridRatio,
   frequencyScaleHybridRatioDefault,
-} from "../spectrogramFrequencyLayout";
+} from "../../shared/spectrogramFrequencyLayout";
 
 export enum WindowSizeIndex {
   W256 = 0,

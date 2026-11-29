@@ -4,7 +4,7 @@ import { createEqChain } from "./headphoneEqService";
 import type {
   HeadphoneEqPersistedState,
   HeadphoneEqProfile,
-} from "../types/headphoneEq";
+} from "../../shared/headphoneEq";
 
 function profile(): HeadphoneEqProfile {
   return {

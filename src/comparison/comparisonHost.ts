@@ -10,7 +10,7 @@ import {
   ComparisonResponse,
 } from "./protocol";
 import { analyzeSequenceFeaturesInHost } from "../extensionHost/sequenceFeatureHost";
-import type { HeadphoneEqPersistedState } from "../webview/types/headphoneEq";
+import type { HeadphoneEqPersistedState } from "../shared/headphoneEq";
 import { ExtMessageType } from "../message";
 
 const supported = ["wav", "mp3", "ogg", "aac", "flac", "opus", "m4a", "sph"];

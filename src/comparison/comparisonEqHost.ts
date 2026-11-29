@@ -12,7 +12,7 @@ import {
   writeWorkspaceEqPresetInHost,
   pickEqPresetFileInHost,
 } from "../extensionHost/eqPresetHost";
-import type { HeadphoneEqProfile } from "../webview/types/headphoneEq";
+import type { HeadphoneEqProfile } from "../shared/headphoneEq";
 
 /** Route the reused editor through the same host services as single-file preview. */
 export async function handleComparisonEqRequest(

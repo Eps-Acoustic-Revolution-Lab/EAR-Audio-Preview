@@ -3,12 +3,12 @@ import { WebviewMessage } from "../message";
 import { createDecoder as createNewDecoder } from "./decoders/decoderFactory";
 import WebView from "./components/webview/webview";
 
-export interface vscode {
+export interface VsCodeApi {
   postMessage(message): void;
 }
 
 // vscode must be passed by this special function
-declare function acquireVsCodeApi(): vscode;
+declare function acquireVsCodeApi(): VsCodeApi;
 const vscode = acquireVsCodeApi();
 
 function postMessage(message: WebviewMessage) {

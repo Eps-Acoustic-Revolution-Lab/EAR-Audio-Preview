@@ -53,7 +53,7 @@ EAR Audio Preview includes a headphone curve correction system that applies para
 
 The `buildAutoEqEqualizePayload()` function transforms the wire body into the format expected by the AutoEq API. This shared code runs in both processes.
 
-## Types (`src/webview/types/headphoneEq.ts`)
+## Types (`src/shared/headphoneEq.ts`)
 
 ```typescript
 interface HeadphoneEqProfile {

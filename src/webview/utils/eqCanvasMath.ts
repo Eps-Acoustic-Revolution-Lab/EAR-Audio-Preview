@@ -1,4 +1,4 @@
-import type { EqFilterBand } from "../types/headphoneEq";
+import type { EqFilterBand } from "../../shared/headphoneEq";
 import { formatFreqTickLabel } from "./liveLogSpectrumAxis";
 
 export const PLOT_PAD_L = 44;

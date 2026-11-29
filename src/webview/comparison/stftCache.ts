@@ -1,4 +1,4 @@
-import type { StftTile } from "./comparisonDsp";
+import type { StftTile } from "../../shared/comparisonDsp";
 
 /** Byte-bounded LRU across files and viewports; in-flight work is shared. */
 export class StftCache {

@@ -20,7 +20,7 @@ test("each architecture boundary routes to its intended group", () => {
     "src/webview/services/playerService.test.ts": "services",
     "src/webview/comparison/comparisonApp.test.ts": "comparison",
     "src/webview/components/player/playerComponent.test.ts": "ui",
-    "src/webview/spectrogramFrequencyLayout.test.ts": "ui",
+    "src/shared/spectrogramFrequencyLayout.test.ts": "shared",
     "src/webview/utils/stereoPolarField.regression.test.ts": "utils",
     "src/webview/decoders/wasmDecoder.test.ts": "codecs",
     "src/webview/encoder.test.ts": "codecs",

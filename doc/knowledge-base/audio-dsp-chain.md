@@ -181,4 +181,4 @@ Rendering: WebGL2 preferred (via `twgl.js`), Canvas2D fallback. Stereo correlati
 | `liveBallistics.ts` | Time-domain ballistics (attack/release/hold) for live meters |
 | `timelinePlotLayout.ts` | Timeline axis layout with waveform alignment |
 | `timelineStripChart.ts` | Multi-strip chart rendering for loudness pane |
-| `spectrogramFrequencyLayout.ts` | Frequency scale mapping (linear/log/mel) |
+| `spectrogramFrequencyLayout.ts` | Frequency scale mapping (linear/log/mel/hybrid); lives in `src/shared/` |

@@ -1,4 +1,4 @@
-import type { HeadphoneEqProfile } from "../webview/types/headphoneEq";
+import type { HeadphoneEqProfile } from "./headphoneEq";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

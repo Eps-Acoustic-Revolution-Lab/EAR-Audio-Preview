@@ -2,10 +2,10 @@
 /* eslint-disable @typescript-eslint/naming-convention -- Essentia API names. */
 import { ComparisonAnalysisHost } from "./comparisonAnalysisHost";
 import { loadEssentiaInNode } from "./essentiaHost";
-import { NativeSpectrum } from "../webview/comparison/comparisonDsp";
-import { essentiaSpectrum } from "../webview/comparison/essentiaSpectrum";
-import { computeAnalysisJob } from "../webview/comparison/computeAnalysisJob";
-import type { AnalysisJob } from "../webview/comparison/analysisProtocol";
+import { NativeSpectrum } from "../shared/comparisonDsp";
+import { essentiaSpectrum } from "../shared/essentiaSpectrum";
+import { computeAnalysisJob } from "../shared/computeAnalysisJob";
+import type { AnalysisJob } from "../shared/analysisProtocol";
 import type { EssentiaInstance } from "../shared/essentiaTypes";
 
 jest.mock("./essentiaHost", () => ({ loadEssentiaInNode: jest.fn() }));

@@ -1,4 +1,4 @@
-import type { HeadphoneEqPersistedState } from "./webview/types/headphoneEq";
+import type { HeadphoneEqPersistedState } from "./shared/headphoneEq";
 
 export interface Config {
   autoAnalyze: boolean;

@@ -1,6 +1,6 @@
 import Component from "../../component";
 import { EventType } from "../../events";
-import type { EqFilterBand } from "../../types/headphoneEq";
+import type { EqFilterBand } from "../../../shared/headphoneEq";
 import {
   bandColorAlpha,
   bandColorForIndex,

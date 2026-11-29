@@ -41,7 +41,7 @@
                 "leadingUnderscore": "allow"
             },
             {
-                "selector": ["class"],
+                "selector": ["class", "interface"],
                 "format": ["PascalCase"]
             }
         ],
@@ -49,5 +49,44 @@
         "curly": "error",
         "eqeqeq": "error",
         "no-throw-literal": "error"
-    }
+    },
+    "overrides": [
+        {
+            "files": ["src/**/*.ts"],
+            "excludedFiles": [
+                "src/webview/**",
+                "src/sdk/**",
+                "src/__mocks__/**"
+            ],
+            "rules": {
+                "no-restricted-imports": [
+                    "error",
+                    {
+                        "patterns": [
+                            {
+                                "group": ["**/webview/*", "**/webview/**"],
+                                "message": "Execution contexts are separate: this module runs in the Node extension host, but src/webview/ is bundled for the browser webview. Move the runtime-neutral module to src/shared/ and import it from both sides, or send it over the host/webview message boundary instead."
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "files": ["src/webview/**/*.ts"],
+            "rules": {
+                "no-restricted-imports": [
+                    "error",
+                    {
+                        "patterns": [
+                            {
+                                "group": ["vscode", "**/extensionHost/*", "**/extensionHost/**"],
+                                "message": "src/webview/ runs in the VS Code webview sandbox and cannot import the Node extension host (vscode API, src/extensionHost/). Put runtime-neutral code in src/shared/ and exchange host-only data through the message protocol."
+                            }
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
 }

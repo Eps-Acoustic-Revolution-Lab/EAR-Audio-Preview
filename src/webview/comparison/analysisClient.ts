@@ -1,5 +1,5 @@
 import type { ComparisonRequest } from "../../comparison/protocol";
-import type { AnalysisJob, AnalysisReply } from "./analysisProtocol";
+import type { AnalysisJob, AnalysisReply } from "../../shared/analysisProtocol";
 
 export class ComparisonAnalysisClient {
   private _next = 0;

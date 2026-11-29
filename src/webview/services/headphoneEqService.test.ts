@@ -5,7 +5,7 @@ import {
   snapshotExportEq,
   applyExportEq,
 } from "./headphoneEqService";
-import type { HeadphoneEqProfile } from "../types/headphoneEq";
+import type { HeadphoneEqProfile } from "../../shared/headphoneEq";
 
 function mockProfile(): HeadphoneEqProfile {
   return {

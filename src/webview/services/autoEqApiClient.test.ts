@@ -5,7 +5,7 @@ import {
   compatibleTargets,
   mapEqualizeResponse,
 } from "./autoEqApiClient";
-import type { AutoEqTarget } from "../types/headphoneEq";
+import type { AutoEqTarget } from "../../shared/headphoneEq";
 
 describe("autoEqApiClient", () => {
   test("mapEqualizeResponse maps PEQ filters and preamp", () => {

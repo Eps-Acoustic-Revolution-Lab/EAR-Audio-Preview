@@ -9,17 +9,15 @@ See the [test architecture and extension guide](testing.md) for module groups, f
 Use Node.js 22 or later and `npm ci`. CI uses Node 22 and npm's lockfile cache.
 
 ```sh
-npm run typecheck
-npm run lint-check
-npm run format-check
-npm run test:tooling
-npm run docs:check
-NODE_OPTIONS=--max-old-space-size=4096 npm test -- --maxWorkers=2 --workerIdleMemoryLimit=512MB
+npm run check   # typecheck, lint-check, format-check, test:tooling, docs:check, full Jest
 npm run vsix -- --out artifacts/ear-audio-preview.vsix
 node scripts/package-audit.mjs artifacts/ear-audio-preview.vsix --save artifacts/package-audit.json
+npm run check:sdk   # packs the SDK tarballs and validates isolated consumers
 ```
 
-`npm run ci` runs the checks and packages locally. `vsce package` invokes `vscode:prepublish`: it removes stale `dist/` files and builds production bundles. Do not run a development build immediately before packaging—the production build would repeat that work.
+`check` is the single canonical static-plus-test path and is exactly what CI's `check` job runs; the individual `typecheck`/`lint-check`/`format-check`/`test:tooling`/`docs:check` steps remain available for focused runs. `npm run ci` runs `check`, `check:sdk`, production packaging and the package audit locally. `vsce package` invokes `vscode:prepublish`: it removes stale `dist/` files and builds production bundles. Do not run a development build immediately before packaging—the production build would repeat that work.
+
+`check:sdk` packs the published tarballs, installs them into an isolated consumer, imports every declared subpath, typechecks those subpaths (so a stale `types` path fails, not just a broken runtime import), typechecks a strict consumer and builds with Vite and Webpack. It runs as a separate CI job so a broken SDK package cannot hide behind a green extension build.
 
 For interactive development, run `npm run webpack-dev`, then press F5 in VS Code. The three webpack targets cover the Node host, production webviews/workers and web extension host. Test the actual VS Code host for file dialogs, workspace persistence and AutoEq network operations; browser demos only replace the host bridge.
 
@@ -34,7 +32,7 @@ Missing notes, duplicate markers, mismatched versions or stale README highlights
 
 ## CI and GitHub Releases
 
-`.github/workflows/verify.yml` is shared by pull-request CI and releases. It checks types, lint, formatting, tooling tests, release documentation and the full Jest suite, then builds/packages once and audits the real archive. It uploads the VSIX, bilingual release body and package audit as a 14-day artifact. CI runs are cancelled when newer changes supersede the same PR/branch; release runs are serialized per tag.
+`.github/workflows/verify.yml` is shared by pull-request CI and releases. Its `check` job runs `npm run check` — the same command documented for local use — then packages once and audits the real archive; a parallel `sdk` job runs `npm run check:sdk` against the packed tarballs and real Vite/Webpack consumers. It uploads the VSIX, bilingual release body, package audit and SDK consumer report as 14-day artifacts. CI runs are cancelled when newer changes supersede the same PR/branch; release runs are serialized per tag.
 
 After committing and reviewing the intended release, create and push `v<version>`. The release workflow checks out that tag, verifies it agrees with the package and versioned notes, and publishes the artifact. Its body starts with that version's English/Chinese highlights; GitHub's generated commit notes follow. The workflow does not publish to the VS Code Marketplace.
 

@@ -2,7 +2,7 @@ import {
   hybridHzFromNorm,
   piecewiseLogAxisBoundaries,
   piecewiseYNormToHz,
-} from "../spectrogramFrequencyLayout";
+} from "./spectrogramFrequencyLayout";
 
 export type ComparisonFrequencyScale = "linear" | "log" | "mel" | "hybrid";
 export interface ComparisonStftSettings {

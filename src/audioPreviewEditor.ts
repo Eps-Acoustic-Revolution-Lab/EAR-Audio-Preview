@@ -26,7 +26,7 @@ import {
 import type {
   HeadphoneEqPersistedState,
   HeadphoneEqProfile,
-} from "./webview/types/headphoneEq";
+} from "./shared/headphoneEq";
 
 const analyzeUiCacheKey = "earAudioPreview.analyzeUiCache.v1";
 const headphoneEqCacheKey = "earAudioPreview.headphoneEq.v1";

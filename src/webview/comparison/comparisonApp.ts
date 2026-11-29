@@ -16,7 +16,7 @@ import { updateEarEqSlidingFocus } from "../utils/earEqSlidingFocus";
 import { ComparisonSettings } from "./comparisonSettings";
 import KeyboardShortcutsOverlayComponent from "../components/keyboardShortcuts/keyboardShortcutsOverlayComponent";
 import { ComparisonStftController } from "./comparisonStftController";
-import { comparisonFrequencyAt } from "./stftSettings";
+import { comparisonFrequencyAt } from "../../shared/stftSettings";
 import SettingsOverlayComponent from "../components/settingsOverlay/settingsOverlayComponent";
 import AnalyzeSettingsComponent from "../components/analyzeSettings/analyzeSettingsComponent";
 import AnalyzeService from "../services/analyzeService";
@@ -47,7 +47,7 @@ import {
   type AnalysisOptions,
   type SpectrumFrame,
   type StftTile,
-} from "./comparisonDsp";
+} from "../../shared/comparisonDsp";
 import { ComparisonWaveforms, canvasContext } from "./waveformStrip";
 import {
   ContextMenu,

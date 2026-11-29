@@ -5,9 +5,12 @@ import {
 } from "./comparisonLiveView";
 import { ComparisonSession } from "./comparisonSession";
 import type { ComparisonTransport } from "./comparisonTransport";
-import type { AnalysisOptions, SpectrumFrame } from "./comparisonDsp";
+import type {
+  AnalysisOptions,
+  SpectrumFrame,
+} from "../../shared/comparisonDsp";
 import { MockAudioBuffer } from "../../__mocks__/helper";
-import { aWeightDb } from "../utils/aWeighting";
+import { aWeightDb } from "../../shared/aWeighting";
 
 const originalAudioBuffer = globalThis.AudioBuffer;
 let session: ComparisonSession;

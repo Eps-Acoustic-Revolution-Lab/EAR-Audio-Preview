@@ -8,7 +8,10 @@ import AnalyzeSettingsService from "../services/analyzeSettingsService";
 import { EventType } from "../events";
 import type { ComparisonSession } from "./comparisonSession";
 import type { ComparisonTransport } from "./comparisonTransport";
-import type { AnalysisOptions, SpectrumFrame } from "./comparisonDsp";
+import type {
+  AnalysisOptions,
+  SpectrumFrame,
+} from "../../shared/comparisonDsp";
 
 /** Adapts comparison state to the original live widgets; owns no renderer. */
 export class ComparisonLiveView implements LiveComparisonInput {

@@ -1,7 +1,4 @@
-import {
-  freeEssentiaVector,
-  type EssentiaInstance,
-} from "../../shared/essentiaTypes";
+import { freeEssentiaVector, type EssentiaInstance } from "./essentiaTypes";
 
 /** Raw FFT magnitude; windowing and dBFS calibration stay common to both backends. */
 export function essentiaSpectrum(

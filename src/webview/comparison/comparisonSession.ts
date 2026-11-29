@@ -2,7 +2,7 @@ import { comparisonTrackLimit } from "../../comparison/limits";
 import {
   type ComparisonStftSettings,
   defaultStftSettings,
-} from "./stftSettings";
+} from "../../shared/stftSettings";
 export { comparisonColors, themeVariants } from "./trackTheme";
 import { comparisonColors } from "./trackTheme";
 export type StftLayout = "auto" | "row" | "column";

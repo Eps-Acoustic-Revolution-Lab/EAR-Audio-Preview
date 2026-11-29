@@ -10,7 +10,7 @@ import {
   hybridHzFromNorm,
   piecewiseLogAxisBoundaries,
   piecewiseYNormToHz,
-} from "../../spectrogramFrequencyLayout";
+} from "../../../shared/spectrogramFrequencyLayout";
 import Component from "../../component";
 import LoudnessService, { formatDbTp } from "../../services/loudnessService";
 import {

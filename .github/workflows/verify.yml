@@ -36,20 +36,21 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Validate release and README versions
+      # One canonical check path, identical to the documented local command.
+      - name: Run the repository check suite
         env:
           RELEASE_VERSION: ${{ inputs.release_version }}
-        run: node scripts/release-notes.mjs --output artifacts/release-notes.md
+        run: npm run check
       - name: Package metadata
         id: metadata
         run: |
           node -p '"tag=v" + require("./package.json").version' >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - run: npm run typecheck
-      - run: npm run lint-check
-      - run: npm run format-check
-      - run: npm run test:tooling
-      - run: npm test -- --maxWorkers=2 --workerIdleMemoryLimit=512MB
+      # The release body is the same validated bilingual note the check suite read.
+      - name: Stage release notes for the release body
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: node scripts/release-notes.mjs --output artifacts/release-notes.md
       # vsce runs vscode:prepublish, which cleans dist and builds production once.
       - name: Build and package production VSIX
         run: npm run vsix -- --out artifacts/ear-audio-preview.vsix
@@ -59,5 +60,31 @@ jobs:
         with:
           name: ear-audio-preview-package
           path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Packs the published tarballs, installs them into isolated consumers and
+      # checks import, types and real Vite/Webpack bundling.
+      - run: npm run check:sdk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ear-audio-sdk
+          path: |
+            artifacts/sdk-tarballs/
+            artifacts/sdk/consumer-builds.json
           if-no-files-found: error
           retention-days: 14

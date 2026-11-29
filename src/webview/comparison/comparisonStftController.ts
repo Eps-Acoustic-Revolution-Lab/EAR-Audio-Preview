@@ -6,7 +6,7 @@ import {
   sliceNativeWindow,
   type AnalysisOptions,
   type StftTile,
-} from "./comparisonDsp";
+} from "../../shared/comparisonDsp";
 
 /** STFT pane owns cache keys, shared jobs and stale-result acceptance. Drawing stays in the view. */
 export class ComparisonStftController {
