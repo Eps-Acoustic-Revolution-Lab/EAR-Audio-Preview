@@ -26,6 +26,7 @@ test("each architecture boundary routes to its intended group", () => {
     "src/webview/encoder.test.ts": "codecs",
     "src/message.contract.test.ts": "contracts",
     "src/eslintPolicy.test.ts": "contracts",
+    "src/dispose.test.ts": "contracts",
   };
   for (const [file, group] of Object.entries(examples))
     assert.equal(classifyTest(file), group);
