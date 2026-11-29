@@ -1090,6 +1090,11 @@ describe("FOA route publication", () => {
  * must never be credited to the new one.
  */
 describe("FOA realtime loudness ownership", () => {
+  /** The mock port's delivery surface (`src/__mocks__/loudness-worklet.ts`). */
+  interface LoudnessPort {
+    post(event: MessageEvent): void;
+  }
+
   let rig: Rig;
 
   function snapshot(maximumTruePeakLevel: number): MessageEvent {
@@ -1119,8 +1124,8 @@ describe("FOA realtime loudness ownership", () => {
 
   /**
    * Model a snapshot the processor posted *before* the route switch: the port
-   * task is already queued and dispatches to whatever handler the node holds
-   * when it runs, exactly like the browser's message queue.
+   * task is already queued and runs later, so it must go through the port — a
+   * retired (closed) port drops it exactly like the browser's message queue.
    */
   function queueSnapshot(
     queued: Array<() => void>,
@@ -1128,8 +1133,9 @@ describe("FOA realtime loudness ownership", () => {
     maximumTruePeakLevel: number,
   ): void {
     expect(node).not.toBeNull();
+    const port = node?.port as unknown as LoudnessPort;
     queued.push(() => {
-      node?.port.onmessage?.(snapshot(maximumTruePeakLevel));
+      port?.post(snapshot(maximumTruePeakLevel));
     });
   }
 
@@ -1182,6 +1188,132 @@ describe("FOA realtime loudness ownership", () => {
     expect(rig.player.getLoudnessMeasurements()?.maximumTruePeakLevel).toBe(
       -18,
     );
+  });
+
+  test("a queued snapshot is dropped even when the port cannot be closed", async () => {
+    // Not every embedding exposes `MessagePort.close()`. Clearing the handler
+    // alone must keep a retired node out of the new program's numbers, so this
+    // guards that fallback rather than the normal close path.
+    rig.analyzeSettings.showLevelMeter = true;
+    rig.player.play();
+
+    const oldWorklet = await ensureWorklet();
+    deliver(oldWorklet, -2);
+    const port = oldWorklet?.port as unknown as {
+      post(event: MessageEvent): void;
+    };
+    Object.defineProperty(oldWorklet?.port, "close", { value: undefined });
+
+    const queued: Array<() => void> = [];
+    queued.push(() => {
+      port.post(snapshot(-2));
+    });
+
+    enableFoa(rig, "stereo");
+    const newWorklet = await ensureWorklet();
+    deliver(newWorklet, -20);
+    flush(queued);
+    deliver(newWorklet, -18);
+
+    expect(rig.player.sessionMaxTruePeakDbTp).toBe(-18);
+  });
+
+  test("pausing retires the parked worklet so the next play starts clean", async () => {
+    // Pausing tears the tap down but leaves the graph active. A snapshot the
+    // processor posted before the pause can still be delivered afterwards, so
+    // the parked node must be retired at pause time — not on the next play,
+    // which is too late to keep the old maximum out of the session peak.
+    rig.analyzeSettings.showLevelMeter = true;
+    enableFoa(rig, "stereo");
+    rig.player.play();
+
+    const parked = await ensureWorklet();
+    deliver(parked, -2);
+    expect(rig.player.sessionMaxTruePeakDbTp).toBe(-2);
+
+    const queued: Array<() => void> = [];
+    queueSnapshot(queued, parked, -2);
+    rig.player.pause();
+    expect(rig.player.sessionMaxTruePeakDbTp).toBe(Number.NEGATIVE_INFINITY);
+
+    // The queued task lands while nothing is playing; it must not resurrect
+    // the previous play's maximum.
+    flush(queued);
+    expect(rig.player.sessionMaxTruePeakDbTp).toBe(Number.NEGATIVE_INFINITY);
+    expect(rig.player.getLoudnessMeasurements()).toBeNull();
+
+    rig.player.play();
+    expect(await ensureWorklet()).not.toBe(parked);
+  });
+
+  test("retiring a worklet closes its port so the processor stops posting", async () => {
+    // Release, not just detach: a closed port stops the processor's snapshots
+    // instead of letting them queue into a handler that can only drop them.
+    rig.analyzeSettings.showLevelMeter = true;
+    rig.player.play();
+    const worklet = await ensureWorklet();
+
+    enableFoa(rig, "stereo");
+
+    const port = worklet?.port as unknown as { closed?: boolean };
+    expect(port.closed).toBe(true);
+  });
+
+  test("a retired attempt settling late does not clear the replacement attempt", async () => {
+    // Both loads stay outstanding. When the retired attempt settles it must not
+    // null the promise the replacement owns, or the next caller would start a
+    // third, duplicate module load.
+    const releases: Array<() => void> = [];
+    let calls = 0;
+    jest
+      .spyOn(loudnessWorkletLoader, "loadLoudnessWorkletModule")
+      .mockImplementation(() => {
+        calls += 1;
+        return new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+      });
+
+    rig.analyzeSettings.showLevelMeter = true;
+    rig.player.play();
+    const retired = ensureWorklet();
+
+    enableFoa(rig, "stereo");
+    const replacement = ensureWorklet();
+    expect(calls).toBe(2);
+
+    // The abandoned load settles first; the replacement is still downloading.
+    releases[0]();
+    await expect(retired).resolves.toBeNull();
+
+    const again = ensureWorklet();
+    expect(calls).toBe(2);
+
+    releases[1]();
+    const node = await replacement;
+    expect(node).not.toBeNull();
+    await expect(again).resolves.toBe(node);
+    expect(rig.player["_loudnessWorklet"]).toBe(node);
+  });
+
+  test("dispose retires a parked worklet so it cannot publish afterwards", async () => {
+    // No monitor and no program change here: pausing parks the node without a
+    // reset, so disposal is the only thing that ends its life.
+    rig = makeRig(2);
+    rig.analyzeSettings.showLevelMeter = true;
+    rig.player.play();
+    const parked = await ensureWorklet();
+    deliver(parked, -2);
+
+    rig.player.pause();
+    expect(rig.player["_loudnessWorklet"]).toBe(parked);
+
+    rig.player.dispose();
+    expect(rig.player["_loudnessWorklet"]).toBeNull();
+
+    // A louder snapshot would raise the session peak if the port were still live.
+    deliver(parked, -1);
+    expect(rig.player.sessionMaxTruePeakDbTp).toBe(-2);
   });
 
   test("a pose drag keeps the same worklet, so its session peak is not restarted", async () => {

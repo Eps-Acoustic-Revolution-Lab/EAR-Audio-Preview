@@ -14,7 +14,31 @@ export interface LoudnessSnapshot {
 }
 
 export class LoudnessWorkletNode {
-  port = { onmessage: null as ((e: MessageEvent) => void) | null };
+  /**
+   * Minimal `MessagePort` stand-in.
+   *
+   * Real ports keep deliveries queued when the handler is cleared, so a closed
+   * port must stop invoking `onmessage`; tests rely on that to model snapshots
+   * the processor posted before a route switch.
+   */
+  port = {
+    onmessage: null as ((e: MessageEvent) => void) | null,
+    closed: false,
+    close(this: { closed: boolean }) {
+      this.closed = true;
+    },
+    post(
+      this: {
+        onmessage: ((e: MessageEvent) => void) | null;
+        closed: boolean;
+      },
+      event: MessageEvent,
+    ) {
+      if (!this.closed) {
+        this.onmessage?.(event);
+      }
+    },
+  };
   constructor(_ctx: BaseAudioContext, _opts?: unknown) {}
   connect(destination?: unknown) {
     return destination;
