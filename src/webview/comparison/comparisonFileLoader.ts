@@ -21,6 +21,10 @@ export class ComparisonFileLoader {
   private _reads = new Map<string, PendingRead>();
   private _confirmations = new Map<string, (accepted: boolean) => void>();
   private _queue: Promise<void> = Promise.resolve();
+  /** Revisions that actually reached the session, so a failed startup never drops them. */
+  private _loaded = new Map<string, number>();
+  /** Whether a first-load batch has ever been applied, so a retried initial batch keeps its branch. */
+  private _initialLoaded = false;
   constructor(
     private readonly session: ComparisonSession,
     private readonly _post: (message: ComparisonRequest) => void,
@@ -39,6 +43,7 @@ export class ComparisonFileLoader {
     const pending = this._reads.get(id);
     this._reads.delete(id);
     this._files.delete(id);
+    this._loaded.delete(id);
     pending?.reject(new Error("Audio load cancelled by removal"));
   }
   receive(message: ComparisonResponse): void {
@@ -47,8 +52,12 @@ export class ComparisonFileLoader {
     }
     switch (message.type) {
       case "compare.files": {
+        // A failed or superseded startup can leave a file scheduled but never
+        // loaded, so retry every revision that has not reached the session.
         const delta = message.files.filter(
-          (file) => this._files.get(file.id)?.revision !== file.revision,
+          (file) =>
+            this._loaded.get(file.id) !== file.revision &&
+            this._reads.get(file.id)?.file.revision !== file.revision,
         );
         for (const file of delta) {
           const pending = this._reads.get(file.id);
@@ -63,7 +72,10 @@ export class ComparisonFileLoader {
         this._queue = this._queue
           .then(async () => {
             await this.ready();
-            await this.loadFiles(delta, message.initial);
+            // Evaluated after startup so a retried batch still counts as the
+            // first load and keeps its unmuted defaults.
+            const initial = message.initial || !this._initialLoaded;
+            await this.loadFiles(delta, initial);
           })
           .catch((error) => this.status(String(error)));
         break;
@@ -236,9 +248,11 @@ export class ComparisonFileLoader {
       } else {
         this.session.add(track, initial);
       }
+      this._loaded.set(track.id, track.revision);
       await this.prepare(this.session.tracks.find((t) => t.id === track.id));
     }
     if (!this.disposed) {
+      this._initialLoaded = this._initialLoaded || initial;
       this.session.notify("loaded");
       this.status(
         [

@@ -103,10 +103,14 @@ export class ComparisonApp {
     (track) => this._waveforms.prepare(track),
   );
   private _analysisReady: Promise<ComparisonAnalysisClient> | null = null;
+  private _analysisFailed = false;
+  private _analysisWorkerUri = "";
   private _measurementBusy = false;
   private _measurementDialog: HTMLDialogElement | null = null;
   private _workerUrl: string | null = null;
   private _loudnessWorkerReady: Promise<string> | null = null;
+  private _loudnessFailed = false;
+  private _loudnessWorkerUri = "";
   private _loudnessWorkerUrl: string | null = null;
   private _exportRequests = new Map<
     string,
@@ -434,6 +438,118 @@ export class ComparisonApp {
   private element<T extends HTMLElement>(selector: string): T {
     return this._root.querySelector<T>(selector);
   }
+  /**
+   * One shared startup attempt: concurrent callers reuse it, and a rejected
+   * attempt stays in place until the next file event supersedes it, so one
+   * transient failure never triggers a fetch per waiting consumer.
+   */
+  private ensureAnalysisWorker(): Promise<ComparisonAnalysisClient> {
+    if (this._analysis && !this._disposed) {
+      return Promise.resolve(this._analysis);
+    }
+    if (this._analysisReady) {
+      return this._analysisReady;
+    }
+    const uri = this._analysisWorkerUri;
+    const attempt: Promise<ComparisonAnalysisClient> =
+      this._disposed || !uri
+        ? Promise.reject(
+            new Error(
+              this._disposed
+                ? "Comparison closed"
+                : "Comparison analysis is unavailable",
+            ),
+          )
+        : fetch(uri)
+            .then((response) => {
+              if (!response.ok) {
+                throw new Error(
+                  `Cannot load comparison worker: ${response.status}`,
+                );
+              }
+              return response.text();
+            })
+            .then((source) => {
+              if (this._disposed) {
+                throw new Error("Comparison closed");
+              }
+              const url = URL.createObjectURL(
+                new Blob([source], { type: "text/javascript" }),
+              );
+              let worker: Worker;
+              try {
+                worker = new Worker(url);
+              } catch (error) {
+                URL.revokeObjectURL(url);
+                throw error;
+              }
+              this._workerUrl = url;
+              const client = new ComparisonAnalysisClient(worker, (request) =>
+                this._post(
+                  request.type === "compare.analysis"
+                    ? {
+                        ...request,
+                        revision:
+                          this._loader.revision(request.job.trackId) ??
+                          request.revision,
+                      }
+                    : request,
+                ),
+              );
+              this._analysis = client;
+              return client;
+            });
+    this._analysisReady = attempt;
+    // Only the attempt that still owns the slot may mark it failed, so an
+    // older failure never discards a newer attempt that already started.
+    void attempt.catch(() => {
+      if (this._analysisReady === attempt) {
+        this._analysisFailed = true;
+      }
+    });
+    return attempt;
+  }
+  private ensureLoudnessWorker(): Promise<string> {
+    if (this._loudnessWorkerUrl && !this._disposed) {
+      return Promise.resolve(this._loudnessWorkerUrl);
+    }
+    if (this._loudnessWorkerReady) {
+      return this._loudnessWorkerReady;
+    }
+    const uri = this._loudnessWorkerUri;
+    const attempt: Promise<string> =
+      this._disposed || !uri
+        ? Promise.reject(
+            new Error(
+              this._disposed
+                ? "Comparison closed"
+                : "Loudness analysis is unavailable in this comparison",
+            ),
+          )
+        : fetch(uri)
+            .then((response) => {
+              if (!response.ok) {
+                throw new Error("Cannot load loudness analysis worker");
+              }
+              return response.text();
+            })
+            .then((source) => {
+              if (this._disposed) {
+                throw new Error("Comparison closed");
+              }
+              this._loudnessWorkerUrl = URL.createObjectURL(
+                new Blob([source], { type: "text/javascript" }),
+              );
+              return this._loudnessWorkerUrl;
+            });
+    this._loudnessWorkerReady = attempt;
+    void attempt.catch(() => {
+      if (this._loudnessWorkerReady === attempt) {
+        this._loudnessFailed = true;
+      }
+    });
+    return attempt;
+  }
   private status(message: string): void {
     if (!this._disposed) {
       this.element("[data-status]").textContent = message;
@@ -453,63 +569,23 @@ export class ComparisonApp {
           this._headphoneEq.loadPersisted(message.headphoneEq);
           this.transport.setHeadphoneEq(this._headphoneEq);
         }
-        if (!this._loudnessWorkerReady) {
-          this._loudnessWorkerReady = fetch(message.loudnessWorkerUri)
-            .then((response) => {
-              if (!response.ok) {
-                throw new Error("Cannot load loudness analysis worker");
-              }
-              return response.text();
-            })
-            .then((source) => {
-              if (this._disposed) {
-                throw new Error("Comparison closed");
-              }
-              this._loudnessWorkerUrl = URL.createObjectURL(
-                new Blob([source], { type: "text/javascript" }),
-              );
-              return this._loudnessWorkerUrl;
-            });
+        this._loudnessWorkerUri = message.loudnessWorkerUri;
+        // A new file event supersedes a failed attempt and shares an in-flight one.
+        if (!this._loudnessWorkerReady || this._loudnessFailed) {
+          this._loudnessWorkerReady = null;
+          this._loudnessFailed = false;
           // Report startup failures even when Loudness has not been selected yet.
-          void this._loudnessWorkerReady.catch((error) => {
+          void this.ensureLoudnessWorker().catch((error) => {
             if (!this._disposed) {
               this.status(String(error));
             }
           });
         }
-        if (!this._analysisReady) {
-          this._analysisReady = fetch(message.workerUri)
-            .then((response) => {
-              if (!response.ok) {
-                throw new Error(
-                  `Cannot load comparison worker: ${response.status}`,
-                );
-              }
-              return response.text();
-            })
-            .then((source) => {
-              if (this._disposed) {
-                throw new Error("Comparison closed");
-              }
-              this._workerUrl = URL.createObjectURL(
-                new Blob([source], { type: "text/javascript" }),
-              );
-              this._analysis = new ComparisonAnalysisClient(
-                new Worker(this._workerUrl),
-                (request) =>
-                  this._post(
-                    request.type === "compare.analysis"
-                      ? {
-                          ...request,
-                          revision:
-                            this._loader.revision(request.job.trackId) ??
-                            request.revision,
-                        }
-                      : request,
-                  ),
-              );
-              return this._analysis;
-            });
+        this._analysisWorkerUri = message.workerUri;
+        if (!this._analysisReady || this._analysisFailed) {
+          this._analysisReady = null;
+          this._analysisFailed = false;
+          void this.ensureAnalysisWorker().catch(() => undefined);
         }
         setLoudnessWorkletModuleUrl(message.loudnessWorkletUri);
         this._loader.receive(message);
