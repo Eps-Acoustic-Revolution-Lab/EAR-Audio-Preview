@@ -184,6 +184,15 @@ export default class PlayerService extends Service implements ISeekTransport {
   private _loudnessWorklet: AudioWorkletNode | null = null;
   private _loudnessWorkletPromise: Promise<AudioWorkletNode | null> | null =
     null;
+  /**
+   * Owner token for the loudness worklet.
+   *
+   * Snapshots the processor posted before a route switch are still delivered
+   * afterwards, because the port dispatches to whatever handler it holds when
+   * the queued task runs. Retiring a node bumps this token, so its handler and
+   * a load that settles late can never write into the new program's numbers.
+   */
+  private _loudnessWorkletToken = 0;
   private _latestLoudness: LoudnessMeasurements | null = null;
   private _sessionMaxTruePeakDbTp = Number.NEGATIVE_INFINITY;
 
@@ -520,8 +529,13 @@ export default class PlayerService extends Service implements ISeekTransport {
     return this._sessionMaxTruePeakDbTp;
   }
 
+  /** Clear the session true-peak maximum; the tap restarts from zero too. */
   public resetLoudnessSessionPeaks(): void {
     this._sessionMaxTruePeakDbTp = Number.NEGATIVE_INFINITY;
+    // The worklet reports a lifetime maximum, so clearing the counter alone
+    // would let its next snapshot restore the value the caller just cleared;
+    // retirement also drops the pending snapshot that would do it.
+    this._restartLoudnessTap();
   }
 
   // ─── Private graph helpers ─────────────────────────────────────────────────
@@ -1074,29 +1088,65 @@ export default class PlayerService extends Service implements ISeekTransport {
 
   /** Drop accumulated peak/loudness history after an effective program change. */
   private _resetLiveMeteringState(): void {
-    this._latestLoudness = null;
     this._sessionMaxTruePeakDbTp = Number.NEGATIVE_INFINITY;
-    if (!this._liveGraphActive || !this._isPlaying) {
+    this._restartLoudnessTap();
+  }
+
+  /**
+   * Replace the loudness worklet so its lifetime maximum starts over.
+   *
+   * The worklet integrates R128 and true peak over its whole lifetime and has
+   * no reset message, so a fresh node is the only honest reset. Retiring is
+   * unconditional — also when paused, where the parked node would otherwise
+   * carry its maximum into the next program's first snapshot.
+   */
+  private _restartLoudnessTap(): void {
+    if (!this._retireLoudnessWorklet()) {
       return;
     }
-    // The worklet integrates R128/true peak over its whole lifetime and has no
-    // reset message, so the only honest reset is a fresh node. It sits inside
-    // the tap chain, so this only runs on a real program transition (never on a
-    // pose drag) and the reconnect happens through the normal routing path.
+    if (!this._liveGraphActive || !this._isPlaying || !this._splitter) {
+      return;
+    }
+    // The worklet sits inside the tap chain, so the reconnect runs through the
+    // normal routing path. This only happens on a real reset (never on a pose
+    // drag), and the replacement node is created lazily.
+    this._connectGainToLiveGraph();
+  }
+
+  /**
+   * Retire the loudness worklet: release it and drop everything it published.
+   *
+   * `disconnect()` stops audio reaching the processor but does not stop the
+   * `MessagePort`: snapshots posted before the route switch stay queued and are
+   * delivered to the handler the port holds when the task runs. Clearing the
+   * handler, closing the port and bumping the owner token is what keeps a
+   * retired node's measurements out of the new program's numbers. Retirement is
+   * the only path that ends a node's life, so closing here never interrupts a
+   * live tap.
+   *
+   * Returns whether a node or an in-flight creation was retired, so the caller
+   * knows the tap chain needs rebuilding.
+   */
+  private _retireLoudnessWorklet(): boolean {
+    this._loudnessWorkletToken += 1;
+    this._latestLoudness = null;
     const worklet = this._loudnessWorklet;
+    const pending = this._loudnessWorkletPromise !== null;
+    this._loudnessWorklet = null;
+    this._loudnessWorkletPromise = null;
     if (!worklet) {
-      return;
+      return pending;
     }
+    worklet.port.onmessage = null;
+    // Stop the processor's snapshots at the source instead of dispatching them
+    // into a handler that can only drop them.
+    worklet.port.close?.();
     try {
       worklet.disconnect();
     } catch {
       /* already detached */
     }
-    this._loudnessWorklet = null;
-    this._loudnessWorkletPromise = null;
-    if (this._splitter) {
-      this._connectGainToLiveGraph();
-    }
+    return true;
   }
 
   private _needsLiveGraph(): boolean {
@@ -1315,11 +1365,9 @@ export default class PlayerService extends Service implements ISeekTransport {
 
   private _destroyLiveGraph(): void {
     this._teardownMonitorBandChain();
-    try {
-      this._loudnessWorklet?.disconnect();
-    } catch {
-      /* ok */
-    }
+    // Retire rather than only disconnect: queued snapshots from a worklet that
+    // is being torn down must not be attributed to a later graph.
+    this._retireLoudnessWorklet();
     try {
       this._merger?.disconnect();
     } catch (_) {
@@ -1369,9 +1417,6 @@ export default class PlayerService extends Service implements ISeekTransport {
     this._gLR = null;
     this._gRL = null;
     this._gRR = null;
-    this._loudnessWorklet = null;
-    this._loudnessWorkletPromise = null;
-    this._latestLoudness = null;
     this._liveGraphActive = false;
   }
 
@@ -1385,14 +1430,23 @@ export default class PlayerService extends Service implements ISeekTransport {
     if (this._loudnessWorkletPromise) {
       return this._loudnessWorkletPromise;
     }
-    this._loudnessWorkletPromise = (async () => {
+    // Captured before the await: a route switch retires the tap while the
+    // module is still downloading, and that attempt must not install a node.
+    const token = this._loudnessWorkletToken;
+    const attempt = (async () => {
       try {
         await loadLoudnessWorkletModule(this._audioContext);
+        if (token !== this._loudnessWorkletToken) {
+          return null;
+        }
         const node = new LoudnessWorkletNode(this._audioContext, {
-          // Snapshot at display rate (≈60 Hz) so the LUFS / true-peak readouts
-          // update every animation frame instead of every 3rd one (was 50 ms).
+          // Snapshot at display rate (≈60 Hz): the getters stay current for the
+          // meter reads, and a 50 ms interval made them visibly lag.
           processorOptions: { interval: 1 / 60, capacity: 0 },
         });
+        // `_retireLoudnessWorklet()` is the only way this node goes away, and it
+        // clears this handler and closes the port, so a snapshot queued before a
+        // handoff can never be published into the program that replaced it.
         node.port.onmessage = (
           e: MessageEvent<{ currentMeasurements: LoudnessMeasurements[] }>,
         ) => {
@@ -1408,19 +1462,20 @@ export default class PlayerService extends Service implements ISeekTransport {
             this._sessionMaxTruePeakDbTp = m.maximumTruePeakLevel;
           }
         };
-        if (!this._liveGraphActive) {
-          node.disconnect();
-          return null;
-        }
         this._loudnessWorklet = node;
         return node;
       } catch {
         return null;
       } finally {
-        this._loudnessWorkletPromise = null;
+        // Identity, not the token: a retired attempt settling late must not
+        // clear the promise of the attempt that replaced it.
+        if (this._loudnessWorkletPromise === attempt) {
+          this._loudnessWorkletPromise = null;
+        }
       }
     })();
-    return this._loudnessWorkletPromise;
+    this._loudnessWorkletPromise = attempt;
+    return attempt;
   }
 
   private _connectGainToLiveGraph(): void {
@@ -1791,6 +1846,9 @@ export default class PlayerService extends Service implements ISeekTransport {
       this.pause();
     }
     this._teardownProgramPath();
+    // A paused session keeps no source to publish a route for, so the worklet
+    // is retired explicitly: its port must not deliver into a disposed service.
+    this._retireLoudnessWorklet();
     // Close the AudioContext so switching files does not accumulate live
     // audio rendering threads in long webview sessions.
     try {
