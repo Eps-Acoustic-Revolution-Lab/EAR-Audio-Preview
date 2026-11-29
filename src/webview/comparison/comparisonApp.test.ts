@@ -7,6 +7,7 @@ import { canvasContext } from "./waveformStrip";
 import { analyzeNativeLoudness } from "./loudnessAnalysis";
 import type { LoudnessProfile } from "../services/loudnessService";
 import * as sequenceService from "../services/sequenceFeatureService";
+import * as decoderFactory from "../decoders/decoderFactory";
 
 jest.mock("./comparisonTransport", () => ({
   ComparisonTransport: class extends EventTarget {
@@ -61,6 +62,9 @@ const add = (id: string) =>
   );
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const originalAudioBuffer = globalThis.AudioBuffer;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
+let nextBlob = 0;
 beforeEach(() => {
   // jsdom lacks PointerEvent; route it through MouseEvent so pointer handlers fire.
   for (const type of ["pointerdown", "pointermove", "pointerup"]) {
@@ -84,6 +88,9 @@ beforeEach(() => {
     }
   } as unknown as typeof AudioBuffer;
   document.body.innerHTML = '<div id="root"></div>';
+  nextBlob = 0;
+  URL.createObjectURL = jest.fn(() => `blob:comparison-${++nextBlob}`);
+  URL.revokeObjectURL = jest.fn();
   app = new ComparisonApp(
     document.getElementById("root"),
     jest.fn(),
@@ -93,6 +100,8 @@ beforeEach(() => {
 afterEach(() => {
   app.dispose();
   globalThis.AudioBuffer = originalAudioBuffer;
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
   jest.restoreAllMocks();
 });
 
@@ -325,6 +334,7 @@ test("mute toggles refresh Edit export availability immediately", () => {
 test("aligned audio revisions invalidate profiles but keep the real host file revision in sequence IPC", async () => {
   const track = add("aligned");
   track.revision = -7;
+  app["_loudnessWorkerUrl"] = "blob:loudness";
   app["_loader"]["_files"].set(track.id, {
     id: track.id,
     uri: track.uri,
@@ -1207,6 +1217,7 @@ test("shared sequence RPC cancels the host job on pane exit and ignores a late r
     .mockImplementation((buffer, rpc) => new actual(buffer, rpc));
   const track = add("a");
   track.revision = -4;
+  app["_loudnessWorkerUrl"] = "blob:loudness";
   app["_loader"]["_files"].set(track.id, {
     id: track.id,
     uri: track.uri,
@@ -1308,4 +1319,296 @@ test("reload settles pending Essentia work even when reading the replacement fai
   expect(document.querySelector("[data-status]").textContent).toContain(
     "Failed to load a: Error: replacement cannot be read",
   );
+});
+
+describe("comparison worker startup", () => {
+  const originalFetch = globalThis.fetch;
+  const originalWorker = globalThis.Worker;
+  const files = (ids: string[], initial: boolean) => ({
+    type: "compare.files" as const,
+    files: ids.map((id) => ({
+      id,
+      uri: id,
+      name: `${id}.wav`,
+      ext: "wav",
+      revision: 1,
+    })),
+    initial,
+    workerUri: "comparisonWorker.js",
+    loudnessWorkerUri: "loudness.js",
+    loudnessWorkletUri: "worklet.js",
+  });
+  let workers: Array<{ terminate: jest.Mock; postMessage: jest.Mock }>;
+  const response = (ok: boolean, status = 200, source = "worker") =>
+    ({ ok, status, text: async () => source }) as unknown as Response;
+  const workerFetch = (fetch: jest.Mock) =>
+    fetch.mock.calls.filter(([uri]) => uri === "comparisonWorker.js").length;
+  /** Route by URI: the loudness bundle must never consume the analysis mock. */
+  const serveFetch = (analysis: () => Promise<Response>) => (uri: string) =>
+    uri === "comparisonWorker.js"
+      ? analysis()
+      : Promise.resolve(response(true));
+  /** Answer the host file read so a settled startup can actually decode a track. */
+  const serveReads = () =>
+    jest.mocked(app["_post"]).mockImplementation((message) => {
+      if (message.type === "compare.read") {
+        app["receive"]({
+          type: "compare.data",
+          id: message.id,
+          revision: message.revision,
+          offset: 0,
+          length: 1,
+          samples: new ArrayBuffer(1),
+        });
+      }
+    });
+  beforeEach(() => {
+    workers = [];
+    globalThis.fetch = jest.fn();
+    globalThis.Worker = jest.fn().mockImplementation(() => {
+      const worker = { terminate: jest.fn(), postMessage: jest.fn() };
+      workers.push(worker);
+      return worker;
+    });
+    jest.spyOn(decoderFactory, "createDecoder").mockResolvedValue({
+      numChannels: 1,
+      length: 480,
+      sampleRate: 48000,
+      sourceSampleRate: 48000,
+      bitDepth: 24,
+      samples: [new Float32Array(480)],
+      dispose: jest.fn(),
+    } as unknown as Awaited<ReturnType<typeof decoderFactory.createDecoder>>);
+    serveReads();
+  });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.Worker = originalWorker;
+  });
+
+  test("a transient worker bundle failure is retried by the next file event", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let analysisCalls = 0;
+    fetch.mockImplementation(
+      serveFetch(() =>
+        ++analysisCalls === 1
+          ? Promise.resolve(response(false, 503))
+          : Promise.resolve(response(true)),
+      ) as never,
+    );
+    app["receive"](files(["a"], true));
+    await app["_loader"]["_queue"];
+    expect(workerFetch(fetch)).toBe(1);
+    expect(app.session.tracks).toHaveLength(0);
+    expect(document.querySelector("[data-status]").textContent).toContain(
+      "Cannot load comparison worker: 503",
+    );
+    // The failed attempt is reused only until this new file event replaces it,
+    // so the retried batch fetches once and loads both files.
+    app["receive"](files(["a", "b"], false));
+    await app["_loader"]["_queue"];
+    expect(workerFetch(fetch)).toBe(2);
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(workers).toHaveLength(1);
+    expect(app["_analysis"]).not.toBeNull();
+    expect(document.querySelector("[data-status]").textContent).toContain(
+      "2 / 8 audio files",
+    );
+  });
+
+  test("concurrent file events share one startup fetch and one worker", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    app["receive"](files(["a"], true));
+    app["receive"](files(["a", "b"], false));
+    app["receive"](files(["a", "b", "c"], false));
+    expect(workerFetch(fetch)).toBe(1);
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(workerFetch(fetch)).toBe(1);
+    expect(workers).toHaveLength(1);
+    expect(app.session.tracks).toHaveLength(3);
+  });
+
+  test("a failed startup releases the Blob URL it created", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(
+      serveFetch(() => Promise.resolve(response(true))) as never,
+    );
+    globalThis.Worker = jest.fn().mockImplementation(() => {
+      throw new Error("Worker construction blocked");
+    });
+    app["receive"](files(["a"], true));
+    await app["_loader"]["_queue"];
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:comparison-2");
+    expect(app.session.tracks).toHaveLength(0);
+    expect(document.querySelector("[data-status]").textContent).toContain(
+      "Worker construction blocked",
+    );
+  });
+
+  test("a failed attempt is replaced exactly once by the next file event", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let rejectFirst: (reason: Error) => void;
+    let analysisCalls = 0;
+    fetch.mockImplementation(
+      serveFetch(() =>
+        ++analysisCalls === 1
+          ? new Promise((_resolve, reject) => {
+              rejectFirst = reject;
+            })
+          : Promise.resolve(response(true)),
+      ) as never,
+    );
+    app["receive"](files(["a"], true));
+    const first = app["_analysisReady"];
+    // A file event during startup joins the attempt instead of fetching again.
+    app["receive"](files(["a", "b"], false));
+    expect(app["_analysisReady"]).toBe(first);
+    expect(workerFetch(fetch)).toBe(1);
+    rejectFirst(new Error("Cannot load comparison worker: 500"));
+    await expect(first).rejects.toThrow("500");
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    // The rejected attempt stays until the next event so late consumers still
+    // see the same error instead of each starting their own fetch.
+    expect(app["_analysisReady"]).toBe(first);
+    await expect(app["_analysisReady"]).rejects.toThrow("500");
+    expect(workerFetch(fetch)).toBe(1);
+    app["receive"](files(["a", "b"], false));
+    expect(app["_analysisReady"]).not.toBe(first);
+    expect(workerFetch(fetch)).toBe(2);
+    await app["_loader"]["_queue"];
+    expect(workers).toHaveLength(1);
+    expect(app["_analysis"]).not.toBeNull();
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+  });
+
+  test("disposal during startup rejects the attempt and creates no worker", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    app["receive"](files(["a"], true));
+    const pending = app["_analysisReady"];
+    app.dispose();
+    release(response(true));
+    await expect(pending).rejects.toThrow("Comparison closed");
+    expect(workers).toHaveLength(0);
+  });
+
+  test("a retried initial batch keeps its first-load defaults", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let analysisCalls = 0;
+    fetch.mockImplementation(
+      serveFetch(() =>
+        ++analysisCalls === 1
+          ? Promise.resolve(response(false, 503))
+          : Promise.resolve(response(true)),
+      ) as never,
+    );
+    app["receive"](files(["a"], true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    // A host republish after a failed first batch reports initial: false, but
+    // nothing reached the session yet, so the first track must stay unmuted.
+    app["receive"](files(["a", "b"], false));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(app.session.tracks[0].muted).toBe(false);
+    expect(app.session.tracks[1].muted).toBe(true);
+  });
+
+  test("cumulative file snapshots during startup load and replace once", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    const replace = jest.spyOn(app.session, "replace");
+    const read = jest.mocked(app["_post"]);
+    // Two cumulative snapshots arrive while worker startup is still pending.
+    app["receive"](files(["a"], true));
+    app["receive"](files(["a", "b"], false));
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(
+      read.mock.calls.filter(([message]) => message.type === "compare.read"),
+    ).toHaveLength(2);
+    expect(replace).not.toHaveBeenCalled();
+    expect(app.session.tracks[0].muted).toBe(false);
+    expect(app.session.tracks[1].muted).toBe(true);
+    expect(document.querySelector("[data-status]").textContent).toContain(
+      "2 / 8 audio files",
+    );
+  });
+
+  test("an empty or stale snapshot does not consume the first-load branch", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    let release: (value: Response) => void;
+    fetch.mockImplementation(
+      serveFetch(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      ) as never,
+    );
+    // An empty batch carries no work, and a batch whose file is removed while
+    // it waits is skipped, so neither may consume the first-load branch.
+    app["receive"](files([], true));
+    app["receive"](files(["gone"], true));
+    app["_loader"].remove("gone");
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    app["receive"](files(["a", "b"], false));
+    release(response(true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a", "b"]);
+    expect(app.session.tracks[0].muted).toBe(false);
+    expect(app.session.tracks[1].muted).toBe(true);
+  });
+
+  test("adding a file after removing every track stays muted", async () => {
+    const fetch = jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(
+      serveFetch(() => Promise.resolve(response(true))) as never,
+    );
+    app["receive"](files(["a"], true));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["a"]);
+    expect(app.session.tracks[0].muted).toBe(false);
+    // Removing the only admitted track empties the session, but the host
+    // publishes initial: false for Add, so the next file is an addition and
+    // must keep the muted default that appends always had.
+    app["_loader"].remove("a");
+    app.session.remove("a");
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks).toHaveLength(0);
+    app["receive"](files(["b"], false));
+    await app["_loader"]["_queue"];
+    expect(app.session.tracks.map((track) => track.id)).toEqual(["b"]);
+    expect(app.session.tracks[0].muted).toBe(true);
+  });
 });

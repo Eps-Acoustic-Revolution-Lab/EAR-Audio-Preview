@@ -21,6 +21,18 @@ export class ComparisonFileLoader {
   private _reads = new Map<string, PendingRead>();
   private _confirmations = new Map<string, (accepted: boolean) => void>();
   private _queue: Promise<void> = Promise.resolve();
+  /**
+   * Host revision applied per track. Session revisions are not a substitute:
+   * alignment rewrites them to local negative values while the source file
+   * revision stays unchanged.
+   */
+  private _loaded = new Map<string, number>();
+  /**
+   * Whether any batch ever admitted a track. Removing every track must not
+   * make a later non-initial addition look like the first load, so this only
+   * advances on a real add or replace and never clears.
+   */
+  private _hasAdmittedTrack = false;
   constructor(
     private readonly session: ComparisonSession,
     private readonly _post: (message: ComparisonRequest) => void,
@@ -35,10 +47,18 @@ export class ComparisonFileLoader {
   revision(id: string): number | undefined {
     return this._files.get(id)?.revision;
   }
+  /** Whether this exact host revision is already the track's decoded audio. */
+  private applied(id: string, revision: number): boolean {
+    return (
+      this._loaded.get(id) === revision &&
+      this.session.tracks.some((track) => track.id === id)
+    );
+  }
   remove(id: string): void {
     const pending = this._reads.get(id);
     this._reads.delete(id);
     this._files.delete(id);
+    this._loaded.delete(id);
     pending?.reject(new Error("Audio load cancelled by removal"));
   }
   receive(message: ComparisonResponse): void {
@@ -47,8 +67,12 @@ export class ComparisonFileLoader {
     }
     switch (message.type) {
       case "compare.files": {
+        // A failed or superseded startup can leave a file scheduled but never
+        // loaded, so every revision that has not reached the session is retried.
         const delta = message.files.filter(
-          (file) => this._files.get(file.id)?.revision !== file.revision,
+          (file) =>
+            !this.applied(file.id, file.revision) &&
+            this._reads.get(file.id)?.file.revision !== file.revision,
         );
         for (const file of delta) {
           const pending = this._reads.get(file.id);
@@ -63,7 +87,22 @@ export class ComparisonFileLoader {
         this._queue = this._queue
           .then(async () => {
             await this.ready();
-            await this.loadFiles(delta, message.initial);
+            // Dequeue recheck: an earlier queued batch may have applied this
+            // revision while this one waited for startup, decoding or a
+            // confirmation, so it must not read or replace the same audio again.
+            const work = delta.filter(
+              (file) =>
+                !this.applied(file.id, file.revision) &&
+                this._files.get(file.id)?.revision === file.revision,
+            );
+            // The batch that admits the first tracks is the first load, whether
+            // the host still marks it initial or republishes after a failed
+            // startup. Empty, stale and cancelled batches admit nothing and so
+            // never advance this state.
+            await this.loadFiles(
+              work,
+              message.initial || !this._hasAdmittedTrack,
+            );
           })
           .catch((error) => this.status(String(error)));
         break;
@@ -126,7 +165,8 @@ export class ComparisonFileLoader {
     for (const file of files) {
       if (
         this.disposed ||
-        this._files.get(file.id)?.revision !== file.revision
+        this._files.get(file.id)?.revision !== file.revision ||
+        this.applied(file.id, file.revision)
       ) {
         continue;
       }
@@ -156,7 +196,12 @@ export class ComparisonFileLoader {
           }
           if (
             this.disposed ||
-            this._files.get(file.id)?.revision !== file.revision
+            this._files.get(file.id)?.revision !== file.revision ||
+            this.applied(file.id, file.revision) ||
+            staged.some(
+              (track) =>
+                track.id === file.id && track.revision === file.revision,
+            )
           ) {
             continue;
           }
@@ -226,7 +271,8 @@ export class ComparisonFileLoader {
     for (const track of staged) {
       if (
         this.disposed ||
-        this._files.get(track.id)?.revision !== track.revision
+        this._files.get(track.id)?.revision !== track.revision ||
+        this.applied(track.id, track.revision)
       ) {
         continue;
       }
@@ -236,6 +282,8 @@ export class ComparisonFileLoader {
       } else {
         this.session.add(track, initial);
       }
+      this._hasAdmittedTrack = true;
+      this._loaded.set(track.id, track.revision);
       await this.prepare(this.session.tracks.find((t) => t.id === track.id));
     }
     if (!this.disposed) {
