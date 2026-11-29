@@ -47,6 +47,8 @@ test("Prettier checks and fixes CSS, JavaScript and TypeScript in the source tre
     ["src/__mocks__/probe.js", "export const probe = {a:1}\n"],
     ["src/probe.ts", "export const probe:number=1\n"],
   ];
+  const outsideScope = path.join(cwd, "scripts/probe.css");
+  const outsideSource = ".probe{color:red}\n";
   try {
     for (const config of [".prettierrc", ".prettierignore"]) {
       fs.copyFileSync(path.join(root, config), path.join(cwd, config));
@@ -56,6 +58,8 @@ test("Prettier checks and fixes CSS, JavaScript and TypeScript in the source tre
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
       fs.writeFileSync(absolute, drift);
     }
+    fs.mkdirSync(path.dirname(outsideScope));
+    fs.writeFileSync(outsideScope, outsideSource);
 
     const checkTarget = targetFor("format-check", "--check");
     const before = runPrettier(cwd, "--check", checkTarget);
@@ -72,6 +76,7 @@ test("Prettier checks and fixes CSS, JavaScript and TypeScript in the source tre
     assert.equal(afterWrite.status, 0, afterWrite.output);
     const after = runPrettier(cwd, "--check", checkTarget);
     assert.equal(after.status, 0, after.output);
+    assert.equal(fs.readFileSync(outsideScope, "utf8"), outsideSource);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
