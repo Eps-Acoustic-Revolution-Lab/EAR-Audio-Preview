@@ -40,6 +40,15 @@ The editor driver needs local ports 9446/9477 free. It launches actual editor wi
 
 The development-only controller listens on localhost and requires a random per-run bearer token. It invokes the real `vscode.openWith` and close commands; it does not supply fake audio/analysis messages. `cdp.mjs` attaches to Electron's separate webview target and its default `active-frame` context. Readiness adapters inspect production DOM state and invoke real UI controls where analysis is optional. The original audio-preview's Analyze button and EAR's STFT tab are selected explicitly. No production source in any installed extension is patched.
 
+## Installed WAV export regression
+
+```sh
+npm run vsix -- --out /tmp/ear-audio-preview.vsix
+node bench/plugins/exportSmoke.mjs /tmp/ear-audio-preview.vsix /tmp/ear-export-smoke
+```
+
+This standalone check needs Node 22+ and VS Code. Set `VSCODE_EXECUTABLE` and `VSCODE_CLI` if the default macOS installation is not the one under test. The check installs the supplied VSIX into a new isolated profile and opens a generated four-channel 44.1 kHz WAV without a workspace. Edit & Export must preserve all 44,109 frames and the four distinct last-frame values (within PCM16 rounding). A second export to Workspace root must show the host error in the pane and leave no file. Inspect `result.json`, `install.log` and `editor.log` in the printed run directory. This checks the installed editor, host bridge and filesystem, not playback or physical audio output.
+
 ## Interpretation
 
 The existing `pipeline.stftFrames` and `pipeline.sequenceFeatures` cases intentionally use `makeStubEssentia`: they measure framing/control/array overhead, not real WASM FFT or pitch-detection runtime. `render.spectrogramTexFlatten` measures CPU texture-buffer preparation, not a complete GPU draw. The actual installed-plugin workflow measurements provide the separate decoding/rendering/playback evidence.
