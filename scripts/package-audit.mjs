@@ -45,7 +45,7 @@ for (let i = 0; i < count; i++) {
 }
 for (const file of files) {
   assert.ok(
-    !/^extension\/(?:node_modules|src|scripts|bench|assets|artifacts|canvases|doc|docs|\.tasks|\.cross-gan|\.github)\//.test(
+    !/^extension\/(?:node_modules|src|scripts|bench|assets|artifacts|canvases|doc|docs|\.tasks|\.cross-gan|\.github|\.local-release)\//.test(
       file.path,
     ),
     `Development asset shipped: ${file.path}`,

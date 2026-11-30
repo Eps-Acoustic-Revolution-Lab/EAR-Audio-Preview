@@ -21,6 +21,7 @@
 - Restart realtime loudness metering on FOA program handoffs and peak resets so stale true-peak values are not carried into the new program.
 - Report single-file WAV export success only after the host confirms the write, surface host failures in the pane, and keep the final frame of full-file exports.
 - Keep late audio decoders from replacing a reloaded page, release webview resources even when a disposer throws, and skip closing an already-closed audio context.
+- Keep local release tooling out of the published VSIX.
 
 ## [0.6.1] - 2026-10-26
 

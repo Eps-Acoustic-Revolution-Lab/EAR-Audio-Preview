@@ -2,6 +2,7 @@
 .vscode-test/**
 .github/**
 .claude/**
+.local-release/**
 out/
 src/
 images/
