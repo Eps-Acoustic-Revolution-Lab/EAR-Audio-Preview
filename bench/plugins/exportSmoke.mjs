@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import CDP from "./cdp.mjs";
+import { editorIsolationPaths, editorRuntimeRoot } from "./editorRuntime.mjs";
 
 const exec = promisify(execFile);
 const [, , vsixArg, outputArg] = process.argv;
@@ -29,16 +29,8 @@ const cli =
 const output = path.resolve(outputArg);
 await fs.mkdir(output, { recursive: true });
 const run = await fs.mkdtemp(path.join(output, "installed-export-"));
-// VS Code's main IPC socket has a short path limit on macOS.
-const runtime = await fs.mkdtemp(
-  path.join(process.platform === "darwin" ? "/tmp" : os.tmpdir(), "ear-vsix-"),
-);
-const profile = path.join(runtime, "user");
-const extensions = path.join(runtime, "extensions");
-const isolation = [
-  `--user-data-dir=${profile}`,
-  `--extensions-dir=${extensions}`,
-];
+const runtime = await fs.mkdtemp(path.join(editorRuntimeRoot(), "ear-vsix-"));
+const { args: isolation } = editorIsolationPaths(runtime);
 const fixture = path.join(run, "source-44109.wav");
 const exported = path.join(run, "source-export.wav");
 const rejected = path.join(run, "no-workspace-export.wav");

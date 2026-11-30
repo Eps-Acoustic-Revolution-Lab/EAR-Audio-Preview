@@ -16,6 +16,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { monitorHarnessAliases } from "./monitorHarnessResolve.mjs";
 
 const repository = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -68,17 +69,10 @@ await new Promise((resolve, reject) => {
       modules: [path.join(repository, "node_modules")],
       // The entry uses real paths for tsc. Redirect only its exact requests
       // when bundling against another snapshot or a substituted PlayerService.
-      alias: {
-        "../src/webview/services/playerService$": selectedPlayer,
-        "../src/webview/services/playerSettingsService$": path.join(
-          serviceRoot,
-          "playerSettingsService.ts",
-        ),
-        "../src/webview/services/analyzeSettingsService$": path.join(
-          serviceRoot,
-          "analyzeSettingsService.ts",
-        ),
-      },
+      alias: monitorHarnessAliases({
+        serviceRoot,
+        playerSource: selectedPlayer,
+      }),
       fallback: { path: require.resolve("path-browserify"), fs: false },
     },
     module: {

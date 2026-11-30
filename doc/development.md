@@ -42,7 +42,7 @@ The hosted Actions run and actual publication can only be confirmed after the wo
 
 ## Benchmarks and demos
 
-`npm run bench:typecheck` also runs in the canonical check path. It compiles benchmark and browser-harness entries without running timings. The [monitor startup validation](testing.md#monitor-startup-pcm-regression) resolves alternate source snapshots only when building the browser harness.
+`npm run bench:typecheck` also runs in the canonical check path. It compiles benchmark and browser-harness entries without running timings. The [monitor startup validation](testing.md#monitor-startup-pcm-regression) resolves alternate source snapshots only when building the browser harness. `npm run test:tooling` checks that those Webpack aliases match the entry's real imports, and that an installed-editor profile stays inside the platform IPC socket path limit.
 
 ```sh
 npm run bench

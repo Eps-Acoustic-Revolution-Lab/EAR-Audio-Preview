@@ -47,7 +47,7 @@ npm run vsix -- --out /tmp/ear-audio-preview.vsix
 node bench/plugins/exportSmoke.mjs /tmp/ear-audio-preview.vsix /tmp/ear-export-smoke
 ```
 
-This standalone check needs Node 22+ and VS Code. Set `VSCODE_EXECUTABLE` and `VSCODE_CLI` if the default macOS installation is not the one under test. The check installs the supplied VSIX into a new isolated profile and opens a generated four-channel 44.1 kHz WAV without a workspace. Edit & Export must preserve all 44,109 frames and the four distinct last-frame values (within PCM16 rounding). A second export to Workspace root must show the host error in the pane and leave no file. Inspect `result.json`, `install.log` and `editor.log` in the printed run directory. This checks the installed editor, host bridge and filesystem, not playback or physical audio output.
+This standalone check needs Node 22+ and VS Code. Its editor profile is created under a short temporary path (`/tmp` on macOS), not inside the output directory, because VS Code's main IPC socket fails when that path is too long. `npm run test:tooling` checks the limit without launching an editor. Set `VSCODE_EXECUTABLE` and `VSCODE_CLI` if the default macOS installation is not the one under test. The check installs the supplied VSIX into a new isolated profile and opens a generated four-channel 44.1 kHz WAV without a workspace. Edit & Export must preserve all 44,109 frames and the four distinct last-frame values (within PCM16 rounding). A second export to Workspace root must show the host error in the pane and leave no file. Inspect `result.json`, `install.log` and `editor.log` in the printed run directory. This checks the installed editor, host bridge and filesystem, not playback or physical audio output.
 
 ## Interpretation
 

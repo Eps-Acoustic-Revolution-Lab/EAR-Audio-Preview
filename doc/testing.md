@@ -66,7 +66,7 @@ Organize each test file's `describe` blocks around applicable behaviors: normal 
 
 | Layer | Entry points | When to extend |
 | --- | --- | --- |
-| Release tooling | `scripts/*.test.mjs`; `npm run test:tooling` | Release-note extraction, version validation, test grouping, formatting scope and other Node tools |
+| Release tooling | `scripts/*.test.mjs`; `npm run test:tooling` | Release-note extraction, version validation, test grouping, formatting scope, editor socket paths, benchmark import aliases and other Node tools |
 | Browser acceptance | `bench/comparisonBrowserHarness.mjs`, `comparisonAcceptance.mjs`, `comparisonStress.mjs` | Production bundles, real Web Audio, workers, four/eight-track load and menu actions; requires built assets, external audio and Playwright |
 | Numerical and performance benchmarks | `bench/benchmark.ts`, `comparisonDsp.mjs`, `polarGeometryValidation.mjs` | DSP optimization and geometry correctness; see the [development guide](development.md#benchmarks-and-demos) for commands and historical baseline boundaries |
 | Native editor acceptance | F5; [installed-extension validation](../bench/plugins/README.md) | File dialogs, real filesystem providers, persistence, close/reopen behavior and installed packages |
