@@ -79,6 +79,12 @@ Space plays/pauses when focus is not inside an interactive control. Comparison h
 
 [Detailed monitoring behavior](live-monitoring.md)
 
+## Four-channel FOA monitoring
+
+For a file with exactly four decoded channels, Settings → Playback shows an **FOA Monitor** panel. It starts **Off**; choose **Stereo** or **Binaural** to interpret the file as first-order Ambisonics. You can select `WYZX` (default) or `WXYZ` channel order and `SN3D` (default) or `N3D` normalization; Binaural also exposes yaw and pitch. These settings are session-only and reset when the file is reopened. The live badge reports the audible program, while Waveform, STFT/Mel and Edit & Export keep showing all original channels in order. Offline LUFS, true peak and feature timelines use the selected decode, and WAV export stays as-is. Compare Files remains mono/stereo.
+
+[FOA signal path and validation](foa-monitor.md) · [Raw multichannel view contract](raw-source-views.md)
+
 ## Level matching and residuals
 
 Right-click a track header or STFT figure. **Match RMS levels (shared region)** measures the current selection, or the complete shared duration if no region is selected. It attenuates louder files to the quietest active file, accounting for mono center-panning; it does not boost or normalize peaks. Hover a filename to see its matching gain. **Reset matching gains** restores unity. Reloading a file resets its gain. Source spectrograms and loudness measurements stay unchanged.
@@ -89,7 +95,7 @@ Right-click a track header or STFT figure. **Match RMS levels (shared region)** 
 
 Choose a start/end range, source/channel mode, filter settings, sample rate and WAV encoding. Comparison exports the sum of active, unmuted sources without automatic normalization. Mono sources are center-panned at −3.01 dB per side. RMS matching gains are included; master volume is excluded. Enable **Apply headphone EQ to WAV** to bake the currently enabled correction profile into the export. This includes the correction preamp, enabled filters and listen-match gain; it defaults off.
 
-Outputs support PCM8/16/24 or IEEE float32. For an integer-format overload, choose float32, attenuation, explicit clipping or cancel. A successful render still requires selecting a destination through the VS Code host. The GIF harness saves the same rendered bytes locally and omits that dialog.
+Outputs support PCM8/16/24 or IEEE float32. For an integer-format overload, choose float32, attenuation, explicit clipping or cancel. A full-file export keeps the final frame; success is reported only after the VS Code host confirms the write, and host-side errors appear in the pane rather than only in a notification. The GIF harness saves the same rendered bytes locally and omits that dialog.
 
 The single-file view additionally offers Dry/Processed audition of its selected channel/filter chain. The headphone EQ export option applies to the saved WAV. Export channel settings and monitoring channel routing have separate purposes; do not assume listening in Mid/Side changes the saved channel layout.
 

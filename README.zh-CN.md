@@ -110,6 +110,7 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 - **一阶 Ambisonics 监听。** 四声道文件可手动开启 Stereo 或 Binaural，支持 `WYZX`、`WXYZ` 声道顺序和 `SN3D`、`N3D` 归一化。Binaural 使用随扩展安装的 Omnitone 滤波器，可调偏航角和俯仰角。重新打开文件后恢复默认设置。
 - **原始通道图与解码监听分开。** Waveform、STFT/Mel 和编辑预览按原顺序显示所有通道。实时电平、声场、相位和频谱读取监听信号。多声道 WAV 保留原通道顺序，不写入 FOA 解码结果。
 - **离线测量使用当前解码结果。** LUFS 和真峰值基于耳机 EQ 等播放处理之前的 L/R，F0、起音点、Chroma 和主旋律使用这份 L/R 的 `(L+R)/2`。关闭 FOA 时沿用原有测量逻辑。多文件比较仍仅支持单声道和立体声。
+- **重载、对比与导出更可靠。** 迟到的解码结果不会再覆盖已重载的文件；对比视图在工作线程启动失败后会重试、跳过重复文件快照，并在清空全部音轨后保持新加入音轨静音；WAV 导出只在宿主确认写入后报告成功，在面板中显示宿主错误，并保留整段导出的最后一帧。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -132,6 +133,7 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 | **参考级耳机频响校准**<br><sub>内置 AutoEq 数据库检索、配置导入与一键 Bypass</sub> | **✅ 内置 AutoEq** | — | — | — |
 | **选区裁剪与多轨混音导出**<br><sub>支持重采样、多规格位深、混音并轨及写入耳机 EQ</sub> | **✅ 单轨 / 混音 / 写入 EQ** | 仅单文件选区 | — | 仅单文件选区 |
 | **分析与监听链路分离**<br><sub>频段 Solo 或加载校准 EQ 不会影响底层客观测量数据</sub> | **✅ 独立 DSP 链路** | — | — | — |
+| **一阶 Ambisonics 监听与原始声道视图**<br><sub>四声道文件手动 Stereo/Binaural 解码、WYZX/WXYZ 与 SN3D/N3D、原始通道图与 as-is 导出</sub> | **✅ FOA + 原样导出** | — | — | — |
 
 ✅ 支持 · — 对比版本未提供。详见 [版本与特性说明](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md#能力对比)。
 
@@ -192,6 +194,9 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 - [x] **v0.6.1：** 可选实时频谱质心、展宽和 85% 滚降频率（[说明](doc/live-monitoring.md)）。
 - [x] **v0.6.1：** A/B/C 计权 RMS 的 dBFS 估计（[测量边界](doc/frequency-weighted-rms.md)）。
 - [x] **v0.6.1：** F0、起音点与谐波分析的后台 Worker（[说明](doc/background-analysis.md)）。
+- [x] **v0.7.0：** 四声道文件手动开启一阶 Ambisonics 监听，支持 Stereo/Binaural 解码、声道顺序与归一化（[说明](doc/foa-monitor.md)）。
+- [x] **v0.7.0：** Waveform/STFT/编辑视图展示原始多声道，WAV 按原通道顺序原样导出（[说明](doc/raw-source-views.md)）。
+- [x] **v0.7.0：** 离线分析使用选中解码结果，并改进重载、对比加载与宿主确认导出流程的可靠性。
 
 📋 [版本历史](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [提交功能建议](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
@@ -219,6 +224,8 @@ npm run webpack-dev
 ## 📜 致谢与开源协议
 
 由 **[Eps Acoustic Revolution Lab](https://github.com/Eps-Acoustic-Revolution-Lab)** 研发，基于 [sukumo28/vscode-audio-preview](https://github.com/sukumo28/vscode-audio-preview) 的 Custom Editor 架构演进构建。
+
+**相关项目：** FOA 双耳监听使用了源自 [jinnsjj/pano-player](https://github.com/jinnsjj/pano-player) 的 Omnitone 1.3.0 脚本（VS Code 中的全景视频与空间音频播放器，带实时 FOA PowerMap 覆盖层，MIT 协议）。感谢该项目提供 CSP 兼容构建，详见 [third-party/omnitone/NOTICE.md](third-party/omnitone/NOTICE.md)。
 
 **核心依赖库：**
 

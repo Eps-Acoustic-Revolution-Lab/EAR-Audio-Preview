@@ -8,7 +8,8 @@ https://github.com/GoogleChrome/omnitone (Apache-2.0).
 Source of this copy
 -------------------
 
-Copied byte-for-byte from the PanoPlayer repository (`pano-player`) at commit
+Copied byte-for-byte from the PanoPlayer repository
+(https://github.com/jinnsjj/pano-player) at commit
 18e851a7f7968b00f44baf3fe161b5838879c3e8, path `media/omnitone.min.js`. That
 project received the file from the `foa-recon-demo` web player's `vendor`
 directory.

@@ -17,7 +17,8 @@ src/
 │   ├── stftHost.ts                 # STFT computation via Essentia
 │   ├── sequenceFeatureHost.ts      # F0 + onset feature extraction
 │   ├── autoEqHost.ts               # AutoEq API HTTP proxy
-│   └── eqPresetHost.ts            # EQ preset file operations
+│   ├── eqPresetHost.ts             # EQ preset file operations
+│   └── exportWavHost.ts            # Host-side WAV writes for the webview RPC
 │
 ├── shared/                         # Runs in either process
 │   ├── stftEssentiaCompute.ts      # STFT algorithm (Windowing → Spectrum → dB)
@@ -64,11 +65,12 @@ src/
 │   │   ├── editExportSettingsService.ts  # Export region/channel/filter
 │   │   ├── editListenService.ts     # Preview listen audio graph
 │   │   ├── audioExportService.ts    # WAV export logic
+│   │   ├── wavWriterClient.ts       # Page-scoped WAV write RPC + timeout
+│   │   ├── offlineMonitorProgramService.ts # Full-file FOA stereo render for offline analysis
 │   │   ├── essentiaHostClient.ts    # STFT host request/response
 │   │   ├── autoEqHostClient.ts      # AutoEq host request/response
-│   │   ├── autoEqApiClient.ts       # AutoEq API binding (host-delegated)
 │   │   ├── eqPresetHostClient.ts    # EQ preset host request/response
-│   │   └── playerSettingsService.ts # Player config state + defaults
+│   │   └── autoEqApiClient.ts       # AutoEq API binding (host-delegated)
 │   │
 │   ├── utils/
 │   │   ├── volumeMapping.ts         # Linear ↔ dB volume conversion
@@ -89,6 +91,11 @@ src/
 │   │   ├── timelinePlotLayout.ts    # Timeline axis layout
 │   │   ├── timelineStripChart.ts    # Multi-strip chart rendering
 │   │   ├── keyboardTarget.ts        # Keyboard shortcut management
+│   │   ├── foaMath.ts               # FOA channel order, normalization and head pose
+│   │   ├── foaRenderGraph.ts        # Web Audio FOA decode/render graph
+│   │   ├── foaLiveProgram.ts        # Realtime FOA program routing
+│   │   ├── omnitoneLoader.ts        # Vendored Omnitone classic-script loader
+│   │   ├── rawChannelLabels.ts      # Channel tags for raw multichannel views
 │   │   ├── earEqSegmentedControl.ts # Segmented control widget
 │   │   └── earEqSlidingFocus.ts     # Sliding focus indicator animation
 │   │
@@ -115,12 +122,15 @@ src/
 │       │   ├── spectralAnalyzerComponent # Log-spaced spectrum bars
 │       │   ├── phaseCorrelationSpectrumComponent # Per-bin ρ display
 │       │   ├── eqMonitorStripComponent # 5-band monitor controls
-│       │   └── liveMonitoringBarComponent # Monitor mode selector
+│       │   ├── liveMonitoringBarComponent # Monitor mode selector
+│       │   ├── foaRouteBadgeComponent # Audible source / FOA program badge
+│       │   └── foaRouteBadge.ts      # Route label + status helpers
 │       ├── loudness/                 # Loudness pane (LUFS/F0/onset strips)
+│       │   └── loudnessAnalysisState.ts # Analysis state for offline program handoffs
 │       ├── editExport/               # Edit & Export pane
 │       ├── curveCorrection/          # Headphone EQ overlay
 │       ├── figureInteraction/        # Zoom/pan/reset for graphs
-│       ├── playerSettings/           # Player settings panel
+│       ├── playerSettings/           # Player settings panel (incl. FOA Monitor)
 │       ├── analyzeSettings/          # Analyze settings panel
 │       ├── knob/                     # Rotary knob widget
 │       └── keyboardShortcuts/        # Keyboard shortcuts overlay
@@ -130,6 +140,9 @@ src/
 │   ├── Dockerfile                   # Build environment
 │   ├── Makefile                     # WASM compilation
 │   └── wasm/                        # WASM output (.gitignored)
+│
+├── third-party/omnitone/           # Vendored Omnitone 1.3.0 (Apache-2.0 + notices)
+│   └── omnitone.min.js             # Binaural HRTF renderer for FOA
 │
 └── __mocks__/                       # Jest test mocks
     ├── jestSetup.js                 # TextEncoder/TextDecoder polyfill
@@ -162,7 +175,12 @@ Test files are colocated with source: `foo.ts` → `foo.test.ts`. Key test files
 - `src/webview/utils/*.test.ts` (volumeMapping, liveBallistics, stereoPolarField, etc.)
 - `src/webview/services/*.test.ts` (playerService, loudnessService, analyzeService, etc.)
 - `src/webview/components/*/...test.ts` (webview, transportFab, liveMeters, etc.)
+- `src/webview/utils/foa*.test.ts`, `rawChannelLabels.test.ts`, `omnitoneLoader.test.ts` (FOA DSP, raw channel labels, binaural renderer loading)
+- `src/webview/services/playerServiceFoa*.test.ts`, `offlineMonitorProgramService.test.ts`, `wavWriterClient.test.ts`, `loudnessRestartRace.test.ts` (FOA handoffs, offline program, export acknowledgements)
+- `src/webview/comparison/comparisonFileLoader.test.ts` (queued/duplicate file snapshots)
 - `src/eslintPolicy.test.ts` (ESLint naming and execution-context boundary verification)
+- `scripts/*.test.mjs` (`npm run test:tooling`: release notes, CI commands, formatting scope, Omnitone vendor files)
+- `bench/plugins/exportSmoke.mjs` (installed VSIX WAV export smoke check; see `bench/plugins/README.md`)
 
 ## CI/CD
 

@@ -6,11 +6,21 @@
 
 - Optional first-order Ambisonics monitoring for four-channel files with fixed stereo and Omnitone binaural decoding, channel-order and normalization controls, and binaural head pose.
 - Live monitoring badges identify the audible source or decoded FOA program. Offline LUFS and true peak use the selected decode before playback processing, and F0, onset and harmonic analysis use its mono fold-down.
+- Document the FOA signal path, validation steps and raw multichannel view contracts; add an installed-VSIX WAV export smoke check for four-channel files.
 
 ### Changed
 
 - Waveform, STFT/Mel and Edit & Export show every original channel in order. FOA axis tags follow the declared layout without changing the source samples.
 - Multichannel WAV export keeps all channels in their original order and does not bake in FOA decoding. Stereo channel controls are disabled for sources with more than two channels.
+- Move runtime-neutral comparison, FFT and EQ modules into `src/shared/`, enforce host/webview import boundaries in ESLint, and use one `npm run check` path locally and in CI with SDK subpath typechecking and benchmark typechecks.
+
+### Fixed
+
+- Retry comparison worker startup after transient failures and skip duplicate queued file snapshots, so unchanged tracks are not re-read, decoded or replaced.
+- Keep newly added comparison files muted even after every track has been removed.
+- Restart realtime loudness metering on FOA program handoffs and peak resets so stale true-peak values are not carried into the new program.
+- Report single-file WAV export success only after the host confirms the write, surface host failures in the pane, and keep the final frame of full-file exports.
+- Keep late audio decoders from replacing a reloaded page, release webview resources even when a disposer throws, and skip closing an already-closed audio context.
 
 ## [0.6.1] - 2026-10-26
 

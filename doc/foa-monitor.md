@@ -208,7 +208,8 @@ Behaviour:
 `third-party/omnitone/omnitone.min.js` is the unmodified classic Omnitone 1.3.0
 build, SHA-256
 `c62185a3c24480f72c15558b5b59b90b4a37b8aa58d9df765592d48a17a71246`, copied from
-`pano-player` at `18e851a7f7968b00f44baf3fe161b5838879c3e8`. It ships with
+[jinnsjj/pano-player](https://github.com/jinnsjj/pano-player) at
+`18e851a7f7968b00f44baf3fe161b5838879c3e8`. It ships with
 `Apache-2.0.txt`, the PanoPlayer `LICENSE-pano-player.txt` (MIT) and a `NOTICE.md`
 that pins the provenance, hash, embedded HRIR filters and the single CSP
 compatibility change (an empty `function(){}` rejection handler instead of

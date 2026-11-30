@@ -113,6 +113,7 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 - **First-order Ambisonics monitoring.** Manually enable Stereo or Binaural for a four-channel file. Choose `WYZX` or `WXYZ` channel order and `SN3D` or `N3D` normalization. Binaural uses packaged Omnitone filters and adjustable yaw and pitch. Settings reset when you reopen the file.
 - **Raw views, decoded monitoring.** Waveform, STFT/Mel and Edit & Export show all original channels in order. The live level meter, stereo field, phase and spectrum use the monitoring signal. Multichannel WAV export stays in the original channel order and never includes the FOA decode.
 - **Offline analysis of the selected decode.** LUFS and true peak measure the decoded stereo pair, before headphone EQ or other playback processing. F0, onsets, Chroma and predominant melody use the mono sum `(L+R)/2`. With FOA off, offline analysis keeps its previous behavior. Comparison remains mono/stereo.
+- **More reliable reloads, comparison and export.** Late decoders no longer overwrite a reloaded file. The comparison view retries transient worker startup failures, skips duplicate file snapshots and keeps newly added tracks muted after every track has been removed. WAV export reports success only after the host confirms the write, shows host errors in the pane and keeps the final frame of full-file exports.
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -135,6 +136,7 @@ Most editor plugins stop at basic waveform playback. **EAR Audio Preview** is bu
 | **Reference Headphone Calibration**<br><sub>Built-in AutoEq profile search, import & instant bypass</sub> | **✅ Built-in AutoEq** | — | — | — |
 | **Precision Region Bounce & Mix Export**<br><sub>Custom sample rate, bit depth, mix bounce & optional EQ bake</sub> | **✅ Stem / Mix / EQ Bake** | Single clip | — | Single clip |
 | **Decoupled Analysis & Listening Buses**<br><sub>Solo bands or apply EQ without corrupting objective meters</sub> | **✅ Isolated Buses** | — | — | — |
+| **FOA Monitoring & Raw Multichannel Lanes**<br><sub>Manual Stereo/Binaural decode for 4-ch files, WYZX/WXYZ + SN3D/N3D, original-channel views and as-is export</sub> | **✅ FOA + As-is** | — | — | — |
 ✅ Supported · — Not available in compared version. See detailed version & feature notes.
 
 > **Decoupled Analysis & Monitoring:** Keep a reference track muted in your headphones while still watching its live spectrum on screen. Channel routing, band soloing, and headphone EQ adjust what you *hear* without corrupting your underlying *measurements*. When **Align** is applied, all pipelines seamlessly lock onto the time-aligned session copy.
@@ -194,6 +196,9 @@ In multi-file comparison, each track is analyzed natively at its decoded sample 
 * [x] **v0.6.1:** Optional live spectral centroid, spread and 85% rolloff ([details](doc/live-monitoring.md)).
 * [x] **v0.6.1:** A/B/C weighted RMS estimates in dBFS ([limits](doc/frequency-weighted-rms.md)).
 * [x] **v0.6.1:** Background analysis for F0, onset and harmonic timelines ([details](doc/background-analysis.md)).
+* [x] **v0.7.0:** Manual first-order Ambisonics monitoring for four-channel files, with Stereo/Binaural decode, order and normalization controls ([details](doc/foa-monitor.md)).
+* [x] **v0.7.0:** Raw multichannel Waveform/STFT/Edit views and as-is multichannel WAV export ([details](doc/raw-source-views.md)).
+* [x] **v0.7.0:** Offline analysis of the selected decode, plus reliable reloads, comparison loading and host-acknowledged WAV export.
 
 📋 [Release History](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [Request a Feature](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
@@ -226,6 +231,8 @@ We warmly welcome bug reports, DSP discussions, and Pull Requests!
 ## 📜 Credits & License
 
 Crafted with passion by **[Eps Acoustic Revolution Lab](https://github.com/Eps-Acoustic-Revolution-Lab)**, originally inspired by and building upon the Custom Editor foundation of [sukumo28/vscode-audio-preview](https://github.com/sukumo28/vscode-audio-preview).
+
+**Related project:** FOA binaural monitoring uses an Omnitone 1.3.0 script vendored from [jinnsjj/pano-player](https://github.com/jinnsjj/pano-player) — a panoramic video and spatial audio player for VS Code with live FOA PowerMap overlays (MIT). Thanks to its maintainers for the CSP-compatible build; see [third-party/omnitone/NOTICE.md](third-party/omnitone/NOTICE.md).
 
 **Core DSP & Rendering Technologies:**
 
