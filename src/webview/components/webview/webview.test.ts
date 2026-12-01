@@ -6,6 +6,7 @@ import {
   WebviewWriteWavMessage,
 } from "../../../message";
 import { IAudioDecoder } from "../../decoders/audioDecoderInterface";
+import StandaloneHostBridge from "../../bridge/standaloneHostBridge";
 import Webview from "./webview";
 import {
   waitVSCodeMessageForAction,
@@ -945,6 +946,106 @@ describe("webview single-file export wiring", () => {
       expect(status()?.textContent).toBe("Exported /w/fresh.wav");
     } finally {
       now.mockRestore();
+    }
+  });
+});
+
+describe("webview HostBridge & StandaloneHostBridge integration", () => {
+  const originalOffline = globalThis.OfflineAudioContext;
+
+  beforeAll(() => {
+    globalThis.OfflineAudioContext = function offline(
+      _channels: number,
+      _length: number,
+      rate: number,
+    ) {
+      return createAudioContext(rate);
+    } as unknown as typeof OfflineAudioContext;
+  });
+
+  afterAll(() => {
+    globalThis.OfflineAudioContext = originalOffline;
+  });
+
+  test("mounts with StandaloneHostBridge, reloads via loadSource without disposing bridge, and exports WAV", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const onWriteWav = jest.fn(async (req) => ({
+      path: `browser:${req.filename}`,
+    }));
+    const bridge = new StandaloneHostBridge({
+      source: {
+        kind: "bytes",
+        bytes: new Uint8Array([1, 2, 3, 4]),
+        fileName: "first.wav",
+      },
+      onWriteWav,
+    });
+    const disposeSpy = jest.spyOn(bridge, "dispose");
+
+    const createDecoder = jest.fn(async (fileData: Uint8Array) => {
+      const channels = fileData.length > 4 ? 2 : 1;
+      const length = 1024;
+      return {
+        numChannels: channels,
+        sampleRate: 44100,
+        fileSize: fileData.byteLength,
+        format: "s16",
+        encoding: "pcm_s16le",
+        bitDepth: 16,
+        duration: length / 44100,
+        samples: Array.from(
+          { length: channels },
+          () => new Float32Array(length),
+        ),
+        length,
+        readAudioInfo: () => {},
+        decode: () => {},
+        dispose: () => {},
+      } as IAudioDecoder;
+    });
+
+    const webview = new Webview(bridge, createAudioContext, createDecoder);
+    try {
+      await wait(30);
+      expect(
+        document.querySelector(
+          ".js-audioMeta-number_of_channel .audioMeta__value",
+        )?.textContent,
+      ).toBe("1 ch (mono)");
+      expect(
+        (document.getElementById("settingsFab") as HTMLButtonElement).disabled,
+      ).toBe(false);
+
+      // Reload with a second file via external StandaloneHostBridge.
+      bridge.loadSource({
+        kind: "bytes",
+        bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+        fileName: "second.wav",
+      });
+      await wait(30);
+      expect(disposeSpy).not.toHaveBeenCalled();
+      expect(
+        document.querySelector(
+          ".js-audioMeta-number_of_channel .audioMeta__value",
+        )?.textContent,
+      ).toBe("2 ch (stereo)");
+
+      // Exercise Edit & Export through StandaloneHostBridge.
+      document.querySelector<HTMLButtonElement>("#tabEdit")?.click();
+      await wait(10);
+      document
+        .querySelector<HTMLButtonElement>(".js-editExport-export")
+        ?.click();
+      await wait(30);
+      expect(onWriteWav).toHaveBeenCalledTimes(1);
+      expect(
+        document.querySelector(".js-editExport-status")?.textContent,
+      ).toMatch(/^Exported browser:/);
+    } finally {
+      webview.dispose();
+      // External bridge must remain owned by caller across WebView.dispose().
+      expect(disposeSpy).not.toHaveBeenCalled();
+      bridge.dispose();
     }
   });
 });

@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EAR Audio Preview — Standalone Demo</title>
+    <style>
+      :root {
+        --vscode-editor-background: #19191b;
+        --vscode-foreground: #e8e8ec;
+        --vscode-font-size: 13px;
+        --vscode-font-weight: 400;
+        --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, "Helvetica Neue", Arial, sans-serif;
+        --vscode-editor-font-size: 12px;
+        --vscode-editor-font-family: ui-monospace, "SF Mono", "Cascadia Code",
+          "Roboto Mono", Consolas, monospace;
+        --vscode-focusBorder: #7bc38a;
+        --vscode-descriptionForeground: #9a9aa4;
+        --vscode-textLink-foreground: #7bc38a;
+        --vscode-textLink-activeForeground: #a0ddb0;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--vscode-editor-background);
+        color: var(--vscode-foreground);
+        font-family: var(--vscode-font-family);
+        font-size: var(--vscode-font-size);
+      }
+
+      .demoToolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        padding: 8px 14px;
+        margin: 0;
+        background: #141416;
+        border-bottom: 1px solid #26262a;
+        flex: 0 0 auto;
+        z-index: 20;
+      }
+
+      .demoToolbar__brand {
+        font-weight: 600;
+        font-size: 12px;
+        letter-spacing: 0.03em;
+        color: #7bc38a;
+        white-space: nowrap;
+      }
+
+      .demoToolbar__group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .demoToolbar__label {
+        font-size: 11px;
+        color: #9a9aa4;
+        white-space: nowrap;
+      }
+
+      .demoToolbar button {
+        width: auto;
+        padding: 5px 10px;
+        font-size: 12px;
+        line-height: 1.2;
+        white-space: nowrap;
+        background: #222226;
+        color: #e8e8ec;
+        border: 1px solid #323238;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .demoToolbar button:hover {
+        background: #2c2c32;
+      }
+
+      .demoToolbar button.demoToolbar__primary {
+        background: rgba(92, 194, 72, 0.16);
+        border-color: rgba(92, 194, 72, 0.48);
+        color: #a4e396;
+      }
+
+      .demoToolbar button.demoToolbar__primary:hover {
+        background: rgba(92, 194, 72, 0.24);
+      }
+
+      .demoToolbar input[type="text"],
+      .demoToolbar input[type="url"] {
+        width: 210px;
+        padding: 4px 8px;
+        font-size: 12px;
+        background: #111113;
+        color: #e8e8ec;
+        border: 1px solid #323238;
+        border-radius: 6px;
+      }
+
+      .demoToolbar input[type="file"] {
+        display: none;
+      }
+
+      .demoToolbar__status {
+        margin-left: auto;
+        font-size: 12px;
+        color: #9a9aa4;
+        max-width: 360px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .demoToolbar__status--error {
+        color: #e67c73;
+      }
+
+      #root {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 0;
+        max-height: none;
+        position: relative;
+      }
+
+      .demoEmpty {
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+
+      .demoEmpty__card {
+        max-width: 520px;
+        padding: 28px 32px;
+        border-radius: 12px;
+        border: 1px dashed #34343a;
+        background: #151618;
+        text-align: center;
+      }
+
+      .demoEmpty__title {
+        margin: 0 0 8px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .demoEmpty__body {
+        margin: 0 0 16px;
+        color: #9a9aa4;
+        line-height: 1.5;
+      }
+
+      body.demo-dragover #root::after {
+        content: "Drop audio file to load";
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(17, 17, 19, 0.82);
+        border: 2px dashed #7bc38a;
+        font-size: 18px;
+        font-weight: 600;
+        color: #a4e396;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="demoToolbar">
+      <span class="demoToolbar__brand">EAR Audio Preview · Standalone</span>
+      <div class="demoToolbar__group">
+        <input
+          id="demoFileInput"
+          type="file"
+          accept=".wav,.mp3,.ogg,.aac,.flac,.opus,.m4a,.sph"
+        />
+        <button id="demoPickFileBtn" type="button">Open File…</button>
+        <button
+          id="demoLoad440Btn"
+          class="demoToolbar__primary"
+          type="button"
+        >
+          Load 440 Hz Stereo Test WAV
+        </button>
+      </div>
+      <div class="demoToolbar__group">
+        <label class="demoToolbar__label" for="demoUrlInput">URL</label>
+        <input
+          id="demoUrlInput"
+          type="url"
+          placeholder="https://…/sample.wav or /path/file.wav"
+        />
+        <button id="demoLoadUrlBtn" type="button">Load URL</button>
+      </div>
+      <div class="demoToolbar__group">
+        <label class="demoToolbar__label" for="demoAutoEqInput"
+          >AutoEq Base</label
+        >
+        <input
+          id="demoAutoEqInput"
+          type="url"
+          placeholder="https://autoeq.app"
+        />
+        <button id="demoSaveAutoEqBtn" type="button">Set</button>
+      </div>
+      <span
+        id="demoStatus"
+        class="demoToolbar__status"
+        role="status"
+        aria-live="polite"
+        >Ready — drop an audio file or load the 440 Hz test tone</span
+      >
+    </header>
+
+    <main id="root" data-ear-standalone="true">
+      <div class="demoEmpty">
+        <div class="demoEmpty__card">
+          <h1 class="demoEmpty__title">EAR Audio Preview (Browser Standalone)</h1>
+          <p class="demoEmpty__body">
+            Drop a WAV, MP3, OGG, FLAC, Opus, AAC, M4A, or SPH file anywhere on
+            this page, choose a local file, enter an audio URL, or click
+            <strong>Load 440 Hz Stereo Test WAV</strong> above.
+          </p>
+          <p class="demoEmpty__body">
+            STFT spectrogram, Live Spec, Loudness (F0/Onset), Edit &amp; Export
+            WAV, and Curve Correction run locally in your browser without a VS
+            Code host.
+          </p>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      window.__EAR_STANDALONE_AUTOSTART__ = false;
+    </script>
+    <script src="../../dist/audioPreview.js"></script>
+    <script>
+      (function () {
+        var AUTOEQ_STORAGE_KEY =
+          "earAudioPreview.standaloneDemo.autoEqBaseUrl.v1";
+        var DEFAULT_AUTOEQ_URL = "https://autoeq.app";
+
+        var fileInput = document.getElementById("demoFileInput");
+        var pickFileBtn = document.getElementById("demoPickFileBtn");
+        var load440Btn = document.getElementById("demoLoad440Btn");
+        var urlInput = document.getElementById("demoUrlInput");
+        var loadUrlBtn = document.getElementById("demoLoadUrlBtn");
+        var autoEqInput = document.getElementById("demoAutoEqInput");
+        var saveAutoEqBtn = document.getElementById("demoSaveAutoEqBtn");
+        var statusEl = document.getElementById("demoStatus");
+
+        var previewHandle = null;
+
+        function setStatus(message, isError) {
+          statusEl.textContent = message;
+          statusEl.classList.toggle(
+            "demoToolbar__status--error",
+            Boolean(isError),
+          );
+        }
+
+        function readSavedAutoEqBaseUrl() {
+          try {
+            var saved = window.localStorage.getItem(AUTOEQ_STORAGE_KEY);
+            return saved && saved.trim() ? saved.trim() : DEFAULT_AUTOEQ_URL;
+          } catch (_e) {
+            return DEFAULT_AUTOEQ_URL;
+          }
+        }
+
+        function saveAutoEqBaseUrl(value) {
+          var normalized = (value || "").trim() || DEFAULT_AUTOEQ_URL;
+          autoEqInput.value = normalized;
+          try {
+            window.localStorage.setItem(AUTOEQ_STORAGE_KEY, normalized);
+          } catch (_e) {
+            /* ignore storage restrictions */
+          }
+          if (previewHandle) {
+            previewHandle.setAutoEqBaseUrl(normalized);
+          }
+          setStatus("AutoEq base URL: " + normalized, false);
+          return normalized;
+        }
+
+        function make440HzStereoWavBlob(sampleRate, durationSec) {
+          var sr = sampleRate || 48000;
+          var dur = durationSec || 5;
+          var frames = Math.floor(sr * dur);
+          var channels = 2;
+          var buffer = new ArrayBuffer(44 + frames * channels * 2);
+          var view = new DataView(buffer);
+
+          function writeAscii(offset, text) {
+            for (var i = 0; i < text.length; i++) {
+              view.setUint8(offset + i, text.charCodeAt(i));
+            }
+          }
+
+          writeAscii(0, "RIFF");
+          view.setUint32(4, 36 + frames * channels * 2, true);
+          writeAscii(8, "WAVE");
+          writeAscii(12, "fmt ");
+          view.setUint32(16, 16, true);
+          view.setUint16(20, 1, true);
+          view.setUint16(22, channels, true);
+          view.setUint32(24, sr, true);
+          view.setUint32(28, sr * channels * 2, true);
+          view.setUint16(32, channels * 2, true);
+          view.setUint16(34, 16, true);
+          writeAscii(36, "data");
+          view.setUint32(40, frames * channels * 2, true);
+
+          for (var i = 0; i < frames; i++) {
+            var sample = Math.round(
+              Math.sin((2 * Math.PI * 440 * i) / sr) * 0.25 * 32767,
+            );
+            var offset = 44 + i * channels * 2;
+            view.setInt16(offset, sample, true);
+            view.setInt16(offset + 2, sample, true);
+          }
+          return new Blob([buffer], { type: "audio/wav" });
+        }
+
+        function loadSource(source, label) {
+          var api = window.EarAudioPreview;
+          if (!api || typeof api.createStandaloneAudioPreview !== "function") {
+            setStatus(
+              "dist/audioPreview.js not built — run `npm run webpack` first",
+              true,
+            );
+            return;
+          }
+          var baseUrl =
+            (autoEqInput.value || "").trim() || readSavedAutoEqBaseUrl();
+          setStatus("Loading " + label + "…", false);
+          if (!previewHandle) {
+            previewHandle = api.createStandaloneAudioPreview({
+              source: source,
+              autoEqBaseUrl: baseUrl,
+              onStatus: function (msg) {
+                setStatus(msg, false);
+              },
+              onError: function (msg) {
+                setStatus(msg, true);
+              },
+            });
+          } else {
+            previewHandle.setAutoEqBaseUrl(baseUrl);
+            previewHandle.loadSource(source);
+          }
+          setStatus("Loaded " + label, false);
+        }
+
+        autoEqInput.value = readSavedAutoEqBaseUrl();
+
+        pickFileBtn.addEventListener("click", function () {
+          fileInput.click();
+        });
+
+        fileInput.addEventListener("change", function () {
+          var file = fileInput.files && fileInput.files[0];
+          if (!file) {
+            return;
+          }
+          loadSource(
+            { kind: "blob", blob: file, fileName: file.name },
+            file.name,
+          );
+          fileInput.value = "";
+        });
+
+        load440Btn.addEventListener("click", function () {
+          var blob = make440HzStereoWavBlob(48000, 5);
+          loadSource(
+            {
+              kind: "blob",
+              blob: blob,
+              fileName: "test-440hz-stereo.wav",
+              fileExt: "wav",
+            },
+            "test-440hz-stereo.wav",
+          );
+        });
+
+        loadUrlBtn.addEventListener("click", function () {
+          var url = (urlInput.value || "").trim();
+          if (!url) {
+            setStatus("Enter an audio URL first", true);
+            return;
+          }
+          loadSource({ kind: "url", url: url }, url);
+        });
+
+        saveAutoEqBtn.addEventListener("click", function () {
+          saveAutoEqBaseUrl(autoEqInput.value);
+        });
+
+        autoEqInput.addEventListener("change", function () {
+          saveAutoEqBaseUrl(autoEqInput.value);
+        });
+
+        document.addEventListener("dragover", function (event) {
+          event.preventDefault();
+          document.body.classList.add("demo-dragover");
+        });
+
+        document.addEventListener("dragleave", function (event) {
+          if (event.relatedTarget === null) {
+            document.body.classList.remove("demo-dragover");
+          }
+        });
+
+        document.addEventListener("drop", function (event) {
+          event.preventDefault();
+          document.body.classList.remove("demo-dragover");
+          var file =
+            event.dataTransfer &&
+            event.dataTransfer.files &&
+            event.dataTransfer.files[0];
+          if (!file) {
+            return;
+          }
+          loadSource(
+            { kind: "blob", blob: file, fileName: file.name },
+            file.name,
+          );
+        });
+      })();
+    </script>
+  </body>
+</html>

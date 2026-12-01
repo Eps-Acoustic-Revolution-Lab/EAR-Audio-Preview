@@ -2,6 +2,10 @@ import "./webview.css";
 import "../liveMeters/liveMeters.css";
 import { EventType } from "../../events";
 import {
+  createPostMessageBridge,
+  type HostBridge,
+} from "../../bridge/hostBridge";
+import {
   ExtMessage,
   ExtMessageType,
   PostMessage,
@@ -90,6 +94,8 @@ function updateWorkspaceTabFocus(): void {
 export default class WebView extends Component {
   private _fileData: Uint8Array;
 
+  private readonly _bridge: HostBridge;
+  private readonly _ownsBridge: boolean;
   private _postMessage: PostMessage;
   private _rpc: PageRpcClient;
   private _wavWriter: WavWriterClient;
@@ -117,17 +123,21 @@ export default class WebView extends Component {
   private _editExportComponent: EditExportComponent | null = null;
 
   constructor(
-    postMessage: PostMessage,
+    bridgeOrPostMessage: HostBridge | PostMessage,
     createAudioContext: CreateAudioContext,
     createDecoder: CreateDecoder,
   ) {
     super();
-    this._postMessage = postMessage;
+    if (typeof bridgeOrPostMessage === "function") {
+      this._ownsBridge = true;
+      this._bridge = createPostMessageBridge(bridgeOrPostMessage);
+    } else {
+      this._ownsBridge = false;
+      this._bridge = bridgeOrPostMessage;
+    }
+    this._postMessage = (message) => this._bridge.postMessage(message);
     this._createAudioContext = createAudioContext;
     this._createDecoder = createDecoder;
-    this._register({
-      dispose: () => this._cancelDecodeProgressRaf(),
-    });
     this.initWebview();
   }
 
@@ -136,17 +146,16 @@ export default class WebView extends Component {
     // Any decoder still resolving belongs to the previous page.
     this._beginLoad();
     this._editExportComponent = null;
+    this._register({
+      dispose: () => this._cancelDecodeProgressRaf(),
+    });
     this._rpc = this._register(new PageRpcClient(this._postMessage));
     this._wavWriter = new WavWriterClient(this._rpc);
     this._fileData = undefined;
     this._transportFab = null;
     this._visualLoadProgress = 0;
 
-    this._addEventlistener(
-      window,
-      EventType.VSCODE_MESSAGE,
-      (e: MessageEvent<ExtMessage>) => this.onReceiveMessage(e.data),
-    );
+    this._register(this._bridge.onMessage((msg) => this.onReceiveMessage(msg)));
 
     const root = document.getElementById("root");
     root.innerHTML = `
@@ -438,12 +447,19 @@ export default class WebView extends Component {
     return { isCurrent: () => generation === this._loadGeneration };
   }
 
-  public dispose() {
+  private _teardownPage() {
     // Retire in-flight decoders so a late resolution cannot rebuild a page
     // whose DOM, services and AudioContext were already released.
     this._beginLoad();
     this._prepareForReplacement();
     super.dispose();
+  }
+
+  public dispose() {
+    this._teardownPage();
+    if (this._ownsBridge) {
+      this._bridge.dispose();
+    }
   }
 
   /**
@@ -587,7 +603,7 @@ export default class WebView extends Component {
       case ExtMessageType.RELOAD: {
         let teardownError: unknown;
         try {
-          this.dispose();
+          this._teardownPage();
         } catch (err) {
           // Teardown releases every resource before reporting, so a failing
           // disposer must not block the new page from initializing.
