@@ -58,11 +58,11 @@
 }
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ),
 .comparisonApp select:where(:not(.curveCorrectionOverlay__select)),
 .comparisonApp input:where(:not(.curveCorrectionOverlay__search)) {
@@ -156,11 +156,11 @@
 }
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ) {
   width: auto;
   background: var(--surface-2);
@@ -177,11 +177,11 @@
 }
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ):hover {
   color: var(--text-primary);
 }
@@ -206,46 +206,46 @@
 }
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ):hover,
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ):focus-visible,
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   )[aria-selected="true"],
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   )[aria-pressed="true"] {
   color: var(--text-primary);
   background: var(--surface-3);
 }
 .comparisonApp
   button:where(
-    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
-        .lmBandDeck__reset
-      ):not(.earSeg__btn):not(.curveCorrectionOverlay__drawerBtn):not(
-        .curveCorrectionOverlay__hudBtn
-      ):not(.curveCorrectionOverlay__apply)
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
   ):disabled {
   opacity: 0.4;
   cursor: default;

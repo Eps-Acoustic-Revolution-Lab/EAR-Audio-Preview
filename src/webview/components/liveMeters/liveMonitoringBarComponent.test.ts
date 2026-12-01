@@ -41,18 +41,136 @@ describe("liveMonitoringBarComponent", () => {
     bar.dispose();
   });
 
-  test("SW⇄LR selects swap mode (mutually exclusive with LR)", () => {
+  test("SW⇄LR toggles swap ↔ lr and updates stage data-active-mode", () => {
     const swapBtn = document.querySelector(
       ".js-lm-swap-mode",
     ) as HTMLButtonElement;
     const lrBtn = document.querySelector(".js-lm-lr") as HTMLButtonElement;
+    const stage = document.querySelector(".lmStage") as HTMLElement;
     expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
     click(swapBtn);
     expect(analyzeSettingsService.liveMonitoringMode).toBe("swap");
+    expect(stage.dataset.activeMode).toBe("swap");
     expect(swapBtn.classList.contains("earEqPill--active")).toBe(true);
     expect(lrBtn.classList.contains("earEqPill--active")).toBe(false);
-    click(lrBtn);
+    // Clicking swap again returns cleanly to normal stereo LR
+    click(swapBtn);
     expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
+    expect(stage.dataset.activeMode).toBe("lr");
+    expect(swapBtn.classList.contains("earEqPill--active")).toBe(false);
+    expect(lrBtn.classList.contains("earEqPill--active")).toBe(true);
+  });
+
+  test("clicking polar canvas zones selects Mid, Side, Left, Right, and toggles back to LR", () => {
+    const polar = document.querySelector(
+      ".js-lm-polarCanvas",
+    ) as HTMLCanvasElement;
+    expect(polar).toBeTruthy();
+    const rectSpy = jest.spyOn(polar, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 340,
+      height: 154,
+      right: 340,
+      bottom: 154,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    try {
+      const clickAt = (clientX: number, clientY: number) => {
+        polar.dispatchEvent(
+          new MouseEvent("pointerdown", { button: 0, clientX, clientY }),
+        );
+      };
+
+      // Center narrow beam (straight ahead, cx=170, cy=136 → y=60) → Mid
+      clickAt(170, 60);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("m");
+      // Clicking active Mid beam again restores full stereo LR
+      clickAt(170, 60);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
+
+      // Outer right lateral wing (deg ~ +75°, dx=+85, dy=20 → x=255, y=116) → Side
+      clickAt(255, 116);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("s");
+
+      // Left quadrant (deg ~ -38°, dx=-48, dy=62 → x=122, y=74) → Left
+      clickAt(122, 74);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("l");
+
+      // Right quadrant (deg ~ +38°, dx=+48, dy=62 → x=218, y=74) → Right
+      clickAt(218, 74);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("r");
+
+      // Bottom-center pivot hub (cx=170, cy=136 → y=126) → Stereo LR
+      clickAt(170, 126);
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  test("clicking directly inside a band on the band canvas toggles solo mask", () => {
+    analyzeSettingsService.resetMonitorBandSolo();
+    const canvas = document.querySelector(
+      ".js-lm-bandCanvas",
+    ) as HTMLCanvasElement;
+    const rectSpy = jest
+      .spyOn(canvas, "getBoundingClientRect")
+      .mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 340,
+        height: 102,
+        right: 340,
+        bottom: 102,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    try {
+      const edges = analyzeSettingsService.monitorBandEdgesHz;
+      const nyq = Math.floor(analyzeSettingsService.sampleRate / 2);
+      const lo = Math.log10(10);
+      const hi = Math.log10(nyq);
+      const freqToX = (f: number) =>
+        12 + ((Math.log10(f) - lo) / (hi - lo)) * (340 - 24);
+      // Geometric midpoint of band 2 (L-MID)
+      const midHz = Math.sqrt(edges[2] * edges[3]);
+      canvas.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          button: 0,
+          clientX: freqToX(midHz),
+          clientY: 50,
+        }),
+      );
+      expect(analyzeSettingsService.monitorBandSoloMask).toBe(1 << 2);
+      // Clicking the same band again mutes it back to full bandwidth (mask 0)
+      canvas.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          button: 0,
+          clientX: freqToX(midHz),
+          clientY: 50,
+        }),
+      );
+      expect(analyzeSettingsService.monitorBandSoloMask).toBe(0);
+
+      // When all 5 bands are set (mask === 31, visually identical FULL bypass),
+      // clicking Band 2 still consistently solos Band 2 rather than inverting it.
+      analyzeSettingsService.monitorBandSoloMask = 0b11111;
+      canvas.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          button: 0,
+          clientX: freqToX(midHz),
+          clientY: 50,
+        }),
+      );
+      expect(analyzeSettingsService.monitorBandSoloMask).toBe(1 << 2);
+      analyzeSettingsService.resetMonitorBandSolo();
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 
   test("band RESET clears solo mask and band active UI", () => {
@@ -176,6 +294,26 @@ describe("liveMonitoringBarComponent multichannel", () => {
       ).toBe(false);
       // Disabling is a UI statement only: the stereo preference is untouched.
       expect(analyzeSettingsService.requestedLiveMonitoringMode).toBe("lr");
+
+      // Direct polar canvas clicks are also ignored when multichannel locked.
+      const polar = document.querySelector(
+        ".js-lm-polarCanvas",
+      ) as HTMLCanvasElement;
+      jest.spyOn(polar, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 340,
+        height: 154,
+        right: 340,
+        bottom: 154,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      polar.dispatchEvent(
+        new MouseEvent("pointerdown", { button: 0, clientX: 170, clientY: 60 }),
+      );
+      expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
     } finally {
       bar.dispose();
       analyzeSettingsService.dispose();

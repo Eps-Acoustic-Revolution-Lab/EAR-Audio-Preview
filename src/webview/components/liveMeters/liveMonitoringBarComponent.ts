@@ -12,10 +12,9 @@ import EqMonitorStripComponent from "./eqMonitorStripComponent";
 import { FoaRouteBadgeComponent } from "./foaRouteBadgeComponent";
 import type { FoaRouteBadgeHost } from "./foaRouteBadgeComponent";
 import {
-  PIXEL_ICON_HEADPHONE,
-  PIXEL_ICON_SIDE_ARROWS,
+  PIXEL_ICON_RELOAD,
   PIXEL_ICON_SPEAKER_WAVES,
-  PIXEL_ICON_SWAP,
+  pixelIconSvg,
 } from "../../utils/pixelIcons";
 import {
   cancelPixelMatrixRipple,
@@ -23,12 +22,12 @@ import {
 } from "../../utils/pixelMatrixRipple";
 
 const MODE_LABELS: Record<LiveMonitoringMode, string> = {
-  lr: "STEREO L/R",
-  swap: "SWAPPED R⇄L",
-  l: "SOLO LEFT",
-  r: "SOLO RIGHT",
-  m: "MID SUM (L+R)",
-  s: "SIDE DIFF (L−R)",
+  lr: "STEREO",
+  swap: "SWAPPED",
+  l: "LEFT",
+  r: "RIGHT",
+  m: "MID",
+  s: "SIDE",
 };
 
 const BAND_SHORT_LABELS = ["SUB", "LOW", "L-MID", "H-MID", "HIGH"] as const;
@@ -36,9 +35,20 @@ const EDGE_MIN_HZ = 10;
 const EDGE_GAP_RATIO = 1.08;
 const EDGE_MIN_GAP_HZ = 5;
 const DECK_PAD_X = 12;
-const DECK_TOP_Y = 16;
-const DECK_BOT_Y = 56;
+const DECK_TOP_Y = 26;
+const DECK_BOT_Y = 82;
 const EDGE_HIT_PX = 9;
+const ANIM_DURATION_MS = 170;
+const MID_HALF_DEG = 18;
+const SIDE_MIN_DEG = 56;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function formatEdgeHz(hz: number): string {
   if (!Number.isFinite(hz)) {
@@ -71,6 +81,106 @@ function edgesMatchDefault(
   return true;
 }
 
+function drawRoundedCell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+/**
+ * Computes normalized activation [0..1] for a polar pixel at angle `deg`
+ * (-90 = far left, 0 = straight ahead, +90 = far right) under a given mode.
+ */
+function polarCellActivation(deg: number, mode: LiveMonitoringMode): number {
+  const absDeg = Math.abs(deg);
+  switch (mode) {
+    case "lr":
+    case "swap":
+      return 1;
+    case "m":
+      // Narrow vertical beam straight ahead
+      return absDeg <= MID_HALF_DEG ? 1 : 0;
+    case "s":
+      // Two lateral wings only
+      return absDeg >= SIDE_MIN_DEG ? 1 : 0;
+    case "l":
+      return deg <= -8 ? 1 : 0;
+    case "r":
+      return deg >= 8 ? 1 : 0;
+    default:
+      return 1;
+  }
+}
+
+function polarGeometry(
+  w: number,
+  h: number,
+): {
+  cx: number;
+  cy: number;
+  maxR: number;
+  minR: number;
+} {
+  const cx = w / 2;
+  const cy = h - 18;
+  const maxR = Math.max(36, Math.min(w / 2 - 52, cy - 22));
+  const minR = Math.min(20, maxR * 0.24);
+  return { cx, cy, maxR, minR };
+}
+
+/**
+ * Maps a pointer position on the 180° polar semicircle to its intuitive spatial
+ * monitoring zone:
+ *  - Bottom-center hub (dist < minR) → full stereo ("lr")
+ *  - Narrow top-center beam (|deg| <= MID_HALF_DEG) → Mid ("m")
+ *  - Outer lateral wings (|deg| >= SIDE_MIN_DEG) → Side ("s")
+ *  - Left / Right quadrants → Solo Left ("l") / Solo Right ("r")
+ */
+function hitPolarZone(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): LiveMonitoringMode | null {
+  const { cx, cy, maxR, minR } = polarGeometry(w, h);
+  const dx = x - cx;
+  const dy = cy - y; // positive upward
+  if (dy < -10) {
+    return null;
+  }
+  const dist = Math.hypot(dx, Math.max(0, dy));
+  if (dist > maxR + 14) {
+    return null;
+  }
+  if (dist < minR) {
+    return "lr";
+  }
+  const deg = (Math.atan2(dx, Math.max(0.001, dy)) * 180) / Math.PI;
+  const absDeg = Math.abs(deg);
+  if (absDeg <= MID_HALF_DEG) {
+    return "m";
+  }
+  if (absDeg >= SIDE_MIN_DEG) {
+    return "s";
+  }
+  return deg < 0 ? "l" : "r";
+}
+
 export default class LiveMonitoringBarComponent extends Component {
   constructor(
     rootSelector: string,
@@ -94,96 +204,70 @@ export default class LiveMonitoringBarComponent extends Component {
           <div class="lmStage" data-active-mode="lr">
             <div class="lmStage__head">
               <span class="lmStage__title">Channel Stage</span>
-              <span class="lmStage__readout js-lm-modeReadout">STEREO L/R</span>
+              <span class="lmStage__readout js-lm-modeReadout">STEREO</span>
             </div>
-            <div class="lmStage__canvasWrap">
-              <svg class="lmStage__svg" viewBox="0 0 340 118" aria-hidden="true">
-                <!-- Quantized sweet-spot reticle -->
-                <g class="lmStage__reticle">
-                  <line x1="170" y1="16" x2="170" y2="108" stroke-dasharray="2 4" />
-                  <line x1="68" y1="78" x2="272" y2="78" stroke-dasharray="2 4" />
-                  <rect x="148" y="56" width="44" height="44" rx="2" fill="none" stroke-dasharray="2 3" />
-                </g>
+            <div class="lmStage__polarWrap js-lm-polarWrap">
+              <canvas class="lmStage__polarCanvas js-lm-polarCanvas" width="340" height="154" aria-label="Interactive polar stereo monitoring stage"></canvas>
 
-                <!-- Left monitor beam + Pixelarticons speaker -->
-                <g class="lmStage__wave lmStage__wave--l">
-                  <line x1="88" y1="30" x2="148" y2="66" stroke-width="1.6" stroke-dasharray="3 3" />
-                  <g transform="translate(54, 14) scale(1.08)" fill="currentColor" stroke="none" shape-rendering="crispEdges">
-                    ${PIXEL_ICON_SPEAKER_WAVES}
-                  </g>
-                </g>
+              <div class="lmStage__speakers" aria-hidden="true">
+                <div class="lmStage__spk lmStage__spk--l">
+                  ${pixelIconSvg(PIXEL_ICON_SPEAKER_WAVES, "lmStage__spkIcon", 16)}
+                  <span class="lmStage__spkTag">L</span>
+                </div>
+                <div class="lmStage__spk lmStage__spk--r">
+                  ${pixelIconSvg(PIXEL_ICON_SPEAKER_WAVES, "lmStage__spkIcon lmStage__spkIcon--flip", 16)}
+                  <span class="lmStage__spkTag">R</span>
+                </div>
+              </div>
 
-                <!-- Right monitor beam + mirrored Pixelarticons speaker -->
-                <g class="lmStage__wave lmStage__wave--r">
-                  <line x1="252" y1="30" x2="192" y2="66" stroke-width="1.6" stroke-dasharray="3 3" />
-                  <g transform="translate(286, 14) scale(-1.08, 1.08)" fill="currentColor" stroke="none" shape-rendering="crispEdges">
-                    ${PIXEL_ICON_SPEAKER_WAVES}
-                  </g>
-                </g>
+              <button
+                type="button"
+                class="lmStage__swapBtn js-lm-mode js-lm-swap-mode"
+                title="Swap Left / Right channels"
+                aria-label="Swap Left and Right channels"
+                aria-pressed="false"
+              >
+                ${pixelIconSvg(PIXEL_ICON_RELOAD, "lmStage__swapIcon", 14)}
+              </button>
 
-                <!-- Swap cross-routing bridge (Pixelarticons switch) -->
-                <g class="lmStage__wave lmStage__wave--swap">
-                  <path d="M 88 20 Q 170 5 252 20" fill="none" stroke-width="1.4" stroke-dasharray="3 3" />
-                  <g transform="translate(159, 6) scale(0.92)" fill="currentColor" stroke="none" shape-rendering="crispEdges">
-                    ${PIXEL_ICON_SWAP}
-                  </g>
-                </g>
-
-                <!-- Mid center summing beam (L+R) -->
-                <g class="lmStage__wave lmStage__wave--m">
-                  <line x1="170" y1="36" x2="170" y2="62" stroke-width="2" />
-                  <rect x="167" y="45" width="6" height="6" fill="currentColor" stroke="none" />
-                </g>
-
-                <!-- Side lateral dipole arrows (Pixelarticons arrows-horizontal) -->
-                <g class="lmStage__wave lmStage__wave--s">
-                  <line x1="78" y1="78" x2="144" y2="78" stroke-width="1.5" stroke-dasharray="2 3" />
-                  <line x1="196" y1="78" x2="262" y2="78" stroke-width="1.5" stroke-dasharray="2 3" />
-                  <g transform="translate(118, 69) scale(0.75)" fill="currentColor" stroke="none" shape-rendering="crispEdges">
-                    ${PIXEL_ICON_SIDE_ARROWS}
-                  </g>
-                  <g transform="translate(204, 69) scale(0.75)" fill="currentColor" stroke="none" shape-rendering="crispEdges">
-                    ${PIXEL_ICON_SIDE_ARROWS}
-                  </g>
-                </g>
-
-                <!-- Center listener glyph (Pixelarticons headphone) -->
-                <g class="lmStage__headGlyph" transform="translate(154, 62) scale(1.33)" shape-rendering="crispEdges">
-                  ${PIXEL_ICON_HEADPHONE}
-                </g>
-              </svg>
-
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--swap js-lm-mode js-lm-swap-mode" title="Stereo, left/right outputs swapped">SW⇄LR</button>
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--l js-lm-mode js-lm-l" title="Solo L">L</button>
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--r js-lm-mode js-lm-r" title="Solo R">R</button>
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--m js-lm-mode js-lm-m" title="Mid (L+R)">M</button>
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--lr js-lm-mode js-lm-lr" title="Stereo">LR</button>
-              <button type="button" class="lmStage__hotspot lmStage__hotspot--s js-lm-mode js-lm-s" title="Side (L−R)">S</button>
+              <!-- Accessible semantic mode buttons mirroring polar canvas zones -->
+              <div class="lmStage__srControls">
+                <button type="button" class="lmStage__srBtn js-lm-mode js-lm-lr" title="Stereo">LR</button>
+                <button type="button" class="lmStage__srBtn js-lm-mode js-lm-l" title="Solo L">L</button>
+                <button type="button" class="lmStage__srBtn js-lm-mode js-lm-r" title="Solo R">R</button>
+                <button type="button" class="lmStage__srBtn js-lm-mode js-lm-m" title="Mid (L+R)">M</button>
+                <button type="button" class="lmStage__srBtn js-lm-mode js-lm-s" title="Side (L−R)">S</button>
+              </div>
             </div>
           </div>
 
           <div class="lmBandDeck">
             <div class="lmBandDeck__head">
               <span class="lmBandDeck__title">Bandpass &amp; Crossovers</span>
-              <span class="lmBandDeck__readout js-lm-bandReadout">FULL BAND</span>
-              <button type="button" class="lmBandDeck__reset js-lm-edges-reset" title="Reset crossover edges to default frequencies" hidden>EDGES</button>
-              <button type="button" class="lmBandDeck__reset js-lm-bands-reset" title="Clear band solo (full bandwidth)">RESET</button>
+              <span class="lmBandDeck__readout js-lm-bandReadout">FULL</span>
+              <button type="button" class="lmBandDeck__reset js-lm-edges-reset" title="Reset crossover edges" hidden>EDGES</button>
+              <button type="button" class="lmBandDeck__reset js-lm-bands-reset" title="Restore full bandwidth">RESET</button>
             </div>
             <div class="lmBandDeck__visual js-lm-bandVisual">
-              <canvas class="lmBandDeck__canvas js-lm-bandCanvas" width="336" height="74" aria-label="Interactive 5-band bandpass solo and draggable crossover edges"></canvas>
-              <span class="lmBandDeck__hint">Drag dividers to tune Hz · Click band to solo</span>
+              <canvas class="lmBandDeck__canvas js-lm-bandCanvas" width="340" height="102" aria-label="Interactive 5-band solo and draggable crossovers"></canvas>
             </div>
-            <div class="liveMonitoringBar__bands" role="group" aria-label="Monitor band solo">${BAND_SHORT_LABELS.map(
+            <!-- Accessible semantic band controls synchronized with canvas -->
+            <div class="lmBandDeck__srControls" role="group" aria-label="Monitor band solo">${BAND_SHORT_LABELS.map(
               (label, i) =>
-                `<button type="button" class="lmBand__cell js-lm-band" data-band="${i}" title="Band ${i + 1}: ${label}"><span class="lmBand__name">${label}</span><span class="lmBand__hz js-lm-bandHz-${i}"></span></button>`,
-            ).join("")}
-            </div>
+                `<button type="button" class="lmBand__srBtn js-lm-band" data-band="${i}" title="Band ${i + 1}: ${label}">${label}</button>`,
+            ).join("")}</div>
           </div>
         </div>
         <div id="eqMonitorStripMount" class="liveMonitoringBar__eqStrip"></div>
       </div>`;
 
     const stageEl = root.querySelector(".lmStage") as HTMLElement | null;
+    const polarWrapEl = root.querySelector(
+      ".js-lm-polarWrap",
+    ) as HTMLElement | null;
+    const polarCanvas = root.querySelector(
+      ".js-lm-polarCanvas",
+    ) as HTMLCanvasElement | null;
     const modeReadoutEl = root.querySelector(
       ".js-lm-modeReadout",
     ) as HTMLElement | null;
@@ -203,41 +287,425 @@ export default class LiveMonitoringBarComponent extends Component {
       ".js-lm-edges-reset",
     ) as HTMLButtonElement;
 
+    const modeButtons = Array.from(
+      root.querySelectorAll<HTMLButtonElement>(".js-lm-mode"),
+    );
+    const modeButtonMap: Record<LiveMonitoringMode, HTMLButtonElement | null> =
+      {
+        lr: root.querySelector(".js-lm-lr"),
+        swap: root.querySelector(".js-lm-swap-mode"),
+        l: root.querySelector(".js-lm-l"),
+        r: root.querySelector(".js-lm-r"),
+        m: root.querySelector(".js-lm-m"),
+        s: root.querySelector(".js-lm-s"),
+      };
+    const bandButtons = Array.from({ length: monitorBandCount }, (_, i) =>
+      root.querySelector<HTMLButtonElement>(`.js-lm-band[data-band="${i}"]`),
+    );
+
+    // ── Instrument 1: Polar Pixel-Matrix Stereo Field ────────────────────────
+    let polarW = 340;
+    let polarH = 154;
+    let currentMode: LiveMonitoringMode =
+      analyzeSettingsService.liveMonitoringMode;
+    let fromMode: LiveMonitoringMode = currentMode;
+    let hoverPolarZone: LiveMonitoringMode | null = null;
+    let polarAnimStart = 0;
+    let polarAnimT = 1;
+    let polarRaf = 0;
+
+    const stopPolarAnim = () => {
+      if (polarRaf !== 0) {
+        cancelAnimationFrame(polarRaf);
+        polarRaf = 0;
+      }
+    };
+
+    const drawPolarStage = () => {
+      if (!polarCanvas) {
+        return;
+      }
+      const ctx = polarCanvas.getContext("2d");
+      if (!ctx) {
+        return;
+      }
+      const cw = polarCanvas.clientWidth;
+      const ch = polarCanvas.clientHeight;
+      if (cw > 0 && ch > 0) {
+        polarW = cw;
+        polarH = ch;
+      }
+      const w = polarW;
+      const h = polarH;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pw = Math.max(1, Math.round(w * dpr));
+      const ph = Math.max(1, Math.round(h * dpr));
+      if (polarCanvas.width !== pw || polarCanvas.height !== ph) {
+        polarCanvas.width = pw;
+        polarCanvas.height = ph;
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const { cx, cy, maxR, minR } = polarGeometry(w, h);
+      const locked = !analyzeSettingsService.canUseSoloMonitoringModes;
+
+      // Subtle polar coordinate rings + baseline
+      ctx.strokeStyle = "rgba(130, 174, 148, 0.12)";
+      ctx.lineWidth = 1;
+      for (const frac of [0.54, 1.0]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxR * frac, Math.PI, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(cx - maxR - 4, cy + 0.5);
+      ctx.lineTo(cx + maxR + 4, cy + 0.5);
+      ctx.stroke();
+
+      // Subtle sector angle guide hairlines (-SIDE_MIN_DEG, -MID_HALF_DEG, +MID_HALF_DEG, +SIDE_MIN_DEG)
+      ctx.save();
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = "rgba(130, 174, 148, 0.14)";
+      for (const deg of [
+        -SIDE_MIN_DEG,
+        -MID_HALF_DEG,
+        MID_HALF_DEG,
+        SIDE_MIN_DEG,
+      ]) {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.moveTo(
+          cx + Math.cos(rad) * (minR + 2),
+          cy + Math.sin(rad) * (minR + 2),
+        );
+        ctx.lineTo(cx + Math.cos(rad) * maxR, cy + Math.sin(rad) * maxR);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Symmetric centered chunky rounded-pixel polar dot matrix inside 180° semicircle
+      const pitch = 9;
+      const cellSz = 6;
+      const cornerR = 1.7;
+      const t = polarAnimT;
+      const fullModeHover =
+        !locked &&
+        hoverPolarZone !== null &&
+        hoverPolarZone !== "lr" &&
+        (currentMode === "lr" || currentMode === "swap");
+
+      // Bucket cells by fill style for 4 batched fills without Path2D (JSDOM-safe)
+      const dimCells: number[] = [];
+      const hoverCells: number[] = [];
+      const midLitCells: number[] = [];
+      const brightLitCells: number[] = [];
+
+      const halfCols = Math.floor(maxR / pitch);
+      const maxRows = Math.floor(maxR / pitch);
+      for (let r = 1; r <= maxRows; r++) {
+        const dy = r * pitch - 3;
+        const py = cy - dy;
+        for (let c = -halfCols; c <= halfCols; c++) {
+          const dx = c * pitch;
+          const px = cx + dx;
+          const dist = Math.hypot(dx, dy);
+          if (dist < minR || dist > maxR - 2) {
+            continue;
+          }
+          const deg = (Math.atan2(dx, Math.max(0.001, dy)) * 180) / Math.PI;
+          const aFrom = polarCellActivation(deg, fromMode);
+          const aTo = polarCellActivation(deg, currentMode);
+          const active = aFrom + (aTo - aFrom) * t;
+          const isHoverPreview =
+            !locked &&
+            hoverPolarZone !== null &&
+            hoverPolarZone !== currentMode &&
+            polarCellActivation(deg, hoverPolarZone) > 0.5;
+
+          const rx = Math.round(px - cellSz / 2);
+          const ry = Math.round(py - cellSz / 2);
+
+          if (active >= 0.72) {
+            if (fullModeHover) {
+              if (isHoverPreview) {
+                brightLitCells.push(rx, ry);
+              } else {
+                hoverCells.push(rx, ry);
+              }
+            } else {
+              const rNorm = (dist - minR) / Math.max(1, maxR - minR);
+              const isBright =
+                currentMode === "m" ||
+                currentMode === "s" ||
+                rNorm > 0.68 ||
+                rNorm < 0.24;
+              if (isBright) {
+                brightLitCells.push(rx, ry);
+              } else {
+                midLitCells.push(rx, ry);
+              }
+            }
+          } else if (active > 0.2 || isHoverPreview) {
+            hoverCells.push(rx, ry);
+          } else {
+            dimCells.push(rx, ry);
+          }
+        }
+      }
+
+      const fillBucket = (
+        coords: number[],
+        style: string,
+        sz: number,
+        rad: number,
+        inset = 0,
+      ) => {
+        if (coords.length === 0) {
+          return;
+        }
+        ctx.beginPath();
+        for (let i = 0; i < coords.length; i += 2) {
+          drawRoundedCell(
+            ctx,
+            coords[i] + inset,
+            coords[i + 1] + inset,
+            sz,
+            sz,
+            rad,
+          );
+        }
+        ctx.fillStyle = style;
+        ctx.fill();
+      };
+
+      fillBucket(dimCells, "rgba(130, 152, 140, 0.14)", cellSz - 1, 1.4, 0.5);
+      fillBucket(hoverCells, "rgba(122, 206, 158, 0.36)", cellSz, cornerR);
+      fillBucket(midLitCells, "rgba(74, 178, 122, 0.74)", cellSz, cornerR);
+      fillBucket(brightLitCells, "#98ecc0", cellSz, cornerR);
+
+      // Swap crossing arc indicator when in SWAPPED mode
+      if (currentMode === "swap") {
+        ctx.save();
+        ctx.strokeStyle = "rgba(184, 246, 212, 0.82)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        const leftX = cx - maxR * 0.74;
+        const rightX = cx + maxR * 0.74;
+        const baseY = cy - 8;
+        ctx.beginPath();
+        ctx.moveTo(leftX, baseY);
+        ctx.quadraticCurveTo(cx, cy - maxR * 0.94, rightX, baseY);
+        ctx.stroke();
+        // Crisp directional arrowheads at both ends of the swap arc
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#b8f6d4";
+        ctx.beginPath();
+        ctx.moveTo(leftX - 2, baseY + 1);
+        ctx.lineTo(leftX + 5, baseY - 2);
+        ctx.lineTo(leftX + 1, baseY - 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(rightX + 2, baseY + 1);
+        ctx.lineTo(rightX - 5, baseY - 2);
+        ctx.lineTo(rightX - 1, baseY - 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Bottom-center listener pivot hub (click to restore full stereo LR)
+      const hubHovered = !locked && hoverPolarZone === "lr";
+      const hubLit =
+        currentMode === "lr" || currentMode === "swap" || hubHovered;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = "#0a0e0c";
+      ctx.fill();
+      ctx.strokeStyle = hubLit ? "#82dca9" : "rgba(164, 180, 170, 0.36)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = hubLit ? "#9ef2c4" : "rgba(164, 180, 170, 0.5)";
+      ctx.fillRect(Math.round(cx - 2), Math.round(cy - 6), 4, 4);
+
+      // Whisper-quiet peripheral scope scale marks (S · L · M · R · S) — purely scale indices
+      ctx.font = '600 8.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const scaleMarks: {
+        deg: number;
+        label: string;
+        mode: LiveMonitoringMode;
+      }[] = [
+        { deg: -74, label: "S", mode: "s" },
+        { deg: -37, label: "L", mode: "l" },
+        { deg: 0, label: "M", mode: "m" },
+        { deg: 37, label: "R", mode: "r" },
+        { deg: 74, label: "S", mode: "s" },
+      ];
+      for (const m of scaleMarks) {
+        const rad = ((m.deg - 90) * Math.PI) / 180;
+        const lx = cx + Math.cos(rad) * (maxR + 11);
+        const ly = cy + Math.sin(rad) * (maxR + 11);
+        const lit =
+          currentMode === m.mode || (!locked && hoverPolarZone === m.mode);
+        ctx.fillStyle = lit ? "#a8f2c8" : "rgba(154, 172, 162, 0.44)";
+        ctx.fillText(m.label, lx, ly);
+      }
+    };
+
+    const animatePolarTo = (nextMode: LiveMonitoringMode) => {
+      if (nextMode === currentMode) {
+        drawPolarStage();
+        return;
+      }
+      fromMode = currentMode;
+      currentMode = nextMode;
+      if (
+        prefersReducedMotion() ||
+        !polarCanvas ||
+        polarCanvas.clientWidth <= 0
+      ) {
+        stopPolarAnim();
+        polarAnimT = 1;
+        drawPolarStage();
+        return;
+      }
+      stopPolarAnim();
+      polarAnimStart = performance.now();
+      polarAnimT = 0;
+      const tick = (nowMs: number) => {
+        if (!polarCanvas.isConnected) {
+          polarRaf = 0;
+          return;
+        }
+        const raw = Math.min(
+          1,
+          Math.max(0, (nowMs - polarAnimStart) / ANIM_DURATION_MS),
+        );
+        polarAnimT = 1 - Math.pow(1 - raw, 3);
+        drawPolarStage();
+        if (raw < 1) {
+          polarRaf = requestAnimationFrame(tick);
+        } else {
+          polarRaf = 0;
+          fromMode = currentMode;
+          polarAnimT = 1;
+          drawPolarStage();
+        }
+      };
+      polarRaf = requestAnimationFrame(tick);
+    };
+
     const setModeActive = (mode: LiveMonitoringMode) => {
-      for (const b of root.querySelectorAll<HTMLButtonElement>(".js-lm-mode")) {
+      for (const b of modeButtons) {
         b.classList.remove("earEqPill--active");
         b.setAttribute("aria-pressed", "false");
       }
-      const map: Record<LiveMonitoringMode, string> = {
-        lr: ".js-lm-lr",
-        swap: ".js-lm-swap-mode",
-        l: ".js-lm-l",
-        r: ".js-lm-r",
-        m: ".js-lm-m",
-        s: ".js-lm-s",
-      };
-      const activeBtn = root.querySelector(map[mode]);
+      const activeBtn = modeButtonMap[mode];
       activeBtn?.classList.add("earEqPill--active");
       activeBtn?.setAttribute("aria-pressed", "true");
       if (stageEl) {
         stageEl.dataset.activeMode = mode;
       }
       if (modeReadoutEl) {
-        modeReadoutEl.textContent = MODE_LABELS[mode] ?? "STEREO L/R";
+        modeReadoutEl.textContent = MODE_LABELS[mode] ?? "STEREO";
       }
+      animatePolarTo(mode);
     };
 
-    const bandButtons = Array.from({ length: monitorBandCount }, (_, i) =>
-      root.querySelector<HTMLButtonElement>(`.js-lm-band[data-band="${i}"]`),
-    );
-    const bandHzSpans = Array.from({ length: monitorBandCount }, (_, i) =>
-      root.querySelector<HTMLElement>(`.js-lm-bandHz-${i}`),
-    );
+    if (polarCanvas) {
+      const getLocal = (e: PointerEvent | MouseEvent) => {
+        const r = polarCanvas.getBoundingClientRect();
+        const w = r.width > 0 ? r.width : polarW;
+        const h = r.height > 0 ? r.height : polarH;
+        return { x: e.clientX - r.left, y: e.clientY - r.top, w, h };
+      };
 
+      this._addEventlistener(polarCanvas, "pointermove", (e: PointerEvent) => {
+        if (!analyzeSettingsService.canUseSoloMonitoringModes) {
+          if (hoverPolarZone !== null) {
+            hoverPolarZone = null;
+            polarCanvas.style.cursor = "";
+            drawPolarStage();
+          }
+          return;
+        }
+        const { x, y, w, h } = getLocal(e);
+        const zone = hitPolarZone(x, y, w, h);
+        if (zone !== hoverPolarZone) {
+          hoverPolarZone = zone;
+          polarCanvas.style.cursor = zone ? "pointer" : "";
+          drawPolarStage();
+        }
+      });
+
+      this._addEventlistener(polarCanvas, "pointerleave", () => {
+        if (hoverPolarZone !== null) {
+          hoverPolarZone = null;
+          polarCanvas.style.cursor = "";
+          drawPolarStage();
+        }
+      });
+
+      this._addEventlistener(polarCanvas, "pointerdown", (e: PointerEvent) => {
+        if (
+          e.button !== 0 ||
+          !analyzeSettingsService.canUseSoloMonitoringModes
+        ) {
+          return;
+        }
+        const { x, y, w, h } = getLocal(e);
+        const zone = hitPolarZone(x, y, w, h);
+        if (!zone) {
+          return;
+        }
+        // Intuitive toggle: clicking an active L/R/M/S region returns to full stereo LR
+        const next: LiveMonitoringMode =
+          zone === "lr"
+            ? "lr"
+            : analyzeSettingsService.liveMonitoringMode === zone
+              ? "lr"
+              : zone;
+        analyzeSettingsService.liveMonitoringMode = next;
+      });
+
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => {
+          if (polarCanvas.clientWidth > 0 && polarCanvas.clientHeight > 0) {
+            drawPolarStage();
+          }
+        });
+        ro.observe(polarCanvas);
+        this._register({ dispose: () => ro.disconnect() });
+      }
+      this._register({
+        dispose: () => {
+          stopPolarAnim();
+          cancelPixelMatrixRipple(polarWrapEl);
+        },
+      });
+    }
+
+    // ── Instrument 2: Direct-Manipulation Bandpass & Crossovers Canvas ───────
     let dragEdgeIdx = -1;
     let hoverEdgeIdx = -1;
-    let cachedCanvasW = 336;
-    let cachedCanvasH = 74;
+    let hoverBandIdx = -1;
+    let cachedCanvasW = 340;
+    let cachedCanvasH = 102;
+    const bandAnim = new Float32Array(monitorBandCount).fill(1);
+    const bandTarget = new Float32Array(monitorBandCount).fill(1);
+    let bandRaf = 0;
+
+    const stopBandAnim = () => {
+      if (bandRaf !== 0) {
+        cancelAnimationFrame(bandRaf);
+        bandRaf = 0;
+      }
+    };
 
     const nyquistHz = () => {
       const sr = analyzeSettingsService.sampleRate;
@@ -274,13 +742,12 @@ export default class LiveMonitoringBarComponent extends Component {
       }
       const cw = bandCanvas.clientWidth;
       const ch = bandCanvas.clientHeight;
-      const isBrowserSized = cw > 0 && ch > 0;
-      const w = isBrowserSized ? cw : cachedCanvasW;
-      const h = isBrowserSized ? ch : cachedCanvasH;
-      if (isBrowserSized) {
+      if (cw > 0 && ch > 0) {
         cachedCanvasW = cw;
         cachedCanvasH = ch;
       }
+      const w = cachedCanvasW;
+      const h = cachedCanvasH;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.max(1, Math.round(w * dpr));
       const targetH = Math.max(1, Math.round(h * dpr));
@@ -296,151 +763,263 @@ export default class LiveMonitoringBarComponent extends Component {
         analyzeSettingsService.monitorBandEdgesHz,
         analyzeSettingsService.sampleRate,
       );
-      const mask = analyzeSettingsService.monitorBandSoloMask;
-      const bypass = monitorBandSoloBypassActive(mask);
       const topY = DECK_TOP_Y;
-      const botY = Math.max(topY + 20, Math.min(h - 16, DECK_BOT_Y));
+      const botY = Math.max(topY + 34, Math.min(h - 20, DECK_BOT_Y));
+      const bandH = botY - topY;
 
-      // Horizontal reference guides
-      ctx.strokeStyle = "rgba(215, 232, 222, 0.1)";
+      // Subtle reference baseline
+      ctx.strokeStyle = "rgba(180, 206, 192, 0.14)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(DECK_PAD_X, topY + 0.5);
-      ctx.lineTo(w - DECK_PAD_X, topY + 0.5);
       ctx.moveTo(DECK_PAD_X, botY + 0.5);
       ctx.lineTo(w - DECK_PAD_X, botY + 0.5);
       ctx.stroke();
 
-      // Five band trapezoids
+      // Five directly-clickable bands with chunky rounded pixel-matrix fill
+      // Default (full bandwidth) = ALL 5 LIT; soloed = lit bands bright, muted bands drop to floor!
+      const cellPitch = 7;
+      const cellSize = 4.5;
+
       for (let i = 0; i < monitorBandCount; i++) {
         const x0 = freqToX(edges[i], w);
         const x1 = freqToX(edges[i + 1], w);
         const span = Math.max(0, x1 - x0);
-        const skirt = Math.min(9, span * 0.24);
-        const active = !bypass && ((mask >> i) & 1) !== 0;
+        const skirt = Math.min(9, span * 0.22);
+        const litAmt = bandAnim[i]; // 0 = muted, 1 = lit
+        const isHovered =
+          hoverBandIdx === i && hoverEdgeIdx < 0 && dragEdgeIdx < 0;
 
+        // Animated band crest height (drops down smoothly when muted!)
+        const curTopY = botY - Math.max(8, bandH * (0.14 + 0.86 * litAmt));
+
+        // Build trapezoid clip path
+        ctx.save();
         ctx.beginPath();
-        if (bypass) {
-          ctx.moveTo(x0, botY);
-          ctx.lineTo(x0 + skirt * 0.45, topY + 5);
-          ctx.lineTo(x1 - skirt * 0.45, topY + 5);
-          ctx.lineTo(x1, botY);
-          ctx.closePath();
-          ctx.fillStyle = "rgba(164, 175, 169, 0.09)";
-          ctx.fill();
-          ctx.strokeStyle = "rgba(180, 196, 188, 0.46)";
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
-        } else if (active) {
-          ctx.moveTo(x0, botY);
-          ctx.lineTo(x0 + skirt, topY);
-          ctx.lineTo(x1 - skirt, topY);
-          ctx.lineTo(x1, botY);
-          ctx.closePath();
-          ctx.fillStyle = "rgba(76, 184, 126, 0.26)";
-          ctx.fill();
-          ctx.strokeStyle = "#82d9a8";
-          ctx.lineWidth = 1.6;
+        ctx.moveTo(x0 + 1, botY);
+        ctx.lineTo(x0 + skirt, curTopY);
+        ctx.lineTo(x1 - skirt, curTopY);
+        ctx.lineTo(x1 - 1, botY);
+        ctx.closePath();
+
+        // Soft interior tint
+        const fillAlpha = 0.04 + litAmt * (isHovered ? 0.22 : 0.16);
+        ctx.fillStyle = `rgba(74, 180, 124, ${fillAlpha.toFixed(3)})`;
+        ctx.fill();
+
+        // Clip rounded pixel-matrix cells cleanly inside the trapezoid (JSDOM-safe)
+        ctx.clip();
+        ctx.beginPath();
+        const startGx = Math.ceil((x0 + 2) / cellPitch) * cellPitch;
+        for (let gx = startGx; gx <= x1 - 3; gx += cellPitch) {
+          for (let gy = botY - 5; gy >= curTopY; gy -= cellPitch) {
+            drawRoundedCell(
+              ctx,
+              gx - cellSize / 2,
+              gy - cellSize / 2,
+              cellSize,
+              cellSize,
+              1.2,
+            );
+          }
+        }
+        const dotAlpha = 0.1 + litAmt * (isHovered ? 0.44 : 0.34);
+        ctx.fillStyle = `rgba(116, 214, 160, ${dotAlpha.toFixed(3)})`;
+        ctx.fill();
+        ctx.restore();
+
+        // Crisp luminous top crest + skirts
+        ctx.beginPath();
+        ctx.moveTo(x0 + 1, botY);
+        ctx.lineTo(x0 + skirt, curTopY);
+        ctx.lineTo(x1 - skirt, curTopY);
+        ctx.lineTo(x1 - 1, botY);
+        if (litAmt > 0.35) {
+          ctx.strokeStyle = isHovered
+            ? "#b4f6d2"
+            : `rgba(136, 224, 176, ${(0.45 + 0.5 * litAmt).toFixed(2)})`;
+          ctx.lineWidth = isHovered ? 1.8 : 1.5;
           ctx.stroke();
         } else {
-          ctx.moveTo(x0, botY);
-          ctx.lineTo(x0 + skirt, botY - 5);
-          ctx.lineTo(x1 - skirt, botY - 5);
-          ctx.lineTo(x1, botY);
-          ctx.closePath();
-          ctx.fillStyle = "rgba(124, 134, 128, 0.05)";
-          ctx.fill();
           ctx.save();
           ctx.setLineDash([2, 3]);
-          ctx.strokeStyle = "rgba(124, 134, 128, 0.3)";
+          ctx.strokeStyle = isHovered
+            ? "rgba(154, 214, 180, 0.65)"
+            : "rgba(132, 148, 140, 0.32)";
           ctx.lineWidth = 1.1;
           ctx.stroke();
           ctx.restore();
         }
 
-        // Band label inside wide enough bands
+        // Band label cleanly inside the band when wide enough
         if (span >= 32) {
-          ctx.font = '600 8.5px "JetBrains Mono", ui-monospace, monospace';
+          ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillStyle = active
-            ? "#e9f7ef"
-            : bypass
-              ? "rgba(204, 214, 208, 0.65)"
-              : "rgba(140, 150, 144, 0.42)";
-          ctx.fillText(
-            BAND_SHORT_LABELS[i],
-            (x0 + x1) / 2,
-            (topY + botY) / 2 + 2,
-          );
+          ctx.fillStyle =
+            litAmt > 0.5
+              ? "#eef9f2"
+              : isHovered
+                ? "rgba(210, 232, 220, 0.78)"
+                : "rgba(140, 154, 146, 0.42)";
+          const labelY =
+            litAmt > 0.4 ? (curTopY + botY) / 2 + 1 : topY + bandH * 0.44;
+          ctx.fillText(BAND_SHORT_LABELS[i], (x0 + x1) / 2, labelY);
         }
       }
 
-      // 6 draggable crossover handles + bottom Hz ticks
-      ctx.font = '500 8.5px "JetBrains Mono", ui-monospace, monospace';
-      ctx.textBaseline = "top";
-      let lastTickRight = -Infinity;
+      // 6 draggable crossover dividers + animated handles
       for (let i = 0; i < edges.length; i++) {
         const x = freqToX(edges[i], w);
         const lit = i === dragEdgeIdx || i === hoverEdgeIdx;
 
         // Vertical crossover stem
         ctx.save();
-        ctx.setLineDash(lit ? [] : [2, 2]);
-        ctx.strokeStyle = lit ? "#8fe6b5" : "rgba(190, 210, 198, 0.28)";
-        ctx.lineWidth = lit ? 1.5 : 1;
+        ctx.setLineDash(lit ? [] : [2, 3]);
+        ctx.strokeStyle = lit ? "#9cf0c2" : "rgba(190, 212, 200, 0.24)";
+        ctx.lineWidth = lit ? 1.6 : 1;
         ctx.beginPath();
-        ctx.moveTo(Math.round(x) + 0.5, topY - 4);
+        ctx.moveTo(Math.round(x) + 0.5, topY - 6);
         ctx.lineTo(Math.round(x) + 0.5, botY + 2);
         ctx.stroke();
         ctx.restore();
 
-        // Pixel square handle on top rail
-        const size = lit ? 7 : 5;
-        const hx = Math.round(x - size / 2);
-        const hy = Math.round(topY - 7 - (size - 5) / 2);
-        ctx.fillStyle = lit ? "#7dd8a5" : "#0b0e0d";
-        ctx.fillRect(hx, hy, size, size);
-        ctx.strokeStyle = lit ? "#e9f8ef" : "#5da87f";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(hx + 0.5, hy + 0.5, size - 1, size - 1);
+        // Rounded pixel divider handle on the top rail (clears floating Hz pill at y=1..15)
+        const hw = lit ? 8 : 6;
+        const hh = lit ? 8 : 6;
+        const hx = Math.round(x - hw / 2);
+        const hy = Math.round(topY - 9 - (hh - 6) / 2);
+        ctx.beginPath();
+        drawRoundedCell(ctx, hx, hy, hw, hh, 1.8);
+        ctx.fillStyle = lit ? "#8ce4b4" : "#0b0f0d";
+        ctx.fill();
+        ctx.strokeStyle = lit ? "#eefbf3" : "#62b587";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
 
-        // Non-overlapping Hz tick below baseline
-        const label = formatEdgeHz(edges[i]);
+      // Collision-free bottom frequency ticks (priority: active/lit → outer endpoints → interior)
+      ctx.font = '500 8.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textBaseline = "top";
+      const activeIdx = dragEdgeIdx >= 0 ? dragEdgeIdx : hoverEdgeIdx;
+      const tickInfos = edges.map((hz, i) => {
+        const x = freqToX(hz, w);
+        const label = formatEdgeHz(hz);
         const tw = label.length * 5.2;
-        const leftBound = x - tw / 2;
-        if (lit || leftBound > lastTickRight + 4 || i === edges.length - 1) {
-          ctx.fillStyle = lit ? "#e9f8ef" : "rgba(164, 178, 170, 0.72)";
-          ctx.textAlign =
-            i === 0 ? "left" : i === edges.length - 1 ? "right" : "center";
-          ctx.fillText(label, x, botY + 4);
-          lastTickRight = x + tw / 2;
+        const align: CanvasTextAlign =
+          i === 0 ? "left" : i === edges.length - 1 ? "right" : "center";
+        const left =
+          align === "left" ? x : align === "right" ? x - tw : x - tw / 2;
+        const right = left + tw;
+        return { i, x, label, align, left, right, lit: i === activeIdx };
+      });
+      const placed: Array<[number, number]> = [];
+      const tryPlace = (idx: number) => {
+        const info = tickInfos[idx];
+        if (!info) {
+          return;
+        }
+        const pad = 4;
+        for (const [l, r] of placed) {
+          if (info.left < r + pad && info.right > l - pad) {
+            return;
+          }
+        }
+        placed.push([info.left, info.right]);
+        ctx.fillStyle = info.lit ? "#eef9f2" : "rgba(164, 178, 170, 0.72)";
+        ctx.textAlign = info.align;
+        ctx.fillText(info.label, info.x, botY + 5);
+      };
+      if (activeIdx >= 0 && activeIdx < tickInfos.length) {
+        tryPlace(activeIdx);
+      }
+      tryPlace(0);
+      tryPlace(tickInfos.length - 1);
+      for (let i = 1; i < tickInfos.length - 1; i++) {
+        if (i !== activeIdx) {
+          tryPlace(i);
         }
       }
 
-      // Active drag/hover floating Hz pill
-      const activeIdx = dragEdgeIdx >= 0 ? dragEdgeIdx : hoverEdgeIdx;
+      // Live floating Hz badge while hovering/dragging a divider (y = 1..15, above handles)
       if (activeIdx >= 0 && activeIdx < edges.length) {
         const x = freqToX(edges[activeIdx], w);
         const text = `${Math.round(edges[activeIdx])} Hz`;
         ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-        const pillW = Math.max(44, text.length * 5.8 + 10);
+        const pillW = Math.max(46, text.length * 5.8 + 10);
         const pillH = 14;
         const px = Math.max(4, Math.min(w - pillW - 4, x - pillW / 2));
         const py = 1;
-        ctx.fillStyle = "rgba(8, 11, 9, 0.94)";
-        ctx.fillRect(px, py, pillW, pillH);
-        ctx.strokeStyle = "#6cc997";
+        ctx.beginPath();
+        drawRoundedCell(ctx, px, py, pillW, pillH, 3);
+        ctx.fillStyle = "rgba(8, 12, 10, 0.94)";
+        ctx.fill();
+        ctx.strokeStyle = "#72d49e";
         ctx.lineWidth = 1;
-        ctx.strokeRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1);
-        ctx.fillStyle = "#e8f7ee";
+        ctx.stroke();
+        ctx.fillStyle = "#eef9f2";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(text, px + pillW / 2, py + pillH / 2 + 0.5);
       }
     };
 
-    const syncBands = () => {
+    let bandAnimLastMs = 0;
+    const runBandAnim = () => {
+      if (
+        prefersReducedMotion() ||
+        !bandCanvas ||
+        bandCanvas.clientWidth <= 0
+      ) {
+        stopBandAnim();
+        for (let i = 0; i < monitorBandCount; i++) {
+          bandAnim[i] = bandTarget[i];
+        }
+        drawBandCanvas();
+        return;
+      }
+      if (bandRaf !== 0) {
+        return;
+      }
+      bandAnimLastMs = performance.now();
+      const step = (nowMs: number) => {
+        if (!bandCanvas.isConnected) {
+          bandRaf = 0;
+          return;
+        }
+        const dt = Math.min(64, Math.max(4, nowMs - bandAnimLastMs));
+        bandAnimLastMs = nowMs;
+        const alpha = 1 - Math.exp(-dt / 55);
+        let moving = false;
+        for (let i = 0; i < monitorBandCount; i++) {
+          const diff = bandTarget[i] - bandAnim[i];
+          if (Math.abs(diff) > 0.012) {
+            bandAnim[i] += diff * alpha;
+            moving = true;
+          } else {
+            bandAnim[i] = bandTarget[i];
+          }
+        }
+        drawBandCanvas();
+        if (moving) {
+          bandRaf = requestAnimationFrame(step);
+        } else {
+          bandRaf = 0;
+        }
+      };
+      bandRaf = requestAnimationFrame(step);
+    };
+
+    const toggleBand = (bandIdx: number) => {
+      if (
+        monitorBandSoloBypassActive(analyzeSettingsService.monitorBandSoloMask)
+      ) {
+        analyzeSettingsService.monitorBandSoloMask = 1 << bandIdx;
+      } else {
+        analyzeSettingsService.toggleMonitorBandSolo(bandIdx);
+      }
+    };
+
+    const syncBands = (instant = false) => {
       const mask = analyzeSettingsService.monitorBandSoloMask;
       const bypass = monitorBandSoloBypassActive(mask);
       const edges = sanitizeMonitorBandEdges(
@@ -451,30 +1030,29 @@ export default class LiveMonitoringBarComponent extends Component {
 
       for (let i = 0; i < monitorBandCount; i++) {
         const btn = bandButtons[i];
-        if (!btn) {
-          continue;
+        const soloLit = !bypass && ((mask >> i) & 1) !== 0;
+        // Default (bypass): ALL 5 bands lit visually; subset: only soloed bands lit
+        bandTarget[i] = bypass || soloLit ? 1 : 0;
+        if (instant) {
+          bandAnim[i] = bandTarget[i];
         }
-        const lit = !bypass && ((mask >> i) & 1) !== 0;
-        btn.classList.toggle("earEqPill--active", lit);
-        btn.setAttribute("aria-pressed", lit ? "true" : "false");
-        if (lit) {
+        if (btn) {
+          btn.classList.toggle("earEqPill--active", soloLit);
+          btn.setAttribute("aria-pressed", soloLit ? "true" : "false");
+        }
+        if (soloLit) {
           activeNames.push(BAND_SHORT_LABELS[i]);
-        }
-        const hzSpan = bandHzSpans[i];
-        if (hzSpan) {
-          const text = `${formatEdgeHz(edges[i])}–${formatEdgeHz(edges[i + 1])}`;
-          if (hzSpan.textContent !== text) {
-            hzSpan.textContent = text;
-          }
         }
       }
 
-      drawBandCanvas();
+      if (instant) {
+        drawBandCanvas();
+      } else {
+        runBandAnim();
+      }
 
       if (bandReadoutEl) {
-        bandReadoutEl.textContent = bypass
-          ? "FULL BAND"
-          : activeNames.join(" + ");
+        bandReadoutEl.textContent = bypass ? "FULL" : activeNames.join(" + ");
         bandReadoutEl.classList.toggle("lmBandDeck__readout--active", !bypass);
       }
       resetBandsBtn.classList.toggle("lmBandDeck__reset--dim", bypass);
@@ -484,31 +1062,79 @@ export default class LiveMonitoringBarComponent extends Component {
       );
     };
 
-    // Wire interactive crossover dragging & click-to-solo on the bandpass canvas
     if (bandCanvas) {
-      const getLocalX = (
+      const getLocal = (
         e: PointerEvent | MouseEvent,
-      ): { x: number; w: number } => {
+      ): { x: number; y: number; w: number; h: number } => {
         const rect = bandCanvas.getBoundingClientRect();
         const w = rect.width > 0 ? rect.width : cachedCanvasW;
-        return { x: e.clientX - rect.left, w };
+        const h = rect.height > 0 ? rect.height : cachedCanvasH;
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top, w, h };
       };
 
-      const findNearestEdge = (x: number, w: number): number => {
+      const findNearestEdge = (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+      ): number => {
+        const botY = Math.max(DECK_TOP_Y + 34, Math.min(h - 20, DECK_BOT_Y));
+        if (y > botY + 4) {
+          return -1;
+        }
         const edges = sanitizeMonitorBandEdges(
           analyzeSettingsService.monitorBandEdgesHz,
           analyzeSettingsService.sampleRate,
         );
+        const xs = edges.map((hz) => freqToX(hz, w));
         let best = -1;
-        let bestDist = EDGE_HIT_PX;
-        for (let i = 0; i < edges.length; i++) {
-          const d = Math.abs(x - freqToX(edges[i], w));
-          if (d <= bestDist) {
+        let bestDist = Infinity;
+        for (let i = 0; i < xs.length; i++) {
+          // Generous grab radius on the top handle rail; narrower below so narrow bands remain clickable
+          let hitRadius = EDGE_HIT_PX;
+          if (y >= DECK_TOP_Y) {
+            const leftSpan = i > 0 ? xs[i] - xs[i - 1] : Infinity;
+            const rightSpan = i < xs.length - 1 ? xs[i + 1] - xs[i] : Infinity;
+            hitRadius = Math.min(
+              EDGE_HIT_PX,
+              Math.max(4, Math.min(leftSpan, rightSpan) * 0.28),
+            );
+          }
+          const d = Math.abs(x - xs[i]);
+          if (d <= hitRadius && d < bestDist) {
             bestDist = d;
             best = i;
           }
         }
         return best;
+      };
+
+      const findBandAt = (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+      ): number => {
+        const botY = Math.max(DECK_TOP_Y + 34, Math.min(h - 20, DECK_BOT_Y));
+        if (
+          x < DECK_PAD_X ||
+          x > w - DECK_PAD_X ||
+          y < DECK_TOP_Y - 4 ||
+          y > botY + 2
+        ) {
+          return -1;
+        }
+        const edges = sanitizeMonitorBandEdges(
+          analyzeSettingsService.monitorBandEdgesHz,
+          analyzeSettingsService.sampleRate,
+        );
+        const hz = xToFreq(x, w);
+        for (let i = 0; i < monitorBandCount; i++) {
+          if (hz >= edges[i] && hz <= edges[i + 1]) {
+            return i;
+          }
+        }
+        return -1;
       };
 
       const applyDraggedEdge = (idx: number, x: number, w: number) => {
@@ -548,11 +1174,12 @@ export default class LiveMonitoringBarComponent extends Component {
         if (e.button !== 0) {
           return;
         }
-        const { x, w } = getLocalX(e);
-        const hit = findNearestEdge(x, w);
+        const { x, y, w, h } = getLocal(e);
+        const hit = findNearestEdge(x, y, w, h);
         if (hit >= 0) {
           dragEdgeIdx = hit;
           hoverEdgeIdx = hit;
+          hoverBandIdx = -1;
           if (typeof bandCanvas.setPointerCapture === "function") {
             try {
               bandCanvas.setPointerCapture(e.pointerId);
@@ -563,30 +1190,25 @@ export default class LiveMonitoringBarComponent extends Component {
           drawBandCanvas();
           return;
         }
-        // Clicked inside a band region -> toggle solo for that band directly
-        const edges = sanitizeMonitorBandEdges(
-          analyzeSettingsService.monitorBandEdgesHz,
-          analyzeSettingsService.sampleRate,
-        );
-        const hz = xToFreq(x, w);
-        for (let i = 0; i < monitorBandCount; i++) {
-          if (hz >= edges[i] && hz <= edges[i + 1]) {
-            analyzeSettingsService.toggleMonitorBandSolo(i);
-            break;
-          }
+        const band = findBandAt(x, y, w, h);
+        if (band >= 0) {
+          toggleBand(band);
         }
       });
 
       this._addEventlistener(bandCanvas, "pointermove", (e: PointerEvent) => {
-        const { x, w } = getLocalX(e);
+        const { x, y, w, h } = getLocal(e);
         if (dragEdgeIdx >= 0) {
           applyDraggedEdge(dragEdgeIdx, x, w);
           return;
         }
-        const nextHover = findNearestEdge(x, w);
-        if (nextHover !== hoverEdgeIdx) {
-          hoverEdgeIdx = nextHover;
-          bandCanvas.style.cursor = nextHover >= 0 ? "ew-resize" : "pointer";
+        const nextEdge = findNearestEdge(x, y, w, h);
+        const nextBand = nextEdge >= 0 ? -1 : findBandAt(x, y, w, h);
+        if (nextEdge !== hoverEdgeIdx || nextBand !== hoverBandIdx) {
+          hoverEdgeIdx = nextEdge;
+          hoverBandIdx = nextBand;
+          bandCanvas.style.cursor =
+            nextEdge >= 0 ? "ew-resize" : nextBand >= 0 ? "pointer" : "default";
           drawBandCanvas();
         }
       });
@@ -604,54 +1226,99 @@ export default class LiveMonitoringBarComponent extends Component {
           const rect = bandCanvas.getBoundingClientRect();
           const inside =
             e.type !== "pointercancel" &&
+            e.type !== "lostpointercapture" &&
             rect.width > 0 &&
+            rect.height > 0 &&
             e.clientX >= rect.left &&
             e.clientX <= rect.right &&
             e.clientY >= rect.top &&
             e.clientY <= rect.bottom;
           hoverEdgeIdx = inside
-            ? findNearestEdge(e.clientX - rect.left, rect.width)
+            ? findNearestEdge(
+                e.clientX - rect.left,
+                e.clientY - rect.top,
+                rect.width,
+                rect.height,
+              )
             : -1;
-          bandCanvas.style.cursor = hoverEdgeIdx >= 0 ? "ew-resize" : "pointer";
+          hoverBandIdx =
+            inside && hoverEdgeIdx < 0
+              ? findBandAt(
+                  e.clientX - rect.left,
+                  e.clientY - rect.top,
+                  rect.width,
+                  rect.height,
+                )
+              : -1;
+          bandCanvas.style.cursor =
+            hoverEdgeIdx >= 0
+              ? "ew-resize"
+              : hoverBandIdx >= 0
+                ? "pointer"
+                : "default";
           drawBandCanvas();
         }
       };
       this._addEventlistener(bandCanvas, "pointerup", endDrag);
       this._addEventlistener(bandCanvas, "pointercancel", endDrag);
+      this._addEventlistener(bandCanvas, "lostpointercapture", endDrag);
       this._addEventlistener(bandCanvas, "pointerleave", () => {
-        if (dragEdgeIdx < 0 && hoverEdgeIdx >= 0) {
+        if (dragEdgeIdx < 0 && (hoverEdgeIdx >= 0 || hoverBandIdx >= 0)) {
           hoverEdgeIdx = -1;
-          bandCanvas.style.cursor = "pointer";
+          hoverBandIdx = -1;
+          bandCanvas.style.cursor = "default";
           drawBandCanvas();
         }
       });
 
-      this._register({
-        dispose: () => cancelPixelMatrixRipple(bandVisualEl),
-      });
-
       if (typeof ResizeObserver !== "undefined") {
-        const ro = new ResizeObserver(() => drawBandCanvas());
+        const ro = new ResizeObserver(() => {
+          if (bandCanvas.clientWidth > 0 && bandCanvas.clientHeight > 0) {
+            drawBandCanvas();
+          }
+        });
         ro.observe(bandCanvas);
         this._register({ dispose: () => ro.disconnect() });
       }
+      this._register({
+        dispose: () => {
+          stopBandAnim();
+          cancelPixelMatrixRipple(bandVisualEl);
+        },
+      });
     }
 
     setModeActive(analyzeSettingsService.liveMonitoringMode);
-    syncBands();
+    syncBands(true);
 
-    const wireMode = (sel: string, mode: LiveMonitoringMode) => {
-      const btn = root.querySelector(sel) as HTMLButtonElement;
+    // Swap button toggles swap ↔ lr cleanly with pixel-matrix pulse
+    const swapBtn = modeButtonMap.swap;
+    if (swapBtn) {
+      this._addEventlistener(swapBtn, EventType.CLICK, () => {
+        const next: LiveMonitoringMode =
+          analyzeSettingsService.liveMonitoringMode === "swap" ? "lr" : "swap";
+        analyzeSettingsService.liveMonitoringMode = next;
+        triggerPixelMatrixRipple(polarWrapEl, {
+          direction: "outward",
+          durationMs: 240,
+        });
+      });
+    }
+
+    const wireMode = (mode: Exclude<LiveMonitoringMode, "swap">) => {
+      const btn = modeButtonMap[mode];
+      if (!btn) {
+        return;
+      }
       this._addEventlistener(btn, EventType.CLICK, () => {
         analyzeSettingsService.liveMonitoringMode = mode;
       });
     };
-    wireMode(".js-lm-lr", "lr");
-    wireMode(".js-lm-swap-mode", "swap");
-    wireMode(".js-lm-l", "l");
-    wireMode(".js-lm-r", "r");
-    wireMode(".js-lm-m", "m");
-    wireMode(".js-lm-s", "s");
+    wireMode("lr");
+    wireMode("l");
+    wireMode("r");
+    wireMode("m");
+    wireMode("s");
 
     this._addEventlistener(resetBandsBtn, EventType.CLICK, () => {
       analyzeSettingsService.resetMonitorBandSolo();
@@ -672,44 +1339,22 @@ export default class LiveMonitoringBarComponent extends Component {
     });
 
     for (let i = 0; i < monitorBandCount; i++) {
-      const btn = root.querySelector(
-        `.js-lm-band[data-band="${i}"]`,
-      ) as HTMLButtonElement;
+      const btn = bandButtons[i];
+      if (!btn) {
+        continue;
+      }
       this._addEventlistener(btn, EventType.CLICK, () => {
-        analyzeSettingsService.toggleMonitorBandSolo(i);
+        toggleBand(i);
       });
     }
 
-    this._addEventlistener(
-      analyzeSettingsService,
-      EventType.AS_UPDATE_LIVE_MONITORING_MODE,
-      (e: CustomEvent<{ value: LiveMonitoringMode }>) => {
-        setModeActive(e.detail.value);
-      },
-    );
-    this._addEventlistener(
-      analyzeSettingsService,
-      EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
-      () => syncBands(),
-    );
-    this._addEventlistener(
-      analyzeSettingsService,
-      EventType.AS_UPDATE_MONITOR_BAND_EDGES,
-      () => syncBands(),
-    );
-
     const stereoOnlyButtons = [
-      ".js-lm-swap-mode",
-      ".js-lm-l",
-      ".js-lm-r",
-      ".js-lm-m",
-      ".js-lm-s",
-    ]
-      .map(
-        (selector) =>
-          root.querySelector(`.js-lm-mode${selector}`) as HTMLButtonElement,
-      )
-      .filter(Boolean);
+      modeButtonMap.swap,
+      modeButtonMap.l,
+      modeButtonMap.r,
+      modeButtonMap.m,
+      modeButtonMap.s,
+    ].filter((b): b is HTMLButtonElement => Boolean(b));
     const baseTitles = new Map(
       stereoOnlyButtons.map((btn) => [btn, btn.title]),
     );
@@ -722,11 +1367,41 @@ export default class LiveMonitoringBarComponent extends Component {
           ? base
           : `${base} — unavailable for multichannel sources`;
       }
+      if (polarCanvas) {
+        polarCanvas.setAttribute("aria-disabled", allowed ? "false" : "true");
+        polarCanvas.title = allowed
+          ? ""
+          : "Stereo solo unavailable for multichannel sources";
+        if (!allowed) {
+          hoverPolarZone = null;
+          polarCanvas.style.cursor = "";
+        }
+      }
       root
         .querySelector(".liveMonitoringBar")
         ?.classList.toggle("liveMonitoringBar--multichannel", !allowed);
+      drawPolarStage();
     };
     syncSoloAvailability();
+
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_LIVE_MONITORING_MODE,
+      (e: CustomEvent<{ value: LiveMonitoringMode }>) => {
+        setModeActive(e.detail.value);
+        syncSoloAvailability();
+      },
+    );
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
+      () => syncBands(false),
+    );
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_MONITOR_BAND_EDGES,
+      () => syncBands(true),
+    );
 
     if (headphoneEqSettings && onOpenCurveCorrection) {
       this._register(
