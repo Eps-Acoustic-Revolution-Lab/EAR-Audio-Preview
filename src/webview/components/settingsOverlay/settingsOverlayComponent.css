@@ -1,4 +1,4 @@
-/* Centered settings overlay — aligned with keyboard shortcuts overlay */
+/* Centered settings overlay — translucent flat matte-black instrument dialog */
 
 .settingsOverlay {
   position: fixed;
@@ -25,24 +25,24 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(92vw, 680px);
-  max-height: 80vh;
-  background: linear-gradient(180deg, #16231b, #0e1611);
-  border: 1px solid #263d30;
+  width: min(94vw, 780px);
+  height: min(82vh, 560px);
+  max-height: 84vh;
+  background: rgba(10, 11, 11, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid #242827;
   border-radius: var(--r-3);
-  box-shadow:
-    var(--shadow-modal),
-    inset 0 1px 0 var(--edge-hi);
+  box-shadow: var(--shadow-modal);
   pointer-events: auto;
   overflow: hidden;
 }
 
 .settingsOverlay--animating .settingsOverlay__dialog {
   opacity: 0;
-  transform: scale(0.96);
+  transform: scale(0.97);
   transition:
-    opacity 150ms ease,
-    transform 150ms ease;
+    opacity 140ms ease,
+    transform 140ms ease;
 }
 
 .settingsOverlay--animating.settingsOverlay--open .settingsOverlay__dialog {
@@ -56,14 +56,61 @@
   justify-content: space-between;
   gap: 0.75rem;
   flex-shrink: 0;
-  padding: 1.25rem 1.5rem 0;
+  padding: 0.75rem 1rem;
+  background-color: rgba(8, 9, 9, 0.94);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  border-bottom: 1px solid var(--edge-line);
+}
+
+.settingsOverlay__titleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.settingsOverlay__paneBadge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  background: #080a09;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent-strong);
 }
 
 .settingsOverlay__title {
   margin: 0;
-  font-size: 15px;
+  font-family: var(--font-mono);
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settingsOverlay__headerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.settingsOverlay__shortcut {
+  padding: 2px 5px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--text-faint);
 }
 
 .settingsOverlay__close {
@@ -71,25 +118,30 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: none;
+  border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 1.25rem;
+  background-color: var(--surface-1);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  color: var(--text-secondary);
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
 }
 
 .settingsOverlay__close:hover {
-  background: var(--surface-3);
+  background-color: var(--surface-2);
+  border-color: #3a403d;
+  color: var(--text-primary);
 }
 
 .settingsOverlay__close:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .settingsOverlay__body {
@@ -98,7 +150,7 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 0.75rem 1.5rem 1.25rem;
+  padding: 0;
 }
 
 #settingTab {

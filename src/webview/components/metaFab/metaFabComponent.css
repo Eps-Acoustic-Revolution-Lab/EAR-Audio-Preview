@@ -24,11 +24,9 @@
   max-height: min(60vh, 420px);
   display: flex;
   flex-direction: column;
-  border: 1px solid #263d30;
+  border: 1px solid #242827;
   border-radius: var(--r-3);
-  box-shadow:
-    var(--shadow-popover),
-    inset 0 1px 0 var(--edge-hi);
+  box-shadow: var(--shadow-popover);
   pointer-events: auto;
   overflow: hidden;
   opacity: 0;
@@ -36,7 +34,7 @@
   transition:
     opacity var(--dur-1) var(--ease-swift),
     transform var(--dur-1) var(--ease-swift);
-  background: linear-gradient(180deg, #16231b, #0e1611);
+  background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
 }
 
@@ -50,15 +48,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.625rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background-color: rgba(8, 9, 9, 0.92);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
   border-bottom: 1px solid var(--edge-line);
   flex-shrink: 0;
 }
 
 .metaPopover__title {
   margin: 0;
-  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-primary);
 }
 
@@ -66,25 +70,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: none;
+  border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 1.125rem;
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
 
 .metaPopover__close:hover {
-  background: var(--surface-3);
+  background: var(--surface-2);
+  border-color: #3a403d;
+  color: var(--text-primary);
 }
 
 .metaPopover__close:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .metaPopover__body {

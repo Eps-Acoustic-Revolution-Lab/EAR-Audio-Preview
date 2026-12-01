@@ -34,25 +34,22 @@ export default class AnalyzeSettingsComponent extends Component {
     this._componentRoot.innerHTML = `
     <div class="analyzeSetting">
       <div class="workspacePaneSection workspacePaneSection--stft">
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Time Range</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
-              <span class="panelRow__label">Visible range</span>
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Viewport &amp; Axes</h3>
+            <span class="analyzeSetting__tag">TIME · WAVEFORM</span>
+          </header>
+          <div class="panelGrid">
+            <div class="panelRow panelRow--compact">
+              <span class="panelRow__label">Visible time range</span>
               <div class="panelRow__control panelRow__control--dual">
                 <span class="panelRow__field"><input class="js-analyzeSetting-minTime" type="number" step="0.1"><span class="panelRow__suffix">s</span></span>
                 <span class="panelRow__sep">–</span>
                 <span class="panelRow__field"><input class="js-analyzeSetting-maxTime" type="number" step="0.1"><span class="panelRow__suffix">s</span></span>
               </div>
             </div>
-          </div>
-        </div>
-
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Waveform</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
-              <span class="panelRow__label">Amplitude range</span>
+            <div class="panelRow panelRow--compact">
+              <span class="panelRow__label">Waveform amplitude</span>
               <div class="panelRow__control panelRow__control--dual">
                 <span class="panelRow__field"><input class="js-analyzeSetting-minAmplitude" type="number" step="0.1"></span>
                 <span class="panelRow__sep">–</span>
@@ -60,24 +57,27 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Spectrogram</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
-              <span class="panelRow__label">Visible</span>
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Spectrogram Engine</h3>
+            <span class="analyzeSetting__tag">STFT · FFT</span>
+          </header>
+          <div class="panelGrid">
+            <div class="panelRow panelRow--inlineToggle">
+              <span class="panelRow__label">Show spectrogram</span>
               <div class="panelRow__control">
                 <input class="js-analyzeSetting-spectrogramVisible" type="checkbox">
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--inlineToggle">
               <span class="panelRow__label">High resolution</span>
               <div class="panelRow__control">
                 <input class="js-analyzeSetting-highResolutionSpectrogram" type="checkbox">
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Window size</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-windowSize">
@@ -93,7 +93,7 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Window type</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-windowType">
@@ -104,7 +104,7 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">FFT backend</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-fftBackend">
@@ -113,7 +113,7 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Frequency scale</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-frequencyScale">
@@ -124,20 +124,28 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow js-hybridRatioRow">
+            <div class="panelRow panelRow--compact js-hybridRatioRow panelRow--span2">
               <span class="panelRow__label">Hybrid blend</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-hybridRatio" type="range" min="0" max="1" step="0.05">
                 <span class="panelRow__value js-analyzeSetting-hybridRatioLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Mel filter count</span>
               <div class="panelRow__control">
                 <input class="js-analyzeSetting-melFilterNum" type="number" step="10">
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
+              <span class="panelRow__label">Dynamic range</span>
+              <div class="panelRow__control panelRow__control--dual">
+                <span class="panelRow__field"><input class="js-analyzeSetting-spectrogramAmplitudeLow" type="number" step="10"><span class="panelRow__suffix">dB</span></span>
+                <span class="panelRow__sep">–</span>
+                <span class="panelRow__field"><input class="js-analyzeSetting-spectrogramAmplitudeHigh" type="number" step="10"><span class="panelRow__suffix">dB</span></span>
+              </div>
+            </div>
+            <div class="panelRow panelRow--compact panelRow--span2">
               <span class="panelRow__label">Frequency range</span>
               <div class="panelRow__control panelRow__control--dual">
                 <span class="panelRow__field"><input class="js-analyzeSetting-minFrequency" type="number" step="1000"><span class="panelRow__suffix">Hz</span></span>
@@ -145,30 +153,31 @@ export default class AnalyzeSettingsComponent extends Component {
                 <span class="panelRow__field"><input class="js-analyzeSetting-maxFrequency" type="number" step="1000"><span class="panelRow__suffix">Hz</span></span>
               </div>
             </div>
-            <div class="panelRow">
-              <span class="panelRow__label">Amplitude range</span>
-              <div class="panelRow__control panelRow__control--dual">
-                <span class="panelRow__field"><input class="js-analyzeSetting-spectrogramAmplitudeLow" type="number" step="10"><span class="panelRow__suffix">dB</span></span>
-                <span class="panelRow__sep">–</span>
-                <span class="panelRow__field"><input class="js-analyzeSetting-spectrogramAmplitudeHigh" type="number" step="10"><span class="panelRow__suffix">dB</span></span>
-              </div>
-            </div>
-            <div class="panelRow panelRow--stacked">
-              <span class="panelRow__label">Color map</span>
-              <div class="panelRow__control">
-                <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColorAxis" width="800" height="40"></canvas>
-                <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColor" width="100" height="5"></canvas>
-              </div>
+          </div>
+        </section>
+
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Color Map</h3>
+            <span class="analyzeSetting__tag">INTENSITY SCALE</span>
+          </header>
+          <div class="panelRow panelRow--stacked">
+            <div class="panelRow__control analyzeSetting__colorBarStack">
+              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColorAxis" width="800" height="40"></canvas>
+              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColor" width="100" height="5"></canvas>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
       <div class="workspacePaneSection workspacePaneSection--live">
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Analysis</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Spectral Analysis</h3>
+            <span class="analyzeSetting__tag">LIVE ENGINE</span>
+          </header>
+          <div class="panelGrid">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">FFT size</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-liveAnalysisFftSize">
@@ -179,7 +188,7 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Spectrum mode</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-liveSpectrumMode">
@@ -188,8 +197,8 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
-              <span class="panelRow__label">CQT LF res</span>
+            <div class="panelRow panelRow--compact">
+              <span class="panelRow__label">CQT LF resolution</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-liveCqtLfRes">
                   <option value="40">40 Hz</option>
@@ -198,7 +207,7 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Spectrum tilt</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-liveSpectrumTilt">
@@ -211,12 +220,15 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Sound Field</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Sound Field</h3>
+            <span class="analyzeSetting__tag">GONIOMETER</span>
+          </header>
+          <div class="panelGrid">
+            <div class="panelRow panelRow--compact panelRow--span2">
               <span class="panelRow__label">Mode</span>
               <div class="panelRow__control">
                 <select class="js-analyzeSetting-liveSoundFieldMode">
@@ -226,21 +238,21 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Polar level gate</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarLevelGatePct" type="range" min="0" max="100" step="1">
                 <span class="panelRow__value js-analyzeSetting-livePolarLevelGatePctLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Sample radius γ</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarSampleRadiusGamma" type="range" min="0.5" max="2" step="0.05">
                 <span class="panelRow__value js-analyzeSetting-livePolarSampleRadiusGammaLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact panelRow--span2">
               <span class="panelRow__label">Fill brightness</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarSampleFillBrightnessPct" type="range" min="0" max="50" step="1">
@@ -248,33 +260,36 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Dynamics</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow">
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Ballistics &amp; Dynamics</h3>
+            <span class="analyzeSetting__tag">DECAY · HOLD</span>
+          </header>
+          <div class="panelGrid">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Sound field release</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarFieldReleaseDbPerSec" type="range" min="${liveReleaseDbpsMin}" max="${liveReleaseDbpsMax}" step="0.5">
                 <span class="panelRow__value js-analyzeSetting-livePolarFieldReleaseDbPerSecLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Spectrum release</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-liveSpectrumReleaseDbPerSec" type="range" min="${liveReleaseDbpsMin}" max="${liveReleaseDbpsMax}" step="0.5">
                 <span class="panelRow__value js-analyzeSetting-liveSpectrumReleaseDbPerSecLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Peak hold</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-liveSpectrumPeakHoldSec" type="range" min="${liveSpectrumPeakHoldSecMin}" max="${liveSpectrumPeakHoldSecMax}" step="0.05">
                 <span class="panelRow__value js-analyzeSetting-liveSpectrumPeakHoldSecLabel"></span>
               </div>
             </div>
-            <div class="panelRow">
+            <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Level meter release</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-liveLevelMeterReleaseDbPerSec" type="range" min="${liveReleaseDbpsMin}" max="${liveReleaseDbpsMax}" step="0.5">
@@ -282,29 +297,27 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
       <div class="workspacePaneSection workspacePaneSection--edit">
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Edit &amp; Export</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow panelRow--stacked">
-              <p class="panelRow__hint workspacePaneSection__editHint">Region selection, channel conversion, filters, and WAV export are available in the <strong>Edit &amp; Export</strong> workspace tab.</p>
-            </div>
-          </div>
-        </div>
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Edit &amp; Export</h3>
+            <span class="analyzeSetting__tag">WORKSPACE PANE</span>
+          </header>
+          <p class="panelRow__hint workspacePaneSection__editHint">Region selection, channel conversion, filters, and WAV export are configured directly in the <strong>Edit &amp; Export</strong> workspace tab. Use the left rail for global Filters &amp; Safety or Monitor Bands.</p>
+        </section>
       </div>
 
       <div class="workspacePaneSection workspacePaneSection--loudness">
-        <div class="panelGroup">
-          <h3 class="panelGroup__title">Loudness</h3>
-          <div class="panelGroup__items">
-            <div class="panelRow panelRow--stacked">
-              <p class="panelRow__hint">Loudness analysis uses ITU-R BS.1770 metering. No additional settings.</p>
-            </div>
-          </div>
-        </div>
+        <section class="panelCard">
+          <header class="panelCard__head">
+            <h3 class="panelCard__title">Loudness</h3>
+            <span class="analyzeSetting__tag">ITU-R BS.1770</span>
+          </header>
+          <p class="panelRow__hint">Loudness analysis uses calibrated ITU-R BS.1770 / EBU R128 metering with no view-specific overrides. Use the left rail for global Filters &amp; Safety or Monitor Bands.</p>
+        </section>
       </div>
     </div>
     `;

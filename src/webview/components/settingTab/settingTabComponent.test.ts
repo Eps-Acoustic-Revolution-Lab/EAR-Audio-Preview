@@ -89,4 +89,40 @@ describe("settingTabComponent", () => {
       }),
     );
   });
+
+  test("left category rail switches sections and lights status dot when filters are active", () => {
+    const root = document.querySelector(".settingTab") as HTMLElement;
+    const crossoverNav = document.querySelector(
+      '.js-settingsNav[data-section="crossover"]',
+    ) as HTMLButtonElement;
+    const playbackDot = document.querySelector(
+      ".js-settingsNavDot-playback",
+    ) as HTMLElement;
+
+    setActiveWorkspacePane("stft");
+    expect(root.dataset.settingsSection).toBe("view");
+
+    crossoverNav.click();
+    expect(root.dataset.settingsSection).toBe("crossover");
+    expect(crossoverNav.classList.contains("settingTab__navItem--active")).toBe(
+      true,
+    );
+
+    const prevHp = analyzeSettingsService.hearingProtectionEnabled;
+    analyzeSettingsService.hearingProtectionEnabled = false;
+    playerSettingService.enableHpf = false;
+    playerSettingService.enableLpf = false;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      false,
+    );
+    playerSettingService.enableHpf = true;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      true,
+    );
+    playerSettingService.enableHpf = false;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      false,
+    );
+    analyzeSettingsService.hearingProtectionEnabled = prevHp;
+  });
 });

@@ -1,30 +1,30 @@
 /* ── CSS custom properties for live meter color theming ───────────────────── */
 :root {
-  --meter-bg: #080d0a;
-  --meter-green: #42cf84;
-  --meter-yellow: #e8b84d;
-  --meter-red: #e86464;
-  --meter-rms-alpha: 0.8;
-  --meter-peak-hold-color: #e4f3ea;
-  --meter-clip-color: #e86464;
-  --meter-clip-clear-color: #192920;
-  --meter-scale-color: rgba(162, 198, 178, 0.65);
+  --meter-bg: #070808;
+  --meter-green: #3ca86e;
+  --meter-yellow: #c9a24b;
+  --meter-red: #cf5c5c;
+  --meter-rms-alpha: 0.78;
+  --meter-peak-hold-color: #e4ebe7;
+  --meter-clip-color: #cf5c5c;
+  --meter-clip-clear-color: #181c1a;
+  --meter-scale-color: rgba(164, 178, 170, 0.65);
   --meter-col-width: 0px;
 
-  --gonioMeter-bg: #090e0b;
-  --gonioMeter-grid: rgba(66, 207, 132, 0.14);
-  --gonioMeter-axis: rgba(138, 228, 178, 0.3);
-  --gonioMeter-point: #42cf84;
-  --gonioMeter-beam-inphase: rgba(66, 207, 132, 0.85);
-  --gonioMeter-beam-oophase: rgba(232, 184, 77, 0.85);
-  --gonioMeter-corr-negative: #e86464;
-  --gonioMeter-corr-positive: #42cf84;
+  --gonioMeter-bg: #070808;
+  --gonioMeter-grid: rgba(210, 226, 217, 0.1);
+  --gonioMeter-axis: rgba(180, 216, 196, 0.28);
+  --gonioMeter-point: #3ca86e;
+  --gonioMeter-beam-inphase: rgba(60, 168, 110, 0.82);
+  --gonioMeter-beam-oophase: rgba(201, 162, 75, 0.82);
+  --gonioMeter-corr-negative: #cf5c5c;
+  --gonioMeter-corr-positive: #3ca86e;
 
-  --spectrum-bg: #090e0b;
-  --spectrum-grid: rgba(66, 207, 132, 0.13);
-  --spectrum-fill-top: rgba(66, 207, 132, 0.42);
-  --spectrum-fill-bottom: rgba(23, 110, 66, 0.1);
-  --spectrum-line: #6ee8a8;
+  --spectrum-bg: #070808;
+  --spectrum-grid: rgba(210, 226, 217, 0.095);
+  --spectrum-fill-top: rgba(60, 168, 110, 0.34);
+  --spectrum-fill-bottom: rgba(24, 84, 52, 0.08);
+  --spectrum-line: #6dc495;
 
   --live-col-width: 0px;
   --live-split-ratio: 0.5;
@@ -60,10 +60,12 @@
   min-width: 0;
   box-sizing: border-box;
   gap: 4px;
-  padding: 2px 8px 2px 6px;
-  min-height: 28px;
+  padding: 3px 8px 3px 6px;
+  min-height: 30px;
   border-bottom: 1px solid var(--edge-line);
-  background: var(--chrome-bg);
+  background-color: var(--chrome-bg);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
   overflow: hidden;
 }
 
@@ -132,15 +134,18 @@
 
 .workspaceChrome__meterToggle--on,
 .workspaceChrome__meterToggle--on:hover {
-  color: var(--accent-strong);
-  background: var(--accent-dim);
-  border-color: rgba(92, 194, 72, 0.45); /* static fallback (Chromium <111) */
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: #edf5f0;
+  background-color: #090b0a;
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .workspaceChrome__meterToggle:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .workspaceChrome__settingsBtn {
@@ -157,7 +162,8 @@
   border: 1px solid transparent;
   border-radius: var(--r-2);
   background: transparent;
-  color: var(--text-primary);
+  background-image: none;
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: center;
 }
@@ -168,12 +174,24 @@
 }
 
 .workspaceChrome__settingsBtn:hover {
-  background: var(--surface-3);
+  background-color: var(--surface-2);
+  border-color: var(--edge-line);
+  color: var(--text-primary);
+}
+
+.workspaceChrome__settingsBtn[aria-expanded="true"] {
+  background-color: #090b0a;
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  color: #edf5f0;
 }
 
 .workspaceChrome__settingsBtn:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 #graphDeck {

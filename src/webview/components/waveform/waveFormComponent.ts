@@ -77,7 +77,7 @@ export default class WaveFormComponent {
     canvas.style.height = `${height}px`;
     const context = canvas.getContext("2d");
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const waveColor = appearance.color ?? "#36a86c";
+    const waveColor = appearance.color ?? "#2f8a5c";
     context.fillStyle = waveColor;
     context.strokeStyle = waveColor;
     componentRoot.appendChild(canvas);

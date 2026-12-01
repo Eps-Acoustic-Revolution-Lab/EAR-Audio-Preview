@@ -21,26 +21,26 @@
   pointer-events: auto;
 }
 
+/* Flat translucent matte-black modal — zero panel glow, zero gradient */
 .curveCorrectionOverlay__dialog {
   position: relative;
   width: min(92vw, 720px);
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  padding: 1.25rem 1.5rem;
-  background: linear-gradient(180deg, #16231b, #0e1611);
-  border: 1px solid #263d30;
+  padding: 0;
+  background: rgba(10, 11, 11, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid #242827;
   border-radius: var(--r-3);
-  box-shadow:
-    var(--shadow-modal),
-    inset 0 1px 0 var(--edge-hi);
+  box-shadow: var(--shadow-modal);
   pointer-events: auto;
   overflow: hidden;
   opacity: 0;
-  transform: scale(0.96);
+  transform: scale(0.97);
   transition:
-    opacity 150ms ease,
-    transform 150ms ease;
+    opacity 140ms ease,
+    transform 140ms ease;
 }
 
 .curveCorrectionOverlay--open .curveCorrectionOverlay__dialog {
@@ -53,30 +53,51 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  padding: 0.75rem 1.1rem;
+  background-color: rgba(8, 9, 9, 0.94);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  border-bottom: 1px solid var(--edge-line);
 }
 
 .curveCorrectionOverlay__title {
   margin: 0;
-  font-size: 15px;
+  font-family: var(--font-mono);
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-primary);
 }
 
 .curveCorrectionOverlay__close {
-  width: 2rem;
-  height: 2rem;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 1.25rem;
+  background-color: var(--surface-1);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1;
   cursor: pointer;
+}
+
+.curveCorrectionOverlay__close:hover {
+  background-color: var(--surface-2);
+  border-color: #3a403d;
+  color: var(--text-primary);
 }
 
 .curveCorrectionOverlay__body {
   overflow-y: auto;
   min-height: 0;
+  padding: 1rem 1.15rem 1.15rem;
 }
 
 .curveCorrectionOverlay__combobox {
@@ -88,19 +109,21 @@
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.875rem;
+  padding: 0.4rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
   line-height: 1.4;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  box-shadow: var(--well-inset);
+  box-shadow: none;
   color: var(--text-primary);
 }
 
 .curveCorrectionOverlay__search:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .curveCorrectionOverlay__search::placeholder {
@@ -119,9 +142,11 @@
   padding: 0;
   border: none;
   background: transparent;
+  background-image: none;
   color: var(--accent-strong);
-  font-size: 0.8125rem;
-  font-family: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
   line-height: 1.4;
   cursor: pointer;
   text-align: inherit;
@@ -134,7 +159,7 @@
 
 .curveCorrectionOverlay__import:focus-visible {
   outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .curveCorrectionOverlay__list {
@@ -150,7 +175,7 @@
   list-style: none;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: var(--surface-2);
+  background: #0b0c0c;
   box-shadow: var(--shadow-popover);
 }
 
@@ -163,28 +188,29 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 0.55rem;
   cursor: pointer;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: var(--text-primary);
 }
 
 .curveCorrectionOverlay__listItem:hover,
 .curveCorrectionOverlay__listItem--active {
-  background: rgba(42, 42, 46, 0.8); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--surface-3) 80%, transparent);
+  background: var(--surface-2);
 }
 
 .curveCorrectionOverlay__badge {
   flex-shrink: 0;
-  padding: 0.1rem 0.35rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  padding: 0.1rem 0.4rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.06em;
   border-radius: var(--r-1);
-  color: var(--text-primary);
-  background: var(--surface-3);
+  border: 1px solid var(--edge-line);
+  color: var(--text-secondary);
+  background: var(--surface-0);
 }
 
 .curveCorrectionOverlay__canvas {
@@ -205,9 +231,17 @@
   margin-top: 0.75rem;
 }
 
+.curveCorrectionOverlay__actions .js-cc-apply {
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  background-color: #090b0a;
+  color: #edf5f0;
+}
+
 .curveCorrectionOverlay__status {
   margin: 0.35rem 0 0;
-  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   min-height: 1.2em;
 }

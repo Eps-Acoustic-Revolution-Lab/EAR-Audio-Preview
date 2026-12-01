@@ -20,15 +20,14 @@
   cursor: not-allowed;
 }
 
+/* Flat matte-black outer housing — zero bevel, zero resting panel glow */
 .earEqKnob__ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
   background: var(--knob-bg);
   border: 1px solid var(--knob-border);
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.72),
-    0 1px 0 rgba(128, 247, 182, 0.06);
+  box-shadow: none;
   pointer-events: none;
 }
 
@@ -40,21 +39,18 @@
 }
 
 .earEqKnob__active {
-  filter: drop-shadow(0 0 3px rgba(66, 207, 132, 0.45));
+  filter: drop-shadow(0 0 2px rgba(60, 168, 110, 0.4));
 }
 
+/* Flat machined-black center cap with subtle 4px pixel dot texture */
 .earEqKnob__face {
   position: absolute;
   border-radius: 50%;
-  background: linear-gradient(
-    145deg,
-    var(--knob-face-from) 0%,
-    var(--knob-face-to) 100%
-  );
+  background-color: var(--knob-face-from);
+  background-image: var(--dot-grid-fine);
+  background-size: 4px 4px;
   border: 1px solid var(--knob-face-border);
-  box-shadow:
-    inset 0 1px 0 var(--edge-hi),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.55);
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -87,8 +83,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--pill-text-hover);
-  opacity: 0.92;
+  color: var(--text-primary);
+  opacity: 0.9;
 }
 
 .earEqKnob__centerIcon svg {
@@ -112,7 +108,7 @@
   text-align: center;
   border-radius: var(--r-1);
   border: 1px solid var(--edge-line);
-  background: #080d0a;
+  background: var(--surface-0);
   font-size: var(--text-sm);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

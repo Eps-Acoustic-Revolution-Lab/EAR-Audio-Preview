@@ -6,10 +6,10 @@ import {
 } from "./dotMatrixCanvas";
 
 describe("dotMatrixCanvas", () => {
-  test("exposes calibrated obsidian-pine oscilloscope palette tokens", () => {
-    expect(OSCILLOSCOPE_THEME.canvasBg).toBe("#090e0b");
-    expect(OSCILLOSCOPE_THEME.traceGreen).toBe("#42cf84");
-    expect(OSCILLOSCOPE_THEME.axisTextBright).toBe("#e4f3ea");
+  test("exposes calibrated obsidian oscilloscope palette tokens", () => {
+    expect(OSCILLOSCOPE_THEME.canvasBg).toBe("#070808");
+    expect(OSCILLOSCOPE_THEME.traceGreen).toBe("#3ca86e");
+    expect(OSCILLOSCOPE_THEME.axisTextBright).toBe("#e4ebe7");
   });
 
   test("fillDotMatrixBackdrop draws cached pattern when createPattern is supported", () => {

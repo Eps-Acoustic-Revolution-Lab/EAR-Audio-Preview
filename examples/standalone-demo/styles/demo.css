@@ -118,10 +118,10 @@ html.demoPage .demoShell .dotMatrixBackdrop {
   );
 }
 
-/* Scope EAR internal obsidian-pine tokens strictly to #root */
+/* Scope EAR internal disciplined matte-black tokens strictly to #root */
 #root[data-ear-standalone="true"] {
-  --vscode-editor-background: #090e0b;
-  --vscode-foreground: #e4f3ea;
+  --vscode-editor-background: #070808;
+  --vscode-foreground: #e4ebe7;
   --vscode-font-size: 13px;
   --vscode-font-weight: 400;
   --vscode-font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont,
@@ -129,12 +129,12 @@ html.demoPage .demoShell .dotMatrixBackdrop {
   --vscode-editor-font-size: 12px;
   --vscode-editor-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular,
     Menlo, monospace;
-  --vscode-focusBorder: #42cf84;
-  --vscode-descriptionForeground: #8ea999;
-  --vscode-textLink-foreground: #42cf84;
-  --vscode-textLink-activeForeground: #87e8b2;
-  background: var(--color-night-field);
-  color: #e4f3ea;
+  --vscode-focusBorder: #3ca86e;
+  --vscode-descriptionForeground: #8c9690;
+  --vscode-textLink-foreground: #3ca86e;
+  --vscode-textLink-activeForeground: #7cd4a4;
+  background: #070808;
+  color: #e4ebe7;
 }
 
 /* ── Studio Nav ──────────────────────────────────────────────────────────── */
