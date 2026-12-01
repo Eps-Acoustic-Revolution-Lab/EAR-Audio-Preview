@@ -74,15 +74,99 @@ body > #root {
   justify-content: center;
   border-radius: 50%;
   border: 1px solid var(--pill-border);
-  background-color: var(--floating-bg);
-  background-image: var(--dot-grid-fine);
-  background-size: 4px 4px;
+  background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
   color: var(--text-primary);
   box-shadow: none;
   cursor: default;
   z-index: 2;
   overflow: visible;
+}
+
+/* ── Full-viewport pixel-wave water-level loader → #settingsFab morph ────── */
+.viewportLoader {
+  position: fixed;
+  inset: 0;
+  z-index: 108;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 8, 8, 0.92);
+  pointer-events: auto;
+  --fab-cx: 38px;
+  --fab-cy: calc(100% - 38px);
+  clip-path: circle(150vmax at var(--fab-cx) var(--fab-cy));
+  opacity: 1;
+  transition:
+    clip-path 210ms var(--ease-swift),
+    opacity 200ms ease;
+}
+
+.viewportLoader[hidden] {
+  display: none !important;
+}
+
+.viewportLoader--morphing {
+  pointer-events: none;
+  clip-path: circle(26px at var(--fab-cx) var(--fab-cy));
+  opacity: 0;
+}
+
+.viewportLoader__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.viewportLoader__readout {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 24px;
+  border-radius: var(--r-3);
+  border: 1px solid var(--edge-line);
+  background: rgba(8, 9, 9, 0.88);
+  transition:
+    opacity 130ms ease,
+    transform 180ms var(--ease-swift);
+}
+
+.viewportLoader--morphing .viewportLoader__readout {
+  opacity: 0;
+  transform: scale(0.84);
+}
+
+.viewportLoader__pct {
+  font-family: var(--font-mono);
+  font-size: clamp(38px, 6.5vw, 64px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.viewportLoader__stage {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewportLoader,
+  .viewportLoader__readout {
+    transition: opacity 120ms ease;
+    clip-path: none;
+    transform: none;
+  }
 }
 
 .settingsDock__fab:disabled {

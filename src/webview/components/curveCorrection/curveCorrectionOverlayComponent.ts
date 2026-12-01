@@ -78,41 +78,49 @@ export default class CurveCorrectionOverlayComponent extends Component {
         <div class="curveCorrectionOverlay__backdrop js-cc-backdrop"></div>
         <div class="curveCorrectionOverlay__dialog">
           <header class="curveCorrectionOverlay__header">
-            <h2 class="curveCorrectionOverlay__title">Curve correction</h2>
+            <div class="curveCorrectionOverlay__titleGroup">
+              <span class="curveCorrectionOverlay__tag">AUTOEQ · PEQ</span>
+              <h2 class="curveCorrectionOverlay__title">Curve Correction</h2>
+            </div>
             <button type="button" class="curveCorrectionOverlay__close js-cc-close" aria-label="Close">×</button>
           </header>
           <div class="curveCorrectionOverlay__body">
-            <div class="panelGroup">
-              <h3 class="panelGroup__title">Headphone</h3>
-              <div class="curveCorrectionOverlay__combobox">
-                <input type="search" class="curveCorrectionOverlay__search js-cc-search" placeholder="Search model…" autocomplete="off" spellcheck="false" />
-                <ul class="curveCorrectionOverlay__list js-cc-list curveCorrectionOverlay__list--collapsed" role="listbox"></ul>
-              </div>
-              <div class="curveCorrectionOverlay__importRow">
-                <button type="button" class="curveCorrectionOverlay__import js-cc-import">Import preset…</button>
-              </div>
-              <div class="js-cc-autoeq-options">
-                <div class="panelRow panelRow--stacked">
-                  <span class="panelRow__label">Measurement</span>
-                  <select class="js-cc-variant panelRow__control"></select>
+            <section class="panelCard curveCorrectionOverlay__console">
+              <div class="curveCorrectionOverlay__sourceRow">
+                <div class="curveCorrectionOverlay__combobox">
+                  <label class="curveCorrectionOverlay__fieldLabel" for="ccSearchInput">Headphone profile</label>
+                  <input id="ccSearchInput" type="search" class="curveCorrectionOverlay__search js-cc-search" placeholder="Search headphone model…" autocomplete="off" spellcheck="false" />
+                  <ul class="curveCorrectionOverlay__list js-cc-list curveCorrectionOverlay__list--collapsed" role="listbox"></ul>
                 </div>
-                <div class="panelRow panelRow--stacked">
-                  <span class="panelRow__label">Target curve</span>
-                  <select class="js-cc-target panelRow__control"></select>
+                <button type="button" class="panelAction curveCorrectionOverlay__import js-cc-import">Import preset…</button>
+              </div>
+              <div class="curveCorrectionOverlay__autoEqGrid js-cc-autoeq-options" hidden>
+                <div class="curveCorrectionOverlay__field">
+                  <span class="curveCorrectionOverlay__fieldLabel">Measurement</span>
+                  <select class="js-cc-variant curveCorrectionOverlay__select"></select>
                 </div>
-                <button type="button" class="panelAction js-cc-apply">Apply preset</button>
+                <div class="curveCorrectionOverlay__field">
+                  <span class="curveCorrectionOverlay__fieldLabel">Target curve</span>
+                  <select class="js-cc-target curveCorrectionOverlay__select"></select>
+                </div>
+                <button type="button" class="panelAction panelAction--primary curveCorrectionOverlay__apply js-cc-apply">Apply preset</button>
               </div>
               <p class="curveCorrectionOverlay__status js-cc-status"></p>
-            </div>
-            <div class="panelGroup">
-              <h3 class="panelGroup__title">EQ curve</h3>
-              <canvas class="curveCorrectionOverlay__canvas js-cc-canvas" width="640" height="200" aria-label="Parametric EQ editor"></canvas>
-              <p class="panelRow__hint">Drag handles to adjust gain and frequency. Changes apply when you release the handle.</p>
-              <div class="curveCorrectionOverlay__actions">
-                <button type="button" class="panelAction js-cc-reset">Reset preset</button>
-                <button type="button" class="panelAction js-cc-save-ws" disabled>Save to workspace</button>
+            </section>
+
+            <section class="panelCard curveCorrectionOverlay__eqSection">
+              <header class="panelCard__head">
+                <h3 class="panelCard__title">Parametric EQ Curve</h3>
+                <span class="curveCorrectionOverlay__hintInline">Drag handles to adjust gain &amp; frequency</span>
+              </header>
+              <div class="canvasWell curveCorrectionOverlay__canvasWrap">
+                <canvas class="curveCorrectionOverlay__canvas js-cc-canvas" width="680" height="232" aria-label="Parametric EQ editor"></canvas>
               </div>
-            </div>
+              <footer class="curveCorrectionOverlay__actions">
+                <button type="button" class="panelAction js-cc-reset">Reset preset</button>
+                <button type="button" class="panelAction panelAction--primary js-cc-save-ws" disabled>Save to workspace</button>
+              </footer>
+            </section>
           </div>
         </div>
       </div>`;
@@ -679,6 +687,8 @@ export default class CurveCorrectionOverlayComponent extends Component {
   private _syncSelectionFromProfile(): void {
     const p = this._settings.profile;
     if (!p) {
+      this._selectedKind = null;
+      this._updateAutoEqPanelVisibility();
       return;
     }
     const search = this._overlay.querySelector(

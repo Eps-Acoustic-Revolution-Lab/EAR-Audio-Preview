@@ -15,6 +15,19 @@ import {
   liveSpectrumPeakHoldSecMax,
   liveSpectrumPeakHoldSecMin,
 } from "../../utils/liveBallistics";
+import {
+  LiveBallisticsVisual,
+  LiveSpectralVisual,
+  StftEngineVisual,
+} from "./analyzeSettingsVisuals";
+
+function formatCompactNum(v: number, decimals = 3): string {
+  if (!Number.isFinite(v)) {
+    return "0";
+  }
+  const factor = Math.pow(10, decimals);
+  return String(Math.round(v * factor) / factor);
+}
 
 export default class AnalyzeSettingsComponent extends Component {
   private _componentRoot: HTMLElement;
@@ -62,8 +75,11 @@ export default class AnalyzeSettingsComponent extends Component {
         <section class="panelCard">
           <header class="panelCard__head">
             <h3 class="panelCard__title">Spectrogram Engine</h3>
-            <span class="analyzeSetting__tag">STFT · FFT</span>
+            <span class="analyzeSetting__tag">STFT · FILTERBANK</span>
           </header>
+          <div class="panelVisual analyzeSetting__stftVisual">
+            <canvas class="panelVisual__canvas js-analyzeSetting-stftVisualCanvas" width="560" height="120" aria-label="Live STFT window, resolution grid, and frequency scale preview"></canvas>
+          </div>
           <div class="panelGrid">
             <div class="panelRow panelRow--inlineToggle">
               <span class="panelRow__label">Show spectrogram</span>
@@ -77,10 +93,21 @@ export default class AnalyzeSettingsComponent extends Component {
                 <input class="js-analyzeSetting-highResolutionSpectrogram" type="checkbox">
               </div>
             </div>
-            <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">Window size</span>
+            <div class="panelRow panelRow--compact panelRow--span2">
+              <span class="panelRow__label">Window size (samples)</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-windowSize">
+                <div class="earSeg js-seg-windowSize" role="group" aria-label="Window size">
+                  <button type="button" class="earSeg__btn earSeg__btn--mono js-seg-windowSize-autoBtn" data-val="auto">Auto</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="0">256</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="1">512</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="2">1k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="3">2k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="4">4k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="5">8k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="6">16k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="7">32k</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-windowSize" tabindex="-1" aria-hidden="true">
                   <option value="auto" class="js-analyzeSetting-windowSize-autoOpt">Auto</option>
                   <option value="0">256</option>
                   <option value="1">512</option>
@@ -93,10 +120,16 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">Window type</span>
+            <div class="panelRow panelRow--compact panelRow--span2">
+              <span class="panelRow__label">Window kernel</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-windowType">
+                <div class="earSeg js-seg-windowType" role="group" aria-label="Window type">
+                  <button type="button" class="earSeg__btn" data-idx="0">Hann</button>
+                  <button type="button" class="earSeg__btn" data-idx="1">Hamming</button>
+                  <button type="button" class="earSeg__btn" data-idx="2">Blackman-H</button>
+                  <button type="button" class="earSeg__btn" data-idx="3">Triangular</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-windowType" tabindex="-1" aria-hidden="true">
                   <option value="0">Hann</option>
                   <option value="1">Hamming</option>
                   <option value="2">Blackman-Harris</option>
@@ -107,7 +140,11 @@ export default class AnalyzeSettingsComponent extends Component {
             <div class="panelRow panelRow--compact">
               <span class="panelRow__label">FFT backend</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-fftBackend">
+                <div class="earSeg js-seg-fftBackend" role="group" aria-label="FFT backend">
+                  <button type="button" class="earSeg__btn" data-idx="0">Ooura</button>
+                  <button type="button" class="earSeg__btn" data-idx="1">Essentia</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-fftBackend" tabindex="-1" aria-hidden="true">
                   <option value="0">Ooura (faster)</option>
                   <option value="1">Essentia WASM (multi-window)</option>
                 </select>
@@ -116,7 +153,13 @@ export default class AnalyzeSettingsComponent extends Component {
             <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Frequency scale</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-frequencyScale">
+                <div class="earSeg js-seg-frequencyScale" role="group" aria-label="Frequency scale">
+                  <button type="button" class="earSeg__btn" data-idx="0">Linear</button>
+                  <button type="button" class="earSeg__btn" data-idx="1">Log</button>
+                  <button type="button" class="earSeg__btn" data-idx="2">Mel</button>
+                  <button type="button" class="earSeg__btn" data-idx="3">Hybrid</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-frequencyScale" tabindex="-1" aria-hidden="true">
                   <option value="0">Linear</option>
                   <option value="1">Log</option>
                   <option value="2">Mel</option>
@@ -125,13 +168,13 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
             <div class="panelRow panelRow--compact js-hybridRatioRow panelRow--span2">
-              <span class="panelRow__label">Hybrid blend</span>
+              <span class="panelRow__label">Hybrid linear–log blend</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-hybridRatio" type="range" min="0" max="1" step="0.05">
                 <span class="panelRow__value js-analyzeSetting-hybridRatioLabel"></span>
               </div>
             </div>
-            <div class="panelRow panelRow--compact">
+            <div class="panelRow panelRow--compact js-melFilterRow">
               <span class="panelRow__label">Mel filter count</span>
               <div class="panelRow__control">
                 <input class="js-analyzeSetting-melFilterNum" type="number" step="10">
@@ -163,8 +206,8 @@ export default class AnalyzeSettingsComponent extends Component {
           </header>
           <div class="panelRow panelRow--stacked">
             <div class="panelRow__control analyzeSetting__colorBarStack">
-              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColorAxis" width="800" height="40"></canvas>
-              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColor" width="100" height="5"></canvas>
+              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColorAxis" width="800" height="30"></canvas>
+              <canvas class="analyzeSetting__canvas js-analyzeSetting-spectrogramColor" width="100" height="8"></canvas>
             </div>
           </div>
         </section>
@@ -176,11 +219,48 @@ export default class AnalyzeSettingsComponent extends Component {
             <h3 class="panelCard__title">Spectral Analysis</h3>
             <span class="analyzeSetting__tag">LIVE ENGINE</span>
           </header>
+          <div class="panelVisual analyzeSetting__liveVisual">
+            <canvas class="panelVisual__canvas js-analyzeSetting-liveSpectralCanvas" width="520" height="76" aria-label="Live spectrum bin density and tilt slope preview"></canvas>
+          </div>
           <div class="panelGrid">
+            <div class="panelRow panelRow--compact">
+              <span class="panelRow__label">Spectrum mode</span>
+              <div class="panelRow__control">
+                <div class="earSeg js-seg-liveSpectrumMode" role="group" aria-label="Spectrum mode">
+                  <button type="button" class="earSeg__btn" data-val="fft">FFT</button>
+                  <button type="button" class="earSeg__btn" data-val="cqt">CQT</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-liveSpectrumMode" tabindex="-1" aria-hidden="true">
+                  <option value="fft">FFT</option>
+                  <option value="cqt">CQT (Constant-Q)</option>
+                </select>
+              </div>
+            </div>
+            <div class="panelRow panelRow--compact js-liveCqtRow">
+              <span class="panelRow__label">CQT LF resolution</span>
+              <div class="panelRow__control">
+                <div class="earSeg js-seg-liveCqtLfRes" role="group" aria-label="CQT LF resolution">
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="40">40 Hz</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="20">20 Hz</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="10">10 Hz</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-liveCqtLfRes" tabindex="-1" aria-hidden="true">
+                  <option value="40">40 Hz</option>
+                  <option value="20">20 Hz</option>
+                  <option value="10">10 Hz</option>
+                </select>
+              </div>
+            </div>
             <div class="panelRow panelRow--compact">
               <span class="panelRow__label">FFT size</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-liveAnalysisFftSize">
+                <div class="earSeg js-seg-liveAnalysisFftSize" role="group" aria-label="Live FFT size">
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="512">512</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="1024">1k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="2048">2k</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="4096">4k</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-liveAnalysisFftSize" tabindex="-1" aria-hidden="true">
                   <option value="512">512</option>
                   <option value="1024">1024</option>
                   <option value="2048">2048</option>
@@ -189,28 +269,16 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
             <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">Spectrum mode</span>
+              <span class="panelRow__label">Spectrum tilt (dB/oct)</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-liveSpectrumMode">
-                  <option value="fft">FFT</option>
-                  <option value="cqt">CQT (Constant-Q)</option>
-                </select>
-              </div>
-            </div>
-            <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">CQT LF resolution</span>
-              <div class="panelRow__control">
-                <select class="js-analyzeSetting-liveCqtLfRes">
-                  <option value="40">40 Hz</option>
-                  <option value="20">20 Hz</option>
-                  <option value="10">10 Hz</option>
-                </select>
-              </div>
-            </div>
-            <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">Spectrum tilt</span>
-              <div class="panelRow__control">
-                <select class="js-analyzeSetting-liveSpectrumTilt">
+                <div class="earSeg js-seg-liveSpectrumTilt" role="group" aria-label="Spectrum tilt">
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="0">Flat</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="1.5">1.5</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="3">3</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="4.5">4.5</button>
+                  <button type="button" class="earSeg__btn earSeg__btn--mono" data-val="6">6</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-liveSpectrumTilt" tabindex="-1" aria-hidden="true">
                   <option value="0">Off</option>
                   <option value="1.5">Roll 1.5 dB/oct</option>
                   <option value="3">Roll 3 dB/oct</option>
@@ -231,7 +299,12 @@ export default class AnalyzeSettingsComponent extends Component {
             <div class="panelRow panelRow--compact panelRow--span2">
               <span class="panelRow__label">Mode</span>
               <div class="panelRow__control">
-                <select class="js-analyzeSetting-liveSoundFieldMode">
+                <div class="earSeg js-seg-liveSoundFieldMode" role="group" aria-label="Sound field mode">
+                  <button type="button" class="earSeg__btn" data-val="polarSample">Polar Sample</button>
+                  <button type="button" class="earSeg__btn" data-val="polarLevel">Polar Level</button>
+                  <button type="button" class="earSeg__btn" data-val="lissajous">Lissajous</button>
+                </div>
+                <select class="earSrSelect js-analyzeSetting-liveSoundFieldMode" tabindex="-1" aria-hidden="true">
                   <option value="polarSample">Polar Sample</option>
                   <option value="polarLevel">Polar Level</option>
                   <option value="lissajous">Lissajous</option>
@@ -267,6 +340,9 @@ export default class AnalyzeSettingsComponent extends Component {
             <h3 class="panelCard__title">Ballistics &amp; Dynamics</h3>
             <span class="analyzeSetting__tag">DECAY · HOLD</span>
           </header>
+          <div class="panelVisual analyzeSetting__ballisticsVisual">
+            <canvas class="panelVisual__canvas js-analyzeSetting-ballisticsCanvas" width="520" height="74" aria-label="Peak hold and release decay curve preview"></canvas>
+          </div>
           <div class="panelGrid">
             <div class="panelRow panelRow--compact">
               <span class="panelRow__label">Sound field release</span>
@@ -409,6 +485,13 @@ export default class AnalyzeSettingsComponent extends Component {
         syncWindowSizeSelectUi();
       },
     );
+    this._addEventlistener(
+      settings,
+      EventType.AS_UPDATE_HIGH_RESOLUTION_SPECTROGRAM,
+      () => {
+        syncWindowSizeSelectUi();
+      },
+    );
     this._addEventlistener(settings, EventType.AS_UPDATE_MIN_TIME, () => {
       syncWindowSizeSelectUi();
     });
@@ -545,11 +628,11 @@ export default class AnalyzeSettingsComponent extends Component {
       },
     );
 
-    // init time range input
+    // init time range input (formatted compactly to avoid overflowing dual inputs)
     const minTimeInput = <HTMLInputElement>(
       this._componentRoot.querySelector(".js-analyzeSetting-minTime")
     );
-    minTimeInput.value = `${settings.minTime}`;
+    minTimeInput.value = formatCompactNum(settings.minTime);
     this._addEventlistener(minTimeInput, EventType.CHANGE, () => {
       settings.minTime = Number(minTimeInput.value);
     });
@@ -557,14 +640,14 @@ export default class AnalyzeSettingsComponent extends Component {
       settings,
       EventType.AS_UPDATE_MIN_TIME,
       (e: CustomEventInit) => {
-        minTimeInput.value = `${e.detail.value}`;
+        minTimeInput.value = formatCompactNum(Number(e.detail.value));
       },
     );
 
     const maxTimeInput = <HTMLInputElement>(
       this._componentRoot.querySelector(".js-analyzeSetting-maxTime")
     );
-    maxTimeInput.value = `${settings.maxTime}`;
+    maxTimeInput.value = formatCompactNum(settings.maxTime);
     this._addEventlistener(maxTimeInput, EventType.CHANGE, () => {
       settings.maxTime = Number(maxTimeInput.value);
     });
@@ -572,15 +655,15 @@ export default class AnalyzeSettingsComponent extends Component {
       settings,
       EventType.AS_UPDATE_MAX_TIME,
       (e: CustomEventInit) => {
-        maxTimeInput.value = `${e.detail.value}`;
+        maxTimeInput.value = formatCompactNum(Number(e.detail.value));
       },
     );
 
-    // init amplitude range input
+    // init amplitude range input (formatted compactly to prevent IEEE-754 truncation)
     const minAmplitudeInput = <HTMLInputElement>(
       this._componentRoot.querySelector(".js-analyzeSetting-minAmplitude")
     );
-    minAmplitudeInput.value = `${settings.minAmplitude}`;
+    minAmplitudeInput.value = formatCompactNum(settings.minAmplitude);
     this._addEventlistener(minAmplitudeInput, EventType.CHANGE, () => {
       settings.minAmplitude = Number(minAmplitudeInput.value);
     });
@@ -588,14 +671,14 @@ export default class AnalyzeSettingsComponent extends Component {
       settings,
       EventType.AS_UPDATE_MIN_AMPLITUDE,
       (e: CustomEventInit) => {
-        minAmplitudeInput.value = `${e.detail.value}`;
+        minAmplitudeInput.value = formatCompactNum(Number(e.detail.value));
       },
     );
 
     const maxAmplitudeInput = <HTMLInputElement>(
       this._componentRoot.querySelector(".js-analyzeSetting-maxAmplitude")
     );
-    maxAmplitudeInput.value = `${settings.maxAmplitude}`;
+    maxAmplitudeInput.value = formatCompactNum(settings.maxAmplitude);
     this._addEventlistener(maxAmplitudeInput, EventType.CHANGE, () => {
       settings.maxAmplitude = Number(maxAmplitudeInput.value);
     });
@@ -603,7 +686,7 @@ export default class AnalyzeSettingsComponent extends Component {
       settings,
       EventType.AS_UPDATE_MAX_AMPLITUDE,
       (e: CustomEventInit) => {
-        maxAmplitudeInput.value = `${e.detail.value}`;
+        maxAmplitudeInput.value = formatCompactNum(Number(e.detail.value));
       },
     );
 
@@ -891,6 +974,195 @@ export default class AnalyzeSettingsComponent extends Component {
     ) => {
       liveCqtLfResSelect.value = String(e.detail.value);
     }) as EventListener);
+
+    this._initSegmentedMirrors(settings);
+    this._initVisualCanvases(settings);
+  }
+
+  /**
+   * Wire visual segmented strips bidirectionally to their sr-only <select>
+   * counterparts so dropdown walls are eliminated while all existing tests and
+   * scripts targeting .js-analyzeSetting-* selects stay 100% compatible.
+   */
+  private _initSegmentedMirrors(settings: AnalyzeSettingsService): void {
+    const bindByValue = (
+      segSel: string,
+      selectSel: string,
+      events: string[],
+      extraSync?: () => void,
+    ) => {
+      const seg = this._componentRoot.querySelector(segSel);
+      const sel = this._componentRoot.querySelector(
+        selectSel,
+      ) as HTMLSelectElement | null;
+      if (!seg || !sel) {
+        return;
+      }
+      const buttons = Array.from(
+        seg.querySelectorAll<HTMLButtonElement>(".earSeg__btn"),
+      );
+      const sync = () => {
+        const cur = sel.value;
+        for (const btn of buttons) {
+          const active = btn.dataset.val === cur;
+          btn.classList.toggle("earSeg__btn--active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+        extraSync?.();
+      };
+      for (const btn of buttons) {
+        this._addEventlistener(btn, EventType.CLICK, () => {
+          if (btn.dataset.val === undefined) {
+            return;
+          }
+          sel.value = btn.dataset.val;
+          sel.dispatchEvent(new Event(EventType.CHANGE));
+          sync();
+        });
+      }
+      this._addEventlistener(sel, EventType.CHANGE, sync);
+      for (const evt of events) {
+        this._addEventlistener(settings, evt, sync);
+      }
+      sync();
+    };
+
+    const bindByIndex = (
+      segSel: string,
+      selectSel: string,
+      events: string[],
+      extraSync?: () => void,
+    ) => {
+      const seg = this._componentRoot.querySelector(segSel);
+      const sel = this._componentRoot.querySelector(
+        selectSel,
+      ) as HTMLSelectElement | null;
+      if (!seg || !sel) {
+        return;
+      }
+      const buttons = Array.from(
+        seg.querySelectorAll<HTMLButtonElement>(".earSeg__btn"),
+      );
+      const sync = () => {
+        const cur = sel.selectedIndex;
+        for (const btn of buttons) {
+          const active = Number(btn.dataset.idx) === cur;
+          btn.classList.toggle("earSeg__btn--active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+        extraSync?.();
+      };
+      for (const btn of buttons) {
+        this._addEventlistener(btn, EventType.CLICK, () => {
+          if (btn.dataset.idx === undefined) {
+            return;
+          }
+          sel.selectedIndex = Number(btn.dataset.idx);
+          sel.dispatchEvent(new Event(EventType.CHANGE));
+          sync();
+        });
+      }
+      this._addEventlistener(sel, EventType.CHANGE, sync);
+      for (const evt of events) {
+        this._addEventlistener(settings, evt, sync);
+      }
+      sync();
+    };
+
+    const autoBtn = this._componentRoot.querySelector(
+      ".js-seg-windowSize-autoBtn",
+    );
+    bindByValue(
+      ".js-seg-windowSize",
+      ".js-analyzeSetting-windowSize",
+      [
+        EventType.AS_UPDATE_WINDOW_SIZE_INDEX,
+        EventType.AS_UPDATE_FFT_WINDOW_AUTO,
+        EventType.AS_UPDATE_HIGH_RESOLUTION_SPECTROGRAM,
+        EventType.AS_UPDATE_MIN_TIME,
+        EventType.AS_UPDATE_MAX_TIME,
+      ],
+      () => {
+        if (autoBtn) {
+          autoBtn.textContent = settings.fftWindowAuto
+            ? `Auto (${settings.inferredAutoWindowSamples})`
+            : "Auto";
+        }
+      },
+    );
+
+    bindByIndex(".js-seg-windowType", ".js-analyzeSetting-windowType", [
+      EventType.AS_UPDATE_WINDOW_TYPE,
+    ]);
+    bindByIndex(".js-seg-fftBackend", ".js-analyzeSetting-fftBackend", [
+      EventType.AS_UPDATE_FFT_BACKEND,
+    ]);
+
+    const melRow = this._componentRoot.querySelector(".js-melFilterRow");
+    bindByIndex(
+      ".js-seg-frequencyScale",
+      ".js-analyzeSetting-frequencyScale",
+      [EventType.AS_UPDATE_FREQUENCY_SCALE],
+      () => {
+        melRow?.classList.toggle(
+          "panelRow--dim",
+          settings.frequencyScale !== FrequencyScale.Mel,
+        );
+      },
+    );
+
+    bindByValue(
+      ".js-seg-liveAnalysisFftSize",
+      ".js-analyzeSetting-liveAnalysisFftSize",
+      [EventType.AS_UPDATE_LIVE_ANALYSIS_FFT_SIZE],
+    );
+
+    const cqtRow = this._componentRoot.querySelector(".js-liveCqtRow");
+    bindByValue(
+      ".js-seg-liveSpectrumMode",
+      ".js-analyzeSetting-liveSpectrumMode",
+      [EventType.AS_UPDATE_LIVE_SPECTRUM_MODE],
+      () => {
+        cqtRow?.classList.toggle(
+          "panelRow--dim",
+          settings.liveSpectrumMode !== "cqt",
+        );
+      },
+    );
+    bindByValue(".js-seg-liveCqtLfRes", ".js-analyzeSetting-liveCqtLfRes", [
+      EventType.AS_UPDATE_LIVE_CQT_LF_RES,
+    ]);
+    bindByValue(
+      ".js-seg-liveSpectrumTilt",
+      ".js-analyzeSetting-liveSpectrumTilt",
+      [EventType.AS_UPDATE_LIVE_SPECTRUM_TILT],
+    );
+    bindByValue(
+      ".js-seg-liveSoundFieldMode",
+      ".js-analyzeSetting-liveSoundFieldMode",
+      [EventType.AS_UPDATE_LIVE_SOUND_FIELD_MODE],
+    );
+  }
+
+  private _initVisualCanvases(settings: AnalyzeSettingsService): void {
+    const stftCanvas = this._componentRoot.querySelector(
+      ".js-analyzeSetting-stftVisualCanvas",
+    ) as HTMLCanvasElement | null;
+    if (stftCanvas) {
+      this._register(new StftEngineVisual(stftCanvas, settings));
+    }
+    const liveSpecCanvas = this._componentRoot.querySelector(
+      ".js-analyzeSetting-liveSpectralCanvas",
+    ) as HTMLCanvasElement | null;
+    if (liveSpecCanvas) {
+      this._register(new LiveSpectralVisual(liveSpecCanvas, settings));
+    }
+    const ballisticsCanvas = this._componentRoot.querySelector(
+      ".js-analyzeSetting-ballisticsCanvas",
+    ) as HTMLCanvasElement | null;
+    if (ballisticsCanvas) {
+      this._register(new LiveBallisticsVisual(ballisticsCanvas, settings));
+    }
   }
 
   private updateColorBar(settings: AnalyzeSettingsProps) {
@@ -904,26 +1176,35 @@ export default class AnalyzeSettingsComponent extends Component {
     );
     const colorContext = colorCanvas.getContext("2d", { alpha: false });
     const colorAxisContext = colorAxisCanvas.getContext("2d", { alpha: false });
+    if (!colorContext || !colorAxisContext) {
+      return;
+    }
 
     const low = settings.spectrogramAmplitudeLow;
     const high = settings.spectrogramAmplitudeHigh;
     const range = high - low;
 
-    colorAxisContext.clearRect(
+    colorAxisContext.fillStyle = "#070808";
+    colorAxisContext.fillRect(
       0,
       0,
       colorAxisCanvas.width,
       colorAxisCanvas.height,
     );
-    colorAxisContext.font = `15px Arial`;
-    colorAxisContext.fillStyle = "white";
-    for (let i = 0; i < 10; i++) {
-      const amp = low + (i * range) / 10;
-      const x = (i * colorAxisCanvas.width) / 10;
+    colorAxisContext.font =
+      '14px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+    colorAxisContext.fillStyle = "#a4afa9";
+    colorAxisContext.textBaseline = "middle";
+    const steps = 6;
+    for (let i = 0; i <= steps; i++) {
+      const amp = low + (i * range) / steps;
+      const x = (i * colorAxisCanvas.width) / steps;
+      colorAxisContext.textAlign =
+        i === 0 ? "left" : i === steps ? "right" : "center";
       colorAxisContext.fillText(
         `${amp.toFixed(0)} dB`,
-        x,
-        colorAxisCanvas.height,
+        i === 0 ? 4 : i === steps ? colorAxisCanvas.width - 4 : x,
+        colorAxisCanvas.height / 2,
       );
     }
 

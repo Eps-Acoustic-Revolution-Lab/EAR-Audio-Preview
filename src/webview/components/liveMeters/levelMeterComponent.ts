@@ -76,6 +76,11 @@ interface ChannelState {
   clipped: boolean;
   /** Session maximum sample peak (dBFS) when above 0 dBFS. */
   sessionMaxSamplePeakDbFs: number;
+  /** Scalar fluid-wave crest state (zero per-frame allocations). */
+  prevSmoothedPeak: number;
+  waveEnergy: number;
+  wavePhase: number;
+  phaseOffset: number;
 }
 
 /** Size-keyed cached paint for one meter canvas: the static gradient +
@@ -138,6 +143,10 @@ export default class LevelMeterComponent extends Component {
     peakHoldDeadlineMs: 0,
     clipped: false,
     sessionMaxSamplePeakDbFs: Number.NEGATIVE_INFINITY,
+    prevSmoothedPeak: dbMin,
+    waveEnergy: 0,
+    wavePhase: 0,
+    phaseOffset: 0,
   };
   private _stateR: ChannelState = {
     smoothedRms: dbMin,
@@ -147,7 +156,30 @@ export default class LevelMeterComponent extends Component {
     peakHoldDeadlineMs: 0,
     clipped: false,
     sessionMaxSamplePeakDbFs: Number.NEGATIVE_INFINITY,
+    prevSmoothedPeak: dbMin,
+    waveEnergy: 0,
+    wavePhase: 0,
+    phaseOffset: 1.25,
   };
+
+  private _reduceMotion: boolean =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private _wrapSizes = new WeakMap<HTMLElement, { w: number; h: number }>();
+
+  private _cacheWrapSizes(): void {
+    for (const wrap of [this._wrapL, this._wrapR]) {
+      if (!wrap) {
+        continue;
+      }
+      const w = Math.floor(wrap.clientWidth);
+      const h = Math.floor(wrap.clientHeight);
+      if (w > 0 && h > 0) {
+        this._wrapSizes.set(wrap, { w, h });
+      }
+    }
+  }
 
   /** L–R vs M–S column semantics (stereo only). Solo M/S forces M–S from monitor mode. */
   private _meterLayout: MeterLayout = "lr";
@@ -361,8 +393,13 @@ export default class LevelMeterComponent extends Component {
        recompute on resize instead of every animation frame. (Also fires once
        on observe, covering first layout.) */
     if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => this._layoutScaleTicks());
+      const ro = new ResizeObserver(() => {
+        this._cacheWrapSizes();
+        this._layoutScaleTicks();
+      });
       ro.observe(this._inner);
+      ro.observe(this._wrapL);
+      ro.observe(this._wrapR);
       this._register({ dispose: () => ro.disconnect() });
     }
   }
@@ -435,6 +472,8 @@ export default class LevelMeterComponent extends Component {
       state.peakHoldDeadlineMs = 0;
       state.clipped = false;
       state.sessionMaxSamplePeakDbFs = Number.NEGATIVE_INFINITY;
+      state.prevSmoothedPeak = dbMin;
+      state.waveEnergy = 0;
     }
     this._clipLedL?.classList.remove("clipped");
     this._clipLedR?.classList.remove("clipped");
@@ -562,6 +601,13 @@ export default class LevelMeterComponent extends Component {
       nowMs,
     );
 
+    this._advanceWaveState(this._stateL, dtSec);
+    this._advanceWaveState(this._stateR, dtSec);
+
+    /* Draw before DOM readout writes to avoid 60Hz forced synchronous reflow. */
+    this._draw(this._canvasL, this._wrapL, this._stateL);
+    this._draw(this._canvasR, this._wrapR, this._stateR);
+
     this._updateReadout(
       this._rmsTextL,
       this._peakTextL,
@@ -575,9 +621,22 @@ export default class LevelMeterComponent extends Component {
       this._stateR.smoothedPeak,
     );
 
-    this._draw(this._canvasL, this._wrapL, this._stateL);
-    this._draw(this._canvasR, this._wrapR, this._stateR);
     this._applyHearingProtection();
+  }
+
+  private _advanceWaveState(state: ChannelState, dtSec: number): void {
+    const deltaDb = Math.abs(state.smoothedPeak - state.prevSmoothedPeak);
+    state.prevSmoothedPeak = state.smoothedPeak;
+    const activeLevel = Math.max(0, (state.smoothedPeak - (dbMin + 2)) / 54);
+    const targetEnergy = Math.min(1, deltaDb / 5 + activeLevel * 0.42);
+    const rate = targetEnergy > state.waveEnergy ? 14 : 3.5;
+    const step = dtSec > 0 ? Math.min(1, dtSec * rate) : 0.16;
+    state.waveEnergy += (targetEnergy - state.waveEnergy) * step;
+    if (dtSec > 0) {
+      state.wavePhase =
+        (state.wavePhase + dtSec * (3.2 + state.waveEnergy * 4.8)) %
+        (Math.PI * 200);
+    }
   }
 
   /** Write a readout line only when its text actually changed (avoids DOM
@@ -728,16 +787,20 @@ export default class LevelMeterComponent extends Component {
     overlay.height = h;
     const octx = overlay.getContext("2d");
     if (octx) {
-      /* Medium-grain segmented LED pixel slots (4px pitch, 1px obsidian gap) */
+      /* 4x4px pixel-matrix cell grid (horizontal LED slots + vertical pixel seams) */
       const stepPx = Math.max(3, Math.round(4 * dpr));
       const slotH = Math.max(1, Math.round(1 * dpr));
-      octx.fillStyle = "rgba(6, 11, 8, 0.42)";
+      octx.fillStyle = "rgba(6, 10, 8, 0.46)";
       for (let y = stepPx; y < h; y += stepPx) {
         octx.fillRect(0, y, w, slotH);
       }
+      octx.fillStyle = "rgba(6, 10, 8, 0.30)";
+      for (let x = stepPx; x < w; x += stepPx) {
+        octx.fillRect(x, 0, slotH, h);
+      }
 
       /* Major dB calibration grooves */
-      octx.fillStyle = "rgba(6, 11, 8, 0.72)";
+      octx.fillStyle = "rgba(6, 10, 8, 0.72)";
       const grooveH = Math.max(1, Math.round(1.5 * dpr));
       for (const db of ticks) {
         const y = Math.round(h * (1 - dbToNorm(db)));
@@ -776,8 +839,9 @@ export default class LevelMeterComponent extends Component {
     state: ChannelState,
   ) {
     const dpr = Math.min(window.devicePixelRatio || 1, maxDevicePixelRatio);
-    const cssW = Math.max(1, Math.floor(wrap.clientWidth));
-    const cssH = Math.max(1, Math.floor(wrap.clientHeight));
+    const cached = this._wrapSizes.get(wrap);
+    const cssW = Math.max(1, cached ? cached.w : Math.floor(wrap.clientWidth));
+    const cssH = Math.max(1, cached ? cached.h : Math.floor(wrap.clientHeight));
     const w = Math.min(maxCanvasPx, Math.max(1, Math.round(cssW * dpr)));
     const h = Math.min(maxCanvasPx, Math.max(1, Math.round(cssH * dpr)));
     if (canvas.width !== w || canvas.height !== h) {
@@ -798,33 +862,73 @@ export default class LevelMeterComponent extends Component {
     const paint = this._getPaintCache(canvas, ctx, w, h, dpr);
     const dbToY = (db: number) => h * (1 - dbToNorm(db));
 
-    /* Peak bar: full width but dimmed, so the brighter RMS core inside it
-       stays readable — both levels are visible at once. */
+    /* Fluid pixel-wave peak & RMS bars: multi-harmonic crest quantized onto the
+       4px pixel matrix. Modulates strictly downward from true peakY so the wave
+       feels silky and alive without ever faking clipping above the calibrated level. */
     const peakY = dbToY(state.smoothedPeak);
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = paint.main;
-    ctx.fillRect(0, peakY, barW, h - peakY);
-    ctx.globalAlpha = 1;
-
-    /* RMS core: full-brightness inset column in the same gradient material;
-       the dimmed peak "wings" around it show how far the peak reaches
-       beyond the RMS body. */
     const rmsY = dbToY(state.smoothedRms);
+    const cellPx = Math.max(3, Math.round(4 * dpr));
+    const quantStep = Math.max(1, Math.round(cellPx * 0.5));
+    const cols = Math.max(1, Math.ceil(barW / cellPx));
+    const ampPx =
+      this._reduceMotion || state.smoothedPeak <= dbMin + 0.5
+        ? 0
+        : (2.2 + state.waveEnergy * 5.2) * dpr;
+    const p = state.wavePhase + state.phaseOffset;
+
     const coreW = Math.max(Math.round(2 * dpr), Math.round(barW * 0.6));
     const coreX = Math.round((barW - coreW) / 2);
-    ctx.fillStyle = paint.main;
-    ctx.fillRect(coreX, rmsY, coreW, h - rmsY);
+    const coreR = coreX + coreW;
 
-    /* Readout tip line at the exact smoothed peak — keeps the peak legible
-       even when peak ≈ RMS and the dim bar hides behind the core. */
     if (h - peakY > 0) {
-      ctx.fillStyle = paint.readout;
-      ctx.fillRect(
-        0,
-        Math.round(peakY),
-        barW,
-        Math.max(1, Math.round(1.5 * dpr)),
-      );
+      for (let c = 0; c < cols; c++) {
+        const x = c * cellPx;
+        const cw = Math.min(cellPx, barW - x);
+        const u = (c + 0.5) / cols;
+        // wave01 ∈ [0, 1]: 1 at crest peak (exact peakY), 0 at trough (peakY + ampPx)
+        const rawWave =
+          0.56 * Math.sin(u * 6.2832 * 1.15 + p) +
+          0.28 * Math.sin(u * 6.2832 * 2.35 - p * 1.42) +
+          0.16 * Math.cos(u * 6.2832 * 3.5 + p * 0.85);
+        const waveDown = (0.5 - 0.5 * rawWave) * ampPx;
+        const colPeakY = Math.min(
+          h,
+          Math.max(
+            peakY,
+            Math.round((peakY + waveDown) / quantStep) * quantStep,
+          ),
+        );
+
+        // Dimmed peak body column
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = paint.main;
+        ctx.fillRect(x, colPeakY, cw, h - colPeakY);
+
+        // Brighter RMS fluid inner core column (clamped at or below colPeakY)
+        const overlapL = Math.max(x, coreX);
+        const overlapR = Math.min(x + cw, coreR);
+        if (overlapR > overlapL && h - rmsY > 0) {
+          const rmsWaveDown =
+            (0.5 - 0.5 * Math.sin(u * 6.2832 * 1.4 + p - 0.7)) * (ampPx * 0.55);
+          const colRmsY = Math.min(
+            h,
+            Math.max(
+              colPeakY,
+              rmsY,
+              Math.round((rmsY + rmsWaveDown) / quantStep) * quantStep,
+            ),
+          );
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = paint.main;
+          ctx.fillRect(overlapL, colRmsY, overlapR - overlapL, h - colRmsY);
+        }
+
+        // Luminous pixel-wave crest cap drawn AFTER RMS core so it stays crisp
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = paint.readout;
+        ctx.fillRect(x, colPeakY, cw, Math.max(1, Math.round(2 * dpr)));
+      }
+      ctx.globalAlpha = 1;
     }
 
     ctx.drawImage(paint.grooves, 0, 0);

@@ -304,8 +304,8 @@ export default class TransportFabComponent extends Component {
     this._popoverPanel.style.bottom = `${
       window.innerHeight - rect.top + panelGap
     }px`;
-    this._popoverPanel.style.width = `min(92vw, 320px)`;
-    const maxW = Math.min(320, window.innerWidth - DOCK_INSET_PX * 2);
+    this._popoverPanel.style.width = `min(94vw, 376px)`;
+    const maxW = Math.min(376, window.innerWidth - DOCK_INSET_PX * 2);
     const clampedLeft = Math.min(
       rect.left,
       window.innerWidth - maxW - DOCK_INSET_PX,

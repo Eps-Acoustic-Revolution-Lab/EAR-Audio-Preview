@@ -7,8 +7,20 @@
 .analyzeSetting__tag {
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--text-faint);
+}
+
+.analyzeSetting__stftVisual {
+  height: 120px;
+}
+
+.analyzeSetting__liveVisual {
+  height: 76px;
+}
+
+.analyzeSetting__ballisticsVisual {
+  height: 74px;
 }
 
 .analyzeSetting__colorBarStack {

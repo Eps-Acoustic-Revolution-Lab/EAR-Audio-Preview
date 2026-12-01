@@ -1,22 +1,22 @@
-/* Disciplined matte-black & flat pixel/dot-matrix design tokens.
-   Neutral black surfaces carry the chassis; low-saturation emerald is reserved
-   strictly for active indicator rings, signal traces, and focal accents. */
+/* Disciplined matte-black & pixel/dot-matrix design tokens.
+   Clean solid matte surfaces keep text crisp (zero dot-grid behind copy);
+   dot-matrix textures live strictly inside instrument canvases and wells. */
 :root {
   --surface-0: #070808;
   --surface-1: #0b0c0c;
-  --surface-2: #111312;
-  --surface-3: #181b1a;
-  --surface-4: #222625;
-  --surface-border: #232726;
-  --surface-border-subtle: #181b1a;
+  --surface-2: #121413;
+  --surface-3: #191c1b;
+  --surface-4: #232726;
+  --surface-border: #242827;
+  --surface-border-subtle: #191c1b;
 
-  /* Flat pixel-textured black keycaps — zero bevel, zero resting glow */
-  --pill-bg: #0b0c0c;
-  --pill-border: #272b2a;
+  /* Flat matte-black buttons — zero bevel, zero resting glow, zero dot noise behind text */
+  --pill-bg: #0c0e0d;
+  --pill-border: #2a2f2d;
   --pill-radius: 2px;
   --pill-radius-squircle: 2px;
-  --pill-text: #96a09a;
-  --pill-text-hover: #e5ece8;
+  --pill-text: #a8b3ad;
+  --pill-text-hover: #edf3ef;
   --pill-shadow: none;
 
   /* Flat machined-black knob tokens */
@@ -24,32 +24,36 @@
   --knob-border: #252928;
   --knob-face-from: #0d0f0e;
   --knob-face-to: #0d0f0e;
-  --knob-face-border: #242827;
-  --knob-track-bg: #1d2120;
+  --knob-face-border: #262b29;
+  --knob-track-bg: #1e2321;
   --knob-accent: var(--accent);
   --knob-default-size: 56px;
 
-  --text-xs: 10px;
-  --text-sm: 11px;
+  /* Calibrated readable type scale (AA-compliant) */
+  --text-micro: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
 
-  --ear-eq-toggle-inactive: #7c8580;
-  --ear-eq-toggle-active: #e8efeb;
+  --ear-eq-toggle-inactive: #8e9892;
+  --ear-eq-toggle-active: #eef4f0;
 
   --ear-eq-motion-fast: 0.16s;
   --ear-eq-motion-medium: 0.24s;
   --ear-eq-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --text-primary: #e4ebe7;
-  --text-secondary: #8c9690;
-  --text-faint: #5e6762;
+  /* WCAG AA+ calibrated foregrounds on #0b0c0c */
+  --text-primary: #eaeff0;
+  --text-secondary: #a4afa9;
+  --text-faint: #7c8680;
 
-  /* Flat hairline edge system — no glossy top-edge highlights */
+  /* Flat hairline edge system — zero glossy top-edge highlights */
   --edge-hi: transparent;
   --edge-lo: transparent;
-  --edge-line: #222625;
-  --hairline: rgba(255, 255, 255, 0.075);
+  --edge-line: #232726;
+  --hairline: rgba(255, 255, 255, 0.08);
 
-  /* Fine-grain pixel dot-matrix textures shared across controls and scopes */
+  /* Dot-matrix texture strictly for non-text instrument wells and scopes */
   --dot-grid-color: rgba(215, 232, 222, 0.085);
   --dot-grid-pattern: radial-gradient(
     circle,
@@ -63,37 +67,37 @@
     transparent 0.9px
   );
 
-  /* Accent: low-saturation mineral emerald, reserved for focal indicator rings */
+  /* Accent: restrained low-saturation mineral emerald for focal indicator rings */
   --accent: #3ca86e;
-  --accent-strong: #7cd4a4;
-  --accent-strong: color-mix(in srgb, var(--accent) 62%, #ebf3ee);
-  --accent-dim: rgba(60, 168, 110, 0.1);
-  --accent-dim: color-mix(in srgb, var(--accent) 10%, transparent);
-  --accent-ring: 0 0 0 1px rgba(60, 168, 110, 0.38),
+  --accent-strong: #82d8aa;
+  --accent-strong: color-mix(in srgb, var(--accent) 60%, #eff6f2);
+  --accent-dim: rgba(60, 168, 110, 0.12);
+  --accent-dim: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-ring: 0 0 0 1px rgba(60, 168, 110, 0.42),
     0 0 9px rgba(60, 168, 110, 0.22);
-  --accent-ring-subtle: 0 0 0 1px rgba(60, 168, 110, 0.28),
+  --accent-ring-subtle: 0 0 0 1px rgba(60, 168, 110, 0.3),
     0 0 6px rgba(60, 168, 110, 0.16);
 
-  /* Desaturated signal colors for eye comfort */
+  /* Desaturated signal colors for comfortable long sessions */
   --signal-green: #3ca86e;
   --signal-yellow: #c9a24b;
   --signal-red: #cf5c5c;
 
   /* Canvas visualization semantics */
-  --viz-readout: rgba(226, 236, 230, 0.92);
+  --viz-readout: rgba(232, 240, 235, 0.94);
   --viz-grid: rgba(210, 226, 217, 0.11);
 
-  /* Clean translucent black surfaces — zero panel glow */
-  --chrome-bg: rgba(10, 11, 11, 0.94);
+  /* Clean translucent matte-black surfaces — zero panel glow */
+  --chrome-bg: rgba(11, 12, 12, 0.95);
   --card-bg: #0b0c0c;
   --shadow-card: none;
-  --floating-bg: rgba(10, 11, 11, 0.9);
+  --floating-bg: rgba(10, 11, 11, 0.92);
   --floating-filter: none;
-  --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.72);
-  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.62);
+  --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.74);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.64);
   --well-inset: none;
-  --backdrop-dim: rgba(4, 5, 5, 0.72);
-  --selection-shroud: rgba(4, 5, 5, 0.5);
+  --backdrop-dim: rgba(4, 5, 5, 0.74);
+  --selection-shroud: rgba(4, 5, 5, 0.52);
 
   /* Crisp pixel corner scale */
   --r-1: 2px;
@@ -107,18 +111,14 @@
   --dur-3: 280ms;
   --ease-swift: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --text-micro: 9px;
-  --text-md: 13px;
-
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code",
     "Roboto Mono", Consolas, monospace;
 }
 
-/* Shared pill (Monitor buttons, keycaps):
-   Flat matte-black pixel tile; active state keeps black fill and adds a single
-   restrained theme-green outer indicator ring. */
+/* Shared keycap pill: flat solid matte black for high legibility;
+   active state keeps black body and outlines with a single restrained green ring. */
 .earEqPill {
   display: inline-flex;
   align-items: center;
@@ -132,8 +132,7 @@
   margin: 0;
   border-radius: var(--r-2);
   background-color: var(--pill-bg) !important;
-  background-image: var(--dot-grid-fine) !important;
-  background-size: 4px 4px !important;
+  background-image: none !important;
   border: 1px solid var(--pill-border) !important;
   box-shadow: none;
   color: var(--pill-text) !important;
@@ -141,7 +140,7 @@
   font-size: var(--text-xs) !important;
   line-height: 1;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -154,18 +153,18 @@
 .earEqPill:hover {
   background-color: var(--surface-2) !important;
   color: var(--pill-text-hover) !important;
-  border-color: #3a403d !important;
+  border-color: #3d4441 !important;
 }
 
 .earEqPill--active {
-  color: #edf5f0 !important;
+  color: #f0f7f3 !important;
   background-color: #090b0a !important;
   border-color: var(--accent) !important;
   box-shadow: var(--accent-ring);
 }
 
 .earEqPill--bypass {
-  color: #edf5f0 !important;
+  color: #f0f7f3 !important;
   background-color: #090b0a !important;
   border-color: var(--accent) !important;
   box-shadow: var(--accent-ring-subtle);
@@ -183,9 +182,9 @@
   border-radius: var(--r-2);
   background: transparent;
   color: var(--ear-eq-toggle-inactive);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 500;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -200,8 +199,7 @@
   color: var(--ear-eq-toggle-active);
 }
 
-/* Flat sliding indicator inside a neutral matte track (workspace tabs, segments):
-   Matte black body + crisp green outline indicator ring, zero gradient fill. */
+/* Flat sliding indicator inside a neutral matte track (workspace tabs, segments) */
 .earEqSlidingFocus,
 .workspaceChrome__focus {
   box-sizing: border-box;
@@ -212,8 +210,7 @@
   height: 0;
   border-radius: var(--r-2);
   background-color: #090b0a;
-  background-image: var(--dot-grid-fine);
-  background-size: 4px 4px;
+  background-image: none;
   border: 1px solid var(--accent);
   box-shadow: var(--accent-ring-subtle);
   opacity: 0;
@@ -258,12 +255,12 @@
   border-radius: var(--r-1);
   background: transparent !important;
   color: var(--text-secondary) !important;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs, 10px) !important;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs) !important;
   line-height: 1;
-  font-weight: 500;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: none;
@@ -277,8 +274,95 @@ button.earEqSegment__option:focus {
 }
 
 .earEqSegment__option--active {
-  color: #edf5f0 !important;
+  color: #f0f7f3 !important;
   background: transparent !important;
+}
+
+/* Pure-CSS visual segmented selector (replaces raw dropdown walls in Settings) */
+.earSeg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 2px;
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-2);
+  box-sizing: border-box;
+}
+
+.earSeg__btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto !important;
+  height: 25px;
+  padding: 0 8px !important;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: var(--r-1);
+  border: 1px solid transparent;
+  background: transparent;
+  background-image: none;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
+}
+
+.earSeg__btn--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.earSeg__btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.earSeg__btn--active,
+.earSeg__btn--active:hover {
+  background: #090b0a;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  color: #f0f7f3;
+}
+
+.earSeg__icon {
+  display: inline-block;
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.earSeg__btn--active .earSeg__icon {
+  opacity: 1;
+  color: var(--accent-strong);
+}
+
+/* Visually hidden native select kept synced for unit tests & scripts, excluded from Tab trap */
+.earSrSelect {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -290,9 +374,9 @@ button.earEqSegment__option:focus {
 
 /* Clean restrained translucency on floating surfaces */
 @supports (backdrop-filter: blur(12px)) and
-  (background: color-mix(in srgb, #0b0c0c 88%, transparent)) {
+  (background: color-mix(in srgb, #0b0c0c 90%, transparent)) {
   :root {
-    --floating-bg: rgba(10, 11, 11, 0.88);
+    --floating-bg: rgba(10, 11, 11, 0.9);
     --floating-filter: blur(12px);
   }
 }

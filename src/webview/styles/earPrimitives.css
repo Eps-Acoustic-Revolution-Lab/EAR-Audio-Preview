@@ -1,10 +1,7 @@
 /* ==========================================================================
-   EAR Primitives — flat matte-black pixel/dot-matrix control primitives.
-   Containers stay quiet (zero panel glow); active controls signal via a single
-   restrained theme-green outer indicator ring.
+   EAR Primitives — flat matte-black control primitives with crisp readability.
+   Solid matte surfaces behind text; dot-matrix reserved for .canvasWell.
    ========================================================================== */
-
-/* ── Surfaces ───────────────────────────────────────────────────────────── */
 
 .panel {
   background: var(--surface-1);
@@ -13,7 +10,6 @@
   box-shadow: none;
 }
 
-/* Flat matte well: meter beds, input fields, segment tracks */
 .well {
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
@@ -33,36 +29,33 @@
   box-shadow: none;
 }
 
-/* ── Micro label ────────────────────────────────────────────────────────── */
-
 .microLabel {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--text-micro);
-  font-weight: 500;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--text-faint);
 }
 
-/* ── Buttons: flat black pixel surface + surgical theme-green ring ──────── */
-
+/* Buttons: solid matte-black surface for clear readability + green outer ring on primary */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 26px;
+  width: auto;
+  height: 28px;
   padding: 0 12px;
   border-radius: var(--r-2);
   background-color: var(--surface-1);
-  background-image: var(--dot-grid-fine);
-  background-size: 4px 4px;
+  background-image: none;
   border: 1px solid var(--pill-border);
   box-shadow: none;
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
   transition:
     background-color var(--dur-1) var(--ease-swift),
@@ -73,14 +66,14 @@
 
 .btn:hover {
   background-color: var(--surface-2);
-  border-color: #3a403d;
+  border-color: #3d4441;
 }
 
 .btn--primary {
   background-color: #090b0a;
   border-color: var(--accent);
   box-shadow: var(--accent-ring);
-  color: #edf5f0;
+  color: #f0f7f3;
 }
 
 .btn--primary:hover {
@@ -97,10 +90,9 @@
   box-shadow: none;
 }
 
-/* ── Inputs ─────────────────────────────────────────────────────────────── */
-
+/* Inputs */
 .input {
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
@@ -108,7 +100,7 @@
   box-shadow: none;
   color: var(--text-primary);
   font-size: var(--text-sm);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   transition:
     border-color var(--dur-1) var(--ease-swift),
     box-shadow var(--dur-1) var(--ease-swift);
@@ -128,15 +120,14 @@ select.input {
   padding-right: 4px;
 }
 
-/* Flat pixel square checkbox: stays black when checked with green pixel core + ring */
 input[type="checkbox"].input {
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   padding: 0;
   border-radius: var(--r-1);
   background: var(--surface-0);
-  border: 1px solid #2e3331;
+  border: 1px solid #353b38;
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
@@ -166,7 +157,7 @@ input[type="range"].input {
   padding: 0;
   border: none;
   border-radius: 1px;
-  background: #242827;
+  background: #282d2b;
   box-shadow: none;
   cursor: pointer;
 }
@@ -191,8 +182,6 @@ input[type="range"].input::-moz-range-thumb {
   border: 1px solid var(--accent);
   box-shadow: var(--accent-ring-subtle);
 }
-
-/* ── Close button ───────────────────────────────────────────────────────── */
 
 .closeBtn {
   display: inline-flex;

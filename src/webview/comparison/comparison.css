@@ -147,13 +147,18 @@
   pointer-events: auto;
   transform: none;
 }
-.comparisonApp button:where(:not(.workspacePane__tab)) {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  ) {
   width: auto;
   background: var(--surface-2);
   color: var(--text-secondary);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
+  box-shadow: none;
   padding: 6px 9px;
   cursor: pointer;
   transition:
@@ -161,7 +166,12 @@
     color var(--dur-1) var(--ease-swift),
     transform var(--dur-1) var(--ease-swift);
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):hover {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  ):hover {
   color: var(--text-primary);
 }
 .comparisonTracks {
@@ -183,14 +193,39 @@
   font-size: 10px;
   padding-bottom: 5px;
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):hover,
-.comparisonApp button:where(:not(.workspacePane__tab)):focus-visible,
-.comparisonApp button:where(:not(.workspacePane__tab))[aria-selected="true"],
-.comparisonApp button:where(:not(.workspacePane__tab))[aria-pressed="true"] {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  ):hover,
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  ):focus-visible,
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  )[aria-selected="true"],
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  )[aria-pressed="true"] {
   color: var(--text-primary);
   background: var(--surface-3);
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):disabled {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__hotspot):not(.lmBand__cell):not(
+        .earSeg__btn
+      )
+  ):disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -724,12 +759,6 @@
 .comparisonMonitorPanel .liveMonitoringBar {
   flex-direction: column;
   align-items: stretch;
-}
-.comparisonMonitorPanel .liveMonitoringBar__core {
-  flex-wrap: wrap;
-}
-.comparisonMonitorPanel .liveMonitoringBar__bands {
-  flex-wrap: wrap;
 }
 .comparisonMonitorPanel .liveMonitoringBar__label {
   display: none;

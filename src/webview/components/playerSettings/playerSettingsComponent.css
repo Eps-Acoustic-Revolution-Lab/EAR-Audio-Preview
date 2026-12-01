@@ -8,10 +8,26 @@
   margin-bottom: 0;
 }
 
+/* Keep Playback heading in DOM for a11y & tests without creating an orphan floating eyebrow */
 .playerSetting__srEyebrow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settingTab[data-settings-section="all"] .playerSetting__srEyebrow {
+  position: static;
+  width: auto;
+  height: auto;
   margin: 0 0 0.55rem;
-  font-size: var(--text-micro);
-  color: var(--text-faint);
+  overflow: visible;
+  clip: auto;
 }
 
 .playerSetting__zones {
@@ -24,6 +40,21 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.playerSetting__filterVisual {
+  height: 114px;
+  cursor: ew-resize;
+}
+
+.playerSetting__peakVisual {
+  height: 62px;
+  cursor: ew-resize;
+}
+
+.playerSetting__bandsVisual {
+  height: 108px;
+  cursor: ew-resize;
 }
 
 .playerSetting__inlineHead {
@@ -43,14 +74,14 @@
 .playerSetting__badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: var(--r-1);
   border: 1px solid var(--edge-line);
   background: var(--surface-0);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   font-weight: 500;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--text-faint);
 }
 
@@ -62,9 +93,10 @@
 
 .playerSetting__muted {
   margin: 0.35rem 0 0;
+  font-family: var(--font-ui);
   font-size: var(--text-xs);
   color: var(--text-secondary);
-  line-height: 1.45;
+  line-height: 1.48;
   max-width: 100%;
 }
 
@@ -72,20 +104,19 @@
   gap: 0.5rem;
 }
 
-/* ── FOA monitor panel ─────────────────────────────────────────────────── */
 .playerSetting__foa[hidden] {
   display: none !important;
 }
 
 .playerSetting__foaRoute {
   margin: 0 0 0.6rem;
-  padding: 0.35rem 0.55rem;
+  padding: 0.4rem 0.6rem;
   border-radius: var(--r-1);
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
   font-family: var(--font-mono);
-  font-size: var(--text-xs, 10px);
-  line-height: 1.35;
+  font-size: var(--text-xs);
+  line-height: 1.4;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
