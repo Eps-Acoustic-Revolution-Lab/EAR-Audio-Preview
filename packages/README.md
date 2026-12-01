@@ -2,7 +2,7 @@
 
 这套 SDK 将 EAR 的实时分析视图作为独立模块提供。应用可以接入现有 Web Audio 节点，也可以推送 PCM；无需使用 EAR 播放器、VS Code API 或 Essentia。EAR 与这些包复用同一套组件和 DSP 源码。
 
-当前版本为 **0.1.0 实验版本，尚未发布到 npm registry**。下面使用本仓库构建的 tarball 安装。公共 API 在稳定版之前可能调整。
+当前 SDK 已按独立版本发布至 npm（`@ear-audio/*` scope，与扩展版本号解耦）。公共 API 在 1.0 稳定版之前仍可能调整。
 
 ## 选择模块
 
@@ -21,7 +21,27 @@
 
 只需要一个表就选择对应包；希望快速接入完整面板则选 `live-panel`。波形、离线 STFT、响度/音高时间轴及 React/Vue 专用包装不在本批包中。
 
-## 1. 构建与安装
+## 1. 安装
+
+直接从 npm registry 安装完整实时面板和默认样式：
+
+```sh
+npm install @ear-audio/live-panel @ear-audio/theme
+```
+
+或者仅安装所需的单个视图与数据源包（npm 会自动解析 `@ear-audio/core` 与 `@ear-audio/dsp` 依赖）：
+
+```sh
+# 仅使用电平表（PCM 输入）
+npm install @ear-audio/level-meter @ear-audio/theme
+
+# 接入宿主 Web Audio AudioNode
+npm install @ear-audio/level-meter @ear-audio/web-audio @ear-audio/theme
+```
+
+所有包提供 ESM 和类型声明，不提供 CommonJS `require()` 入口。Vite/Webpack 等构建工具可直接读取 `exports`；无构建工具的浏览器需要 import map，参考[可运行示例](../examples/sdk-native/README.md)。不要直接引用仓库 `src/` 或包内 `dist/types/` 私有路径。
+
+### 从仓库本地构建与调试（贡献者）
 
 在仓库根目录运行：
 
@@ -35,15 +55,11 @@ npm run sdk:pack
 - `packages/<name>/dist/`：ESM JavaScript、TypeScript 声明、依赖许可证。
 - `artifacts/sdk-tarballs/`：10 个可安装的 `.tgz`。
 
-在你自己的项目目录中安装全部本地包：
+如需在本地项目里测试未发布的构建产物，需同时提供全部依赖 tarball：
 
 ```sh
 npm install --ignore-scripts /absolute/path/to/EAR-Audio-Preview/artifacts/sdk-tarballs/*.tgz
 ```
-
-本地包之间使用版本号依赖，尚未在 registry 发布，所以本地安装需同时提供依赖 tarball。只安装 Level Meter 的最小包组是 `core`、`dsp`、`level-meter`，以及需要默认外观时的 `theme`。AudioNode 接入再加 `web-audio`。
-
-所有包提供 ESM 和类型声明，不提供 CommonJS `require()` 入口。Vite/Webpack 等构建工具可直接读取 `exports`；无构建工具的浏览器需要 import map，参考[可运行示例](../examples/sdk-native/README.md)。不要直接引用仓库 `src/` 或包内 `dist/types/` 私有路径。
 
 ## 2. 从 PCM 创建一个电平表
 
@@ -193,7 +209,7 @@ React/Vue 中把容器 ref 交给 create 函数，在 effect/onMounted 中创建
 | 音频在播放但分析为空 | context 是否 running、node 是否属于该 context、单双声道配置是否正确 |
 | PCM 切换后读数短时变化 | 窗口是否填满、是否刚重置显示状态、是否重复追加同一块数据 |
 | 浏览器无法解析包名 | 原生 ESM 需要覆盖公共子路径的 import map，见示例 |
-| 本地安装尝试访问 registry | 是否同时提供了依赖 tarball；当前包尚未发布 |
+| 本地 tarball 安装尝试访问 registry | 检查是否同时提供了全部依赖 tarball（`artifacts/sdk-tarballs/*.tgz`） |
 | 比较图在音频末尾显示 No tracks | 快照是否仍含有效音轨，播放位置是否已超出轨道时长 |
 
 ## 7. 维护与验收

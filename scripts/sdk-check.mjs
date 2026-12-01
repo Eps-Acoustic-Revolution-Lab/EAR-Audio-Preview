@@ -4,7 +4,16 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { sdkName, sdkPackages, sdkVersion } from "./sdk-config.mjs";
+import {
+  sdkBugsUrl,
+  sdkEngines,
+  sdkName,
+  sdkPackages,
+  sdkPublishOrder,
+  sdkRepositoryUrl,
+  sdkRepositoryWebUrl,
+  sdkVersion,
+} from "./sdk-config.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const consumer = await fs.mkdtemp(path.join(os.tmpdir(), "ear-sdk-consumer-"));
 try {
@@ -12,7 +21,12 @@ try {
     path.join(consumer, "package.json"),
     '{"private":true,"type":"module"}\n',
   );
-  const names = [...Object.keys(sdkPackages), "theme"];
+  const names = sdkPublishOrder;
+  assert.deepEqual(
+    [...names].sort(),
+    [...Object.keys(sdkPackages), "theme"].sort(),
+    "sdkPublishOrder must match sdkPackages + theme",
+  );
   const tarballs = names.map((name) =>
     path.join(
       root,
@@ -42,6 +56,39 @@ try {
       ),
     );
     assert.equal(manifest.type, "module");
+    assert.equal(manifest.version, sdkVersion);
+    assert.ok(
+      typeof manifest.description === "string" &&
+        manifest.description.trim().length > 0,
+      `${name} must declare a description`,
+    );
+    assert.deepEqual(manifest.repository, {
+      type: "git",
+      url: sdkRepositoryUrl,
+      directory: `packages/${name}`,
+    });
+    assert.equal(
+      manifest.homepage,
+      `${sdkRepositoryWebUrl}/tree/main/packages/${name}#readme`,
+    );
+    assert.deepEqual(manifest.bugs, { url: sdkBugsUrl });
+    assert.ok(
+      Array.isArray(manifest.keywords) && manifest.keywords.includes(name),
+      `${name} must declare keywords including "${name}"`,
+    );
+    assert.deepEqual(manifest.engines, sdkEngines);
+    assert.deepEqual(manifest.publishConfig, { access: "public" });
+    for (const [depName, depVersion] of Object.entries(
+      manifest.dependencies ?? {},
+    )) {
+      if (depName.startsWith("@ear-audio/")) {
+        assert.equal(
+          depVersion,
+          sdkVersion,
+          `${name} dependency ${depName} must match exact sdkVersion ${sdkVersion}`,
+        );
+      }
+    }
     const script = await fs.readFile(
       path.join(consumer, "node_modules", sdkName(name), "dist/index.js"),
       "utf8",

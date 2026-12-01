@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import webpack from "webpack";
 import postcss from "postcss";
-import { sdkName, sdkPackages, sdkVersion } from "./sdk-config.mjs";
+import {
+  sdkName,
+  sdkPackageMetadata,
+  sdkPackages,
+  sdkVersion,
+} from "./sdk-config.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(root);
 await fs.rm(".sdk-types", { recursive: true, force: true });
@@ -217,15 +222,21 @@ for (const [name, entry] of Object.entries(sdkPackages)) {
       import: "./dist/settings.js",
     };
   }
+  const meta = sdkPackageMetadata(name);
   await fs.writeFile(
     path.join(dir, "package.json"),
     JSON.stringify(
       {
         name: sdkName(name),
         version: sdkVersion,
-        description: `EAR standalone audio visualization ${name}`,
+        description: meta.description,
         type: "module",
-        license: "MIT",
+        license: meta.license,
+        repository: meta.repository,
+        homepage: meta.homepage,
+        bugs: meta.bugs,
+        keywords: meta.keywords,
+        engines: meta.engines,
         files: ["dist", "LICENSE", "NOTICE.md", "README.md"],
         sideEffects: false,
         exports,
@@ -283,14 +294,21 @@ await fs.writeFile(
   'export declare const themeClassName = "ear-sdk";\n',
 );
 await fs.writeFile("packages/theme/LICENSE", license);
+const themeMeta = sdkPackageMetadata("theme");
 await fs.writeFile(
   "packages/theme/package.json",
   JSON.stringify(
     {
       name: sdkName("theme"),
       version: sdkVersion,
+      description: themeMeta.description,
       type: "module",
-      license: "MIT",
+      license: themeMeta.license,
+      repository: themeMeta.repository,
+      homepage: themeMeta.homepage,
+      bugs: themeMeta.bugs,
+      keywords: themeMeta.keywords,
+      engines: themeMeta.engines,
       files: ["dist", "LICENSE", "README.md"],
       sideEffects: ["**/*.css"],
       exports: {
