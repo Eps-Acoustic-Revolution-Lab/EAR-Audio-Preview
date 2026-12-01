@@ -210,6 +210,87 @@ describe("StandaloneHostBridge", () => {
     }
   });
 
+  test("never caches a 206 Partial Content response as the whole file", async () => {
+    const partialChunk = new Uint8Array([11, 22, 33, 44]);
+    const wholeFile = new Uint8Array([11, 22, 33, 44, 55, 66]);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 206,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === "content-range" ? "bytes 0-3/6" : null,
+        },
+        arrayBuffer: async () => partialChunk.buffer,
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        arrayBuffer: async () => wholeFile.buffer,
+      } as unknown as Response);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const bridge = new StandaloneHostBridge({
+        source: { kind: "url", url: "http://127.0.0.1/partial.wav" },
+        storage: makeMemoryStorage(),
+      });
+      const msgs = collectMessages(bridge);
+
+      bridge.postMessage({
+        type: WebviewMessageType.DATA,
+        data: { start: 0, end: 4 },
+      });
+      await waitForCount(msgs, 1);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      if (ExtMessageType.isDATA(msgs[0])) {
+        expect(msgs[0].data.start).toBe(0);
+        expect(msgs[0].data.end).toBe(4);
+        expect(msgs[0].data.wholeLength).toBe(6);
+        expect(Array.from(new Uint8Array(msgs[0].data.samples))).toEqual([
+          11, 22, 33, 44,
+        ]);
+      }
+
+      // Next chunk must NOT read from a poisoned whole-file cache.
+      bridge.postMessage({
+        type: WebviewMessageType.DATA,
+        data: { start: 4, end: 10 },
+      });
+      await waitForCount(msgs, 2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      if (ExtMessageType.isDATA(msgs[1])) {
+        expect(msgs[1].data.start).toBe(4);
+        expect(msgs[1].data.end).toBe(6);
+        expect(msgs[1].data.wholeLength).toBe(6);
+        expect(Array.from(new Uint8Array(msgs[1].data.samples))).toEqual([
+          55, 66,
+        ]);
+      }
+
+      // Once 200 OK was received, subsequent chunk requests use the epoch cache.
+      bridge.postMessage({
+        type: WebviewMessageType.DATA,
+        data: { start: 2, end: 5 },
+      });
+      await waitForCount(msgs, 3);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      if (ExtMessageType.isDATA(msgs[2])) {
+        expect(Array.from(new Uint8Array(msgs[2].data.samples))).toEqual([
+          33, 44, 55,
+        ]);
+      }
+
+      bridge.dispose();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("loadSource dispatches RELOAD using a listener snapshot so synchronous resubscribe never loops", () => {
     const bridge = new StandaloneHostBridge({
       source: { kind: "bytes", bytes: new Uint8Array([1]), fileName: "a.wav" },

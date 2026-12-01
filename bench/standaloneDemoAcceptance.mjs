@@ -527,10 +527,20 @@ try {
   console.error("Chrome output:", chromeOutput);
   throw error;
 } finally {
-  if (chrome?.pid) {
+  if (chrome?.pid && chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = new Promise((resolve) => {
+      chrome.once("close", resolve);
+      chrome.once("exit", resolve);
+    });
     chrome.kill("SIGKILL");
+    await Promise.race([exited, delay(5000)]);
   }
-  await fs.rm(userDataDir, { recursive: true, force: true });
+  await fs.rm(userDataDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 50,
+  });
   staticServer.close();
   autoEqServer.close();
 }
