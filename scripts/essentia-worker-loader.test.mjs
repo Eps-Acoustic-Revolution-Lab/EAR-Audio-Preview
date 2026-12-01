@@ -68,3 +68,32 @@ test("CSP-safe runtime initializes real WASM and executes bound DSP", async () =
     input.delete();
   }
 });
+
+test("built dist/stftWorker.js is CSP-safe and compiles without string code generation", () => {
+  const workerPath = new URL("../dist/stftWorker.js", import.meta.url);
+  if (!fs.existsSync(workerPath)) {
+    return;
+  }
+  const built = fs.readFileSync(workerPath, "utf8");
+  assert.ok(!/new Function|new_\(Function/.test(built));
+  const workerGlobal = {
+    location: { href: "blob:worker" },
+    console,
+    setTimeout,
+    clearTimeout,
+    TextDecoder,
+    TextEncoder,
+    Uint8Array,
+    Float32Array,
+    Int32Array,
+    ArrayBuffer,
+    Promise,
+  };
+  workerGlobal.self = workerGlobal;
+  workerGlobal.globalThis = workerGlobal;
+  const context = vm.createContext(workerGlobal, {
+    codeGeneration: { strings: false, wasm: true },
+  });
+  vm.runInContext(built, context);
+  assert.equal(typeof context.self.onmessage, "function");
+});

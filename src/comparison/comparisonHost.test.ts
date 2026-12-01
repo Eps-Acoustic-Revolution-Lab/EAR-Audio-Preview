@@ -199,6 +199,7 @@ test("host accepts eight files and rejects a ninth without creating a panel", as
     .map(([message]) => message)
     .find((message) => message.type === "compare.files");
   expect(manifest.files).toHaveLength(8);
+  expect(manifest.stftWorkerUri).toBe("file:///extension/dist/stftWorker.js");
   h.host.dispose();
 });
 

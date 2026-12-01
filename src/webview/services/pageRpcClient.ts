@@ -17,12 +17,27 @@ interface PendingRpc {
 }
 let nextRequestId = 0;
 
+export class PageRpcCancelledError extends Error {
+  constructor(message = "Page RPC request cancelled") {
+    super(message);
+    this.name = "PageRpcCancelledError";
+  }
+}
+
+export function isPageRpcAbortError(error: unknown): boolean {
+  return error instanceof PageRpcCancelledError;
+}
+
 /** One page owns its request table. Replies from a previous page cannot settle it. */
 export class PageRpcClient {
   private _pending = new Map<string, PendingRpc>();
   private _disposed = false;
 
   constructor(private readonly _postMessage: PostMessage) {}
+
+  public get isDisposed(): boolean {
+    return this._disposed;
+  }
 
   public request(
     replyType: string,
@@ -32,7 +47,7 @@ export class PageRpcClient {
     send: PostMessage = this._postMessage,
   ): Promise<unknown> {
     if (this._disposed) {
-      return Promise.reject(new Error("Page RPC disposed"));
+      return Promise.reject(new PageRpcCancelledError("Page RPC disposed"));
     }
     const requestId = `rpc-${++nextRequestId}-${Date.now()}`;
     return new Promise((resolve, reject) => {
@@ -92,7 +107,7 @@ export class PageRpcClient {
 
   public cancel(
     requestId: string,
-    error = new Error("Page RPC request cancelled"),
+    error: Error = new PageRpcCancelledError("Page RPC request cancelled"),
   ): void {
     const pending = this._pending.get(requestId);
     if (!pending) {
@@ -113,7 +128,7 @@ export class PageRpcClient {
     }
     this._disposed = true;
     for (const id of this._pending.keys()) {
-      this.cancel(id, new Error("Page RPC disposed"));
+      this.cancel(id, new PageRpcCancelledError("Page RPC disposed"));
     }
   }
 }

@@ -16,6 +16,8 @@ export interface Config {
    */
   omnitoneUri?: string;
   sequenceWorkerUri?: string;
+  stftWorkerUri?: string;
+  stftHostAvailable?: boolean;
   essentiaWasmUri?: string;
   /** True once the user has completed/skipped the cold-start onboarding tour. */
   onboardingSeen?: boolean;

@@ -319,10 +319,41 @@ test("CONFIG publishes the packaged local Omnitone URI and no network fallback",
   expect(config.loudnessWorkletUri).toBe(
     "file:///workspace/test.wav/dist/loudness.worklet.js",
   );
+  expect(config.stftWorkerUri).toBe(
+    "file:///workspace/test.wav/dist/stftWorker.js",
+  );
+  expect(config.stftHostAvailable).toBe(true);
   expect(String(config.omnitoneUri)).not.toMatch(/^https?:/);
   // It rides the existing CONFIG payload: no new host message type exists.
   expect(Object.keys(WebviewMessageType)).not.toContain("OMNITONE");
   expect(Object.keys(ExtMessageType)).not.toContain("OMNITONE");
+});
+
+test("CONFIG marks stftHostAvailable false when process.versions.node is absent", async () => {
+  const originalVersions = process.versions;
+  Object.defineProperty(process, "versions", {
+    value: undefined,
+    configurable: true,
+  });
+  try {
+    const h = harness();
+    await h.open();
+    await h.receive({ type: WebviewMessageType.CONFIG });
+    const message = jest
+      .mocked(h.webview.postMessage)
+      .mock.calls.map((call) => (call as unknown[])[0] as { type?: string })
+      .find((arg) => arg?.type === "CONFIG");
+    const config = (message as { data: Record<string, unknown> }).data;
+    expect(config.stftWorkerUri).toBe(
+      "file:///workspace/test.wav/dist/stftWorker.js",
+    );
+    expect(config.stftHostAvailable).toBe(false);
+  } finally {
+    Object.defineProperty(process, "versions", {
+      value: originalVersions,
+      configurable: true,
+    });
+  }
 });
 
 test("cancellation drops pending replies and disposes listeners", async () => {

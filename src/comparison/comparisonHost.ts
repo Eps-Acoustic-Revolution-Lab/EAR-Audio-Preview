@@ -150,6 +150,15 @@ export class ComparisonHost implements vscode.Disposable {
               ),
             )
             .toString(),
+          stftWorkerUri: webview
+            .asWebviewUri(
+              vscode.Uri.joinPath(
+                this._context.extensionUri,
+                "dist",
+                "stftWorker.js",
+              ),
+            )
+            .toString(),
           essentiaWasmUri: webview
             .asWebviewUri(
               vscode.Uri.joinPath(
