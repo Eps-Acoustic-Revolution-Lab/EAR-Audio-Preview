@@ -1,4 +1,9 @@
 import SpectralDescriptorLane from "./spectralDescriptorLane";
+import {
+  fillDotMatrixBackdrop,
+  fillDotMatrixClipped,
+  OSCILLOSCOPE_THEME,
+} from "../../utils/dotMatrixCanvas";
 import { aWeightDb } from "../../../shared/aWeighting";
 import { EventType } from "../../events";
 import Component from "../../component";
@@ -603,12 +608,14 @@ export default class SpectralAnalyzerComponent extends Component {
 
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = "#0f0f0f";
+    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     if (drawW <= 0 || drawH <= 0) {
       return;
     }
+
+    fillDotMatrixBackdrop(ctx, padL, padT, drawW, drawH, dpr);
 
     const axMin = this._axisMin;
     const axMax = this._axisMax;
@@ -617,9 +624,9 @@ export default class SpectralAnalyzerComponent extends Component {
     const dbToY = (db: number) =>
       padT + (1 - (db - dbFloor) / (dbCeil - dbFloor)) * drawH;
 
-    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
     ctx.lineWidth = 1;
-    ctx.setLineDash([2, 4]);
+    ctx.setLineDash([2 * dpr, 4 * dpr]);
     for (const db of dbTicks) {
       const y = dbToY(db);
       ctx.beginPath();
@@ -641,8 +648,8 @@ export default class SpectralAnalyzerComponent extends Component {
     }
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
-    ctx.font = `${8 * dpr}px monospace`;
+    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.font = `${8.5 * dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
 
     ctx.textAlign = "right";
     for (const db of dbTicks) {
@@ -679,11 +686,11 @@ export default class SpectralAnalyzerComponent extends Component {
       const rmsGradient = ctx.createLinearGradient(0, padT, 0, padT + drawH);
       rmsGradient.addColorStop(
         0,
-        traceColor(color, 0.3, "rgba(0,180,216,0.55)"),
+        traceColor(color, 0.3, "rgba(66, 207, 132, 0.34)"),
       );
       rmsGradient.addColorStop(
         1,
-        traceColor(color, 0.06, "rgba(0,100,160,0.12)"),
+        traceColor(color, 0.05, "rgba(23, 110, 66, 0.06)"),
       );
       ctx.fillStyle = rmsGradient;
       ctx.beginPath();
@@ -695,8 +702,20 @@ export default class SpectralAnalyzerComponent extends Component {
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = traceColor(color, 0.95, "rgba(120, 230, 255, 0.95)");
-      ctx.lineWidth = 1.25 * dpr;
+      fillDotMatrixClipped(
+        ctx,
+        padL,
+        padT,
+        drawW,
+        drawH,
+        dpr,
+        traceColor(color, 0.34, OSCILLOSCOPE_THEME.hatchGreen),
+        4,
+        1.5,
+      );
+
+      ctx.strokeStyle = traceColor(color, 0.95, "rgba(126, 240, 177, 0.95)");
+      ctx.lineWidth = 1.35 * dpr;
       ctx.lineJoin = "round";
       ctx.beginPath();
       for (let i = 0; i < nPts; i++) {

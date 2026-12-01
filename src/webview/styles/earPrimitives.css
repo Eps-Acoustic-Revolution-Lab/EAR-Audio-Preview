@@ -6,9 +6,9 @@
 
 /* ── Surfaces ───────────────────────────────────────────────────────────── */
 
-/* Raised panel: matte face + top light-catch + bottom shade */
+/* Raised panel: machined dark-pine face + crisp pixel rim */
 .panel {
-  background: var(--surface-2);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface-1));
   border: 1px solid var(--edge-line);
   border-radius: var(--r-3);
   box-shadow:
@@ -18,7 +18,7 @@
 
 /* Recessed well: meter beds, input fields, segment tracks */
 .well {
-  background: var(--surface-0);
+  background: #080d0a;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
   box-shadow:
@@ -26,11 +26,13 @@
     inset 0 -1px 0 var(--edge-hi);
 }
 
-/* Canvas bed: recessed well that clips its canvas to the well radius */
+/* Canvas bed: recessed oscilloscope well with medium-grain dot-matrix bed */
 .canvasWell {
   position: relative;
   overflow: hidden;
-  background: var(--surface-0);
+  background-color: var(--surface-0);
+  background-image: var(--dot-grid-pattern);
+  background-size: 8px 8px;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
   box-shadow: var(--well-inset);

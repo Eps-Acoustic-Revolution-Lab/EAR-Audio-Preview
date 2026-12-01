@@ -1,30 +1,30 @@
 /* ── CSS custom properties for live meter color theming ───────────────────── */
 :root {
-  --meter-bg: #1a1a1a;
-  --meter-green: #4caf50;
-  --meter-yellow: #ffeb3b;
-  --meter-red: #f44336;
-  --meter-rms-alpha: 0.75;
-  --meter-peak-hold-color: #ffffff;
-  --meter-clip-color: #f44336;
-  --meter-clip-clear-color: #333333;
-  --meter-scale-color: rgba(255, 255, 255, 0.45);
+  --meter-bg: #080d0a;
+  --meter-green: #42cf84;
+  --meter-yellow: #e8b84d;
+  --meter-red: #e86464;
+  --meter-rms-alpha: 0.8;
+  --meter-peak-hold-color: #e4f3ea;
+  --meter-clip-color: #e86464;
+  --meter-clip-clear-color: #192920;
+  --meter-scale-color: rgba(162, 198, 178, 0.65);
   --meter-col-width: 0px;
 
-  --gonioMeter-bg: #111111;
-  --gonioMeter-grid: rgba(255, 255, 255, 0.12);
-  --gonioMeter-axis: rgba(255, 255, 255, 0.3);
-  --gonioMeter-point: #00e5ff;
-  --gonioMeter-beam-inphase: rgba(0, 229, 255, 0.85);
-  --gonioMeter-beam-oophase: rgba(255, 152, 0, 0.85);
-  --gonioMeter-corr-negative: #f44336;
-  --gonioMeter-corr-positive: #4caf50;
+  --gonioMeter-bg: #090e0b;
+  --gonioMeter-grid: rgba(66, 207, 132, 0.14);
+  --gonioMeter-axis: rgba(138, 228, 178, 0.3);
+  --gonioMeter-point: #42cf84;
+  --gonioMeter-beam-inphase: rgba(66, 207, 132, 0.85);
+  --gonioMeter-beam-oophase: rgba(232, 184, 77, 0.85);
+  --gonioMeter-corr-negative: #e86464;
+  --gonioMeter-corr-positive: #42cf84;
 
-  --spectrum-bg: #0f0f0f;
-  --spectrum-grid: rgba(255, 255, 255, 0.1);
-  --spectrum-fill-top: rgba(0, 180, 216, 0.85);
-  --spectrum-fill-bottom: rgba(0, 100, 160, 0.2);
-  --spectrum-line: #00b4d8;
+  --spectrum-bg: #090e0b;
+  --spectrum-grid: rgba(66, 207, 132, 0.13);
+  --spectrum-fill-top: rgba(66, 207, 132, 0.42);
+  --spectrum-fill-bottom: rgba(23, 110, 66, 0.1);
+  --spectrum-line: #6ee8a8;
 
   --live-col-width: 0px;
   --live-split-ratio: 0.5;

@@ -21,10 +21,53 @@ import {
 const maxSpectrogramCanvasPx = 8192;
 const maxSpectrogramCanvasHeightPx = 4096;
 
+const specAxisLabelColor = "#e4f3ea";
+const specAxisGridColor = "rgba(182, 226, 200, 0.24)";
+
 /** Axis label font size (px in backing pixels) keeps the design ratio of
     20px per 600px canvas height at any resolution / dpr. */
 function axisFontPx(canvasHeight: number): string {
-  return `${Math.max(8, Math.round((canvasHeight / 600) * 20))}px Arial`;
+  return `${Math.max(8, Math.round((canvasHeight / 600) * 18))}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+}
+
+function drawAxisLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+): void {
+  ctx.save();
+  ctx.shadowColor = "rgba(6, 11, 8, 0.9)";
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = specAxisLabelColor;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawDottedHorizontalGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  y: number,
+): void {
+  const step = Math.max(8, Math.round(width / 180));
+  const dot = Math.max(2, Math.round(step * 0.25));
+  ctx.fillStyle = specAxisGridColor;
+  for (let j = 0; j < width; j += step) {
+    ctx.fillRect(j, y, dot, 2);
+  }
+}
+
+function drawDottedVerticalGrid(
+  ctx: CanvasRenderingContext2D,
+  height: number,
+  x: number,
+): void {
+  const step = Math.max(8, Math.round(height / 80));
+  const dot = Math.max(2, Math.round(step * 0.25));
+  ctx.fillStyle = specAxisGridColor;
+  for (let j = 0; j < height; j += step) {
+    ctx.fillRect(x, j, 2, dot);
+  }
 }
 
 /** Baseline (backing px) that keeps top-row labels fully inside the canvas:
@@ -235,15 +278,10 @@ export default class WaveFormComponent {
     const scale = (maxFreq - minFreq) / height;
     const numAxes = Math.round(10 * settings.spectrogramVerticalScale);
     for (let i = 0; i < numAxes; i++) {
-      axisContext.fillStyle = "rgb(245,130,32)";
       const freq = minFreq + (i * (maxFreq - minFreq)) / numAxes;
       const y = height - (freq - minFreq) / scale;
-      axisContext.fillText(`${Math.trunc(freq)}`, 4, y - 4);
-
-      axisContext.fillStyle = "rgb(180,120,20)";
-      for (let j = 0; j < width; j++) {
-        axisContext.fillRect(j, y, 2, 2);
-      }
+      drawAxisLabel(axisContext, `${Math.trunc(freq)}`, 6, y - 4);
+      drawDottedHorizontalGrid(axisContext, width, y);
     }
 
     // draw channel label
@@ -302,13 +340,8 @@ export default class WaveFormComponent {
     const segH = n > 1 ? height / (n - 1) : height;
     for (let k = 0; k < n; k++) {
       const y = height - k * segH;
-      axisContext.fillStyle = "rgb(245,130,32)";
-      axisContext.fillText(`${Math.trunc(bounds[k])}`, 4, y - 4);
-
-      axisContext.fillStyle = "rgb(180,120,20)";
-      for (let j = 0; j < width; j++) {
-        axisContext.fillRect(j, y, 2, 2);
-      }
+      drawAxisLabel(axisContext, `${Math.trunc(bounds[k])}`, 6, y - 4);
+      drawDottedHorizontalGrid(axisContext, width, y);
     }
 
     // draw channel label
@@ -382,13 +415,8 @@ export default class WaveFormComponent {
       const yNorm = i / numAxes;
       const freq = hybridHzFromNorm(yNorm, minFreq, maxFreq, ratio);
       const y = height - yNorm * height;
-      axisContext.fillStyle = "rgb(245,130,32)";
-      axisContext.fillText(`${Math.trunc(freq)}`, 4, y - 4);
-
-      axisContext.fillStyle = "rgb(180,120,20)";
-      for (let j = 0; j < width; j++) {
-        axisContext.fillRect(j, y, 2, 2);
-      }
+      drawAxisLabel(axisContext, `${Math.trunc(freq)}`, 6, y - 4);
+      drawDottedHorizontalGrid(axisContext, width, y);
     }
 
     // draw channel label
@@ -467,14 +495,8 @@ export default class WaveFormComponent {
       const mel = minMel + (i * melSpan) / numAxes;
       const f = AnalyzeService.melToHz(mel);
       const y = height - ((mel - minMel) / melSpan) * height;
-
-      axisContext.fillStyle = "rgb(245,130,32)";
-      axisContext.fillText(`${Math.trunc(f)}`, 4, y - 4);
-
-      axisContext.fillStyle = "rgb(180,120,20)";
-      for (let j = 0; j < width; j++) {
-        axisContext.fillRect(j, y, 2, 2);
-      }
+      drawAxisLabel(axisContext, `${Math.trunc(f)}`, 6, y - 4);
+      drawDottedHorizontalGrid(axisContext, width, y);
     }
 
     // draw channel label
@@ -531,15 +553,11 @@ export default class WaveFormComponent {
       const t = t0 + niceT * i;
       const x = (t - settings.minTime) * dx;
 
-      axisContext.fillStyle = "rgb(245,130,32)";
       if (width * (5 / 100) < x && x < width * (95 / 100)) {
-        axisContext.fillText(`${t.toFixed(digit)}`, x, labelY);
+        drawAxisLabel(axisContext, `${t.toFixed(digit)}`, x + 4, labelY);
       } // don't draw near the edge
 
-      axisContext.fillStyle = "rgb(180,120,20)";
-      for (let j = 0; j < height; j++) {
-        axisContext.fillRect(x, j, 1, 1);
-      }
+      drawDottedVerticalGrid(axisContext, height, x);
     }
   }
 
@@ -564,8 +582,8 @@ export default class WaveFormComponent {
         channelText = "ch" + String(ch + 1);
       }
 
-      axisContext.fillStyle = "rgb(220, 220, 220)";
-      axisContext.fillText(
+      drawAxisLabel(
+        axisContext,
         channelText,
         Math.round((axisCanvas.height / 600) * 60),
         axisTopLabelBaselinePx(axisCanvas.height),

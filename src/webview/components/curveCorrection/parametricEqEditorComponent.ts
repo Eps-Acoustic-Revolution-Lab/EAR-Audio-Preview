@@ -2,6 +2,11 @@ import Component from "../../component";
 import { EventType } from "../../events";
 import type { EqFilterBand } from "../../../shared/headphoneEq";
 import {
+  fillDotMatrixBackdrop,
+  fillDotMatrixClipped,
+  OSCILLOSCOPE_THEME,
+} from "../../utils/dotMatrixCanvas";
+import {
   bandColorAlpha,
   bandColorForIndex,
   dbGridLines,
@@ -182,8 +187,9 @@ export default class ParametricEqEditorComponent extends Component {
     ctx.save();
     ctx.translate(ox, oy);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
     ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
     for (const hz of FREQ_TICKS) {
       if (hz < minHz || hz > maxHz) {
         continue;
@@ -198,18 +204,21 @@ export default class ParametricEqEditorComponent extends Component {
     const dbLines = dbGridLines(DEFAULT_DISPLAY_RANGE);
     for (const db of dbLines) {
       const y = Math.floor(gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE)) + 0.5;
+      ctx.setLineDash(db === 0 ? [] : [2, 4]);
       ctx.strokeStyle =
-        db === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
+        db === 0 ? OSCILLOSCOPE_THEME.zeroLine : OSCILLOSCOPE_THEME.gridLine;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(plotW, y);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
 
     ctx.restore();
 
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
-    ctx.font = "10px var(--vscode-font-family, sans-serif)";
+    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.font =
+      '10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (const hz of FREQ_TICKS) {
@@ -232,11 +241,13 @@ export default class ParametricEqEditorComponent extends Component {
       const y = oy + gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE);
       const label = db > 0 ? `+${db}` : `${db}`;
       ctx.fillStyle =
-        db === 0 ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.4)";
+        db === 0
+          ? OSCILLOSCOPE_THEME.axisTextBright
+          : OSCILLOSCOPE_THEME.axisText;
       ctx.fillText(label, ox + plotW + 4, y);
     }
 
-    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.strokeStyle = "#1e3026";
     ctx.strokeRect(ox + 0.5, oy + 0.5, plotW - 1, plotH - 1);
   }
 
@@ -296,6 +307,7 @@ export default class ParametricEqEditorComponent extends Component {
     }
 
     const sumPath = new Path2D();
+    ctx.beginPath();
     let started = false;
     for (let x = 0; x <= plotW; x++) {
       const freq = plotXToFreq(x, plotW, minHz, maxHz);
@@ -306,12 +318,32 @@ export default class ParametricEqEditorComponent extends Component {
       const y = gainToPlotY(total, plotH, DEFAULT_DISPLAY_RANGE);
       if (!started) {
         sumPath.moveTo(x, y);
+        ctx.moveTo(x, y0);
+        ctx.lineTo(x, y);
         started = true;
       } else {
         sumPath.lineTo(x, y);
+        ctx.lineTo(x, y);
       }
     }
-    ctx.strokeStyle = "rgba(0, 195, 255, 0.9)";
+    if (started) {
+      ctx.lineTo(plotW, y0);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(66, 207, 132, 0.14)";
+      ctx.fill();
+      fillDotMatrixClipped(
+        ctx,
+        0,
+        0,
+        plotW,
+        plotH,
+        1,
+        OSCILLOSCOPE_THEME.hatchGreen,
+        4,
+        1.5,
+      );
+    }
+    ctx.strokeStyle = "#eefcf4";
     ctx.lineWidth = 2;
     ctx.stroke(sumPath);
   }
@@ -335,8 +367,8 @@ export default class ParametricEqEditorComponent extends Component {
       ctx.beginPath();
       ctx.arc(x, y, i === this._hoverIndex ? 6 : 5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#111";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#080d0a";
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
   }
@@ -354,10 +386,11 @@ export default class ParametricEqEditorComponent extends Component {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = "#0f0f0f";
+    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     const { plotW, plotH } = this._plotMetrics(w, h);
+    fillDotMatrixBackdrop(ctx, PLOT_PAD_L, PLOT_PAD_T, plotW, plotH, 1);
     this._drawGridAndAxes(ctx, plotW, plotH);
 
     if (this._filters.length) {

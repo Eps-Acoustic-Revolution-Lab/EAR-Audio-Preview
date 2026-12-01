@@ -192,7 +192,7 @@
   margin: 0.5rem 0;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: #0f0f0f;
+  background: var(--surface-0);
   cursor: crosshair;
 }
 

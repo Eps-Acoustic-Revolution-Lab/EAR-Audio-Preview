@@ -4,6 +4,7 @@ import {
   TIMELINE_PLOT_PAD_LEFT,
   TIMELINE_PLOT_PAD_RIGHT,
 } from "./timelinePlotLayout";
+import { fillDotMatrixBackdrop, OSCILLOSCOPE_THEME } from "./dotMatrixCanvas";
 
 export const STRIP_PLOT_PAD_TOP = 12;
 export const STRIP_PLOT_PAD_BOTTOM = 22;
@@ -84,8 +85,19 @@ export function fillCanvasBackground(
   color: string,
 ): void {
   ctx.clearRect(0, 0, plot.w, plot.h);
-  ctx.fillStyle = color;
+  ctx.fillStyle =
+    color === "#0f0f0f" || color === "#111111"
+      ? OSCILLOSCOPE_THEME.canvasBg
+      : color;
   ctx.fillRect(0, 0, plot.w, plot.h);
+  fillDotMatrixBackdrop(
+    ctx,
+    plot.padL,
+    plot.padT,
+    plot.plotW,
+    plot.plotH,
+    plot.dpr,
+  );
 }
 
 export function drawHorizontalGrid(
@@ -96,10 +108,11 @@ export function drawHorizontalGrid(
   labelFormatter: (v: number) => string,
   minLabelTopPx = 18,
 ): void {
-  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
   ctx.lineWidth = 1;
-  ctx.font = `${9 * plot.dpr}px monospace`;
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  ctx.setLineDash([2 * plot.dpr, 4 * plot.dpr]);
+  ctx.font = `${9 * plot.dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   const labelX = plot.padL + STRIP_Y_LABEL_INSET * plot.dpr;
@@ -117,6 +130,7 @@ export function drawHorizontalGrid(
       ctx.fillText(labelFormatter(tick), labelX, y);
     }
   }
+  ctx.setLineDash([]);
 }
 
 export function drawTimeAxisLabels(
@@ -126,7 +140,7 @@ export function drawTimeAxisLabels(
   maxTime: number,
   formatTime: (sec: number) => string,
 ): void {
-  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   ctx.fillText(

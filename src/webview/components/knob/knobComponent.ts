@@ -65,7 +65,7 @@ function resolveAccentColor(): string {
   const value = getComputedStyle(document.documentElement)
     .getPropertyValue("--accent")
     .trim();
-  return value || "#5cc248";
+  return value || "#42cf84";
 }
 
 export default class KnobComponent extends Component {
@@ -135,9 +135,9 @@ export default class KnobComponent extends Component {
         <div class="earEqKnob__hit" style="width:${this._size}px;height:${this._size}px">
           <div class="earEqKnob__ring"></div>
           <svg class="earEqKnob__svg" width="${this._size}" height="${this._size}">
-            <path class="earEqKnob__track" fill="none" stroke="#222222" stroke-width="3" stroke-linecap="round"></path>
-            <path class="earEqKnob__active" fill="none" stroke-width="3" stroke-linecap="round"></path>
-            <path class="earEqKnob__warn" fill="none" stroke-width="3" stroke-linecap="round"></path>
+            <path class="earEqKnob__track" fill="none" stroke="#1d3025" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
+            <path class="earEqKnob__active" fill="none" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
+            <path class="earEqKnob__warn" fill="none" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
           </svg>
           <div class="earEqKnob__face" style="top:${faceInset}px;left:${faceInset}px;right:${faceInset}px;bottom:${faceInset}px">
             <div class="earEqKnob__tickWrap"><div class="earEqKnob__tick"></div></div>
