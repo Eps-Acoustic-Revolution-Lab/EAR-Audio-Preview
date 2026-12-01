@@ -471,8 +471,12 @@ export default class PlayerSettingsComponent extends Component {
         return;
       }
       const active: string[] = [];
-      if (settings.enableHpf) active.push("HPF");
-      if (settings.enableLpf) active.push("LPF");
+      if (settings.enableHpf) {
+        active.push("HPF");
+      }
+      if (settings.enableLpf) {
+        active.push("LPF");
+      }
       filterBadge.textContent =
         active.length > 0 ? active.join(" + ") : "BYPASS";
       filterBadge.classList.toggle(

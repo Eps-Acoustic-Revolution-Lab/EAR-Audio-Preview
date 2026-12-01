@@ -89,6 +89,10 @@
   border-radius: var(--r-2);
 }
 
+.panelRow[hidden] {
+  display: none !important;
+}
+
 .panelRow--stacked {
   flex-direction: column;
   align-items: stretch;
