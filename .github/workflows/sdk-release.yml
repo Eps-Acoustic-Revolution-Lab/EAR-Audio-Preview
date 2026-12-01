@@ -1,0 +1,199 @@
+name: Publish SDK
+
+on:
+  push:
+    tags:
+      - "sdk-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SDK version to publish (without sdk-v, e.g. 0.1.0; defaults to sdk-config.mjs)"
+        required: false
+        type: string
+      dry_run:
+        description: "Run npm publish --dry-run without publishing to npm"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sdk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          cache: "npm"
+
+      - run: npm ci
+
+      - name: Resolve expected SDK version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          EXPECTED_VERSION=$(node --input-type=module -e '
+            import { sdkVersion } from "./scripts/sdk-config.mjs";
+            const eventName = process.env.EVENT_NAME;
+            const refName = process.env.REF_NAME || "";
+            const inputVersion = (process.env.INPUT_VERSION || "").trim();
+            if (eventName === "push" || refName.startsWith("sdk-v")) {
+              if (!refName.startsWith("sdk-v")) {
+                throw new Error(`Expected sdk-v* tag, got ${refName}`);
+              }
+              console.log(refName.slice("sdk-v".length));
+            } else if (inputVersion) {
+              console.log(inputVersion);
+            } else {
+              console.log(sdkVersion);
+            }
+          ')
+          echo "expected=${EXPECTED_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build, pack, and validate SDK consumers
+        run: npm run check:sdk
+
+      - name: Verify lockstep SDK version
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.expected }}
+        run: node scripts/sdk-version.mjs --check --expect "$EXPECTED_VERSION"
+
+      - name: Publish @ear-audio/* packages in topological order
+        env:
+          VERSION: ${{ steps.version.outputs.expected }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          set -euo pipefail
+          PACKAGES=(
+            theme
+            dsp
+            core
+            web-audio
+            level-meter
+            spectrum
+            stereo-field
+            phase-correlation
+            descriptors
+            live-panel
+          )
+
+          wait_for_registry() {
+            local pkg="$1"
+            local attempt
+            for attempt in $(seq 1 12); do
+              if npm view "@ear-audio/${pkg}@${VERSION}" version >/dev/null 2>&1; then
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Timed out waiting for @ear-audio/${pkg}@${VERSION} on npm registry" >&2
+            return 1
+          }
+
+          for pkg in "${PACKAGES[@]}"; do
+            if npm view "@ear-audio/${pkg}@${VERSION}" version >/dev/null 2>&1; then
+              echo "@ear-audio/${pkg}@${VERSION} is already published; skipping."
+              continue
+            fi
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Dry-run publishing @ear-audio/${pkg}@${VERSION}..."
+              (cd "packages/${pkg}" && npm publish --dry-run --access public)
+            else
+              echo "Publishing @ear-audio/${pkg}@${VERSION} with provenance..."
+              (cd "packages/${pkg}" && npm publish --provenance --access public)
+              wait_for_registry "$pkg"
+            fi
+          done
+
+      - name: Smoke-test examples/sdk-native installation and import map
+        env:
+          VERSION: ${{ steps.version.outputs.expected }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          cp -R "$REPO_ROOT/examples/sdk-native/." "$SMOKE_DIR/"
+          cd "$SMOKE_DIR"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            npm install --ignore-scripts --no-audit --no-fund "$REPO_ROOT"/artifacts/sdk-tarballs/*.tgz
+          else
+            PACKAGES=(
+              "@ear-audio/theme@${VERSION}"
+              "@ear-audio/dsp@${VERSION}"
+              "@ear-audio/core@${VERSION}"
+              "@ear-audio/web-audio@${VERSION}"
+              "@ear-audio/level-meter@${VERSION}"
+              "@ear-audio/spectrum@${VERSION}"
+              "@ear-audio/stereo-field@${VERSION}"
+              "@ear-audio/phase-correlation@${VERSION}"
+              "@ear-audio/descriptors@${VERSION}"
+              "@ear-audio/live-panel@${VERSION}"
+            )
+            installed=false
+            for attempt in $(seq 1 6); do
+              if npm install --ignore-scripts --no-audit --no-fund "${PACKAGES[@]}"; then
+                installed=true
+                break
+              fi
+              echo "Registry propagation retry ${attempt}/6..."
+              sleep 10
+            done
+            if [ "$installed" != "true" ]; then
+              echo "Failed to install published @ear-audio/* packages" >&2
+              exit 1
+            fi
+          fi
+
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import fs from "node:fs";
+            import path from "node:path";
+
+            const html = fs.readFileSync("index.html", "utf8");
+            const match = html.match(/<script\s+type="importmap">([\s\S]*?)<\/script>/);
+            assert.ok(match, "examples/sdk-native/index.html must contain an importmap");
+            const importMap = JSON.parse(match[1]);
+            const entries = Object.entries(importMap.imports ?? {});
+            assert.ok(entries.length > 0, "importmap must declare imports");
+
+            const specifiers = [];
+            for (const [specifier, target] of entries) {
+              const resolved = path.resolve(process.cwd(), target);
+              const stat = fs.statSync(resolved);
+              if (target.endsWith("/")) {
+                assert.ok(stat.isDirectory(), `${specifier} -> ${target} must be a directory`);
+              } else {
+                assert.ok(stat.isFile(), `${specifier} -> ${target} must be a file`);
+                specifiers.push(specifier);
+              }
+            }
+
+            const cssHref = html.match(/href="([^"]*styles\.css)"/)?.[1];
+            assert.ok(cssHref, "index.html must link styles.css");
+            assert.ok(fs.statSync(path.resolve(process.cwd(), cssHref)).isFile(), "styles.css must exist");
+
+            for (const specifier of specifiers) {
+              await import(specifier);
+            }
+            console.log(`Verified ${entries.length} importmap entries and ${specifiers.length} ESM imports.`);
+          '

@@ -1,8 +1,29 @@
 {
   "name": "@ear-audio/theme",
   "version": "0.1.0",
+  "description": "EAR standalone audio visualization theme",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview.git",
+    "directory": "packages/theme"
+  },
+  "homepage": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/tree/main/packages/theme#readme",
+  "bugs": {
+    "url": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues"
+  },
+  "keywords": [
+    "audio",
+    "visualization",
+    "web-audio",
+    "dsp",
+    "ear-audio",
+    "theme"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "files": [
     "dist",
     "LICENSE",

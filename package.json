@@ -159,7 +159,8 @@
     "docs:check": "node scripts/release-notes.mjs",
     "sdk:build": "node scripts/sdk-build.mjs",
     "sdk:pack": "npm run sdk:build && node scripts/sdk-pack.mjs",
-    "sdk:check": "npm run sdk:pack && node scripts/sdk-check.mjs",
+    "sdk:version": "node scripts/sdk-version.mjs",
+    "sdk:check": "npm run sdk:pack && node scripts/sdk-version.mjs --check && node scripts/sdk-check.mjs",
     "sdk:check:consumers": "node scripts/sdk-consumers.mjs",
     "check:sdk": "npm run sdk:check && npm run sdk:check:consumers"
   },

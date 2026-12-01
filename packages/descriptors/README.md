@@ -1,24 +1,24 @@
 # @ear-audio/descriptors
 
-Standalone EAR audio visualization SDK, ESM with TypeScript declarations. MIT licensed. No VS Code host or player is required.
-
-These experimental packages are not published to npm. In the EAR repository, run `npm ci` and `npm run sdk:pack`. Then install the generated packages in your own project (replace the absolute path):
+Standalone EAR audio visualization SDK, ESM with TypeScript declarations (no CommonJS `require()` entry). MIT licensed. No VS Code host or player is required.
 
 ```sh
-npm install --ignore-scripts /absolute/path/to/EAR-Audio-Preview/artifacts/sdk-tarballs/*.tgz
+npm install @ear-audio/descriptors @ear-audio/theme
 ```
 
-Provide all dependency tarballs together. See the [integration guide](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md) for smaller package selections and Web Audio input.
+Also install `@ear-audio/core` for PCM input or `@ear-audio/web-audio` for Web Audio `AudioNode` input (`@ear-audio/core` and `@ear-audio/dsp` are resolved automatically as dependencies). See the [integration guide](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md) for full options and Web Audio input.
 
 ```js
 import { createPcmSource } from "@ear-audio/core";
 import { createDescriptors } from "@ear-audio/descriptors";
 import "@ear-audio/theme/styles.css";
+
 const source = createPcmSource({ sampleRate: 48000 });
 const view = createDescriptors(document.querySelector("#visualization"), {
   source,
 });
 source.push({ left: new Float32Array(2048), right: new Float32Array(2048) });
+
 // Call from your component unmount / teardown hook, not immediately after creation.
 function cleanup() {
   view.dispose();
@@ -28,6 +28,6 @@ function cleanup() {
 
 The host owns audio playback. This view only reads an analysis source. `setOptions`, `resize`, `reset`, `suspend`, `resume`, and idempotent `dispose` are available on the returned view. Mount in an element with a definite width and height.
 
-See the repository native ESM example for installed-tarball consumption and browser import maps. Packages are experimental version 0.1.0.
+See the repository native ESM example for browser import maps.
 
-完整接入、生命周期和排错说明见仓库 [SDK 接入指南](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md)。当前使用本地 tarball 安装，尚未发布到 npm registry。
+完整接入、生命周期和排错说明见仓库 [SDK 接入指南](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md)。

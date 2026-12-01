@@ -4,6 +4,26 @@
   "description": "EAR standalone audio visualization spectrum",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview.git",
+    "directory": "packages/spectrum"
+  },
+  "homepage": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/tree/main/packages/spectrum#readme",
+  "bugs": {
+    "url": "https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues"
+  },
+  "keywords": [
+    "audio",
+    "visualization",
+    "web-audio",
+    "dsp",
+    "ear-audio",
+    "spectrum"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "files": [
     "dist",
     "LICENSE",
