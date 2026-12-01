@@ -3,9 +3,21 @@
 
   var DISCRETE_WIDTHS = [1, 2, 3, 4];
   var SURFACE_COLORS = {
-    pale: { bg: "#eeeeeb", line: "#202220" },
-    emerald: { bg: "#1f5c43", line: "#fafaf8" },
-    night: { bg: "#111212", line: "#fafaf8" },
+    emerald: {
+      bg: "#15382b",
+      line: "#eef2ec",
+      highlight: "#7fd6a4",
+    },
+    obsidian: {
+      bg: "#111312",
+      line: "#d7ded6",
+      highlight: "#63c78c",
+    },
+    slate: {
+      bg: "#171d1a",
+      line: "#8eb89f",
+      highlight: "#eef2ec",
+    },
   };
 
   var reducedMotionQuery =
@@ -39,7 +51,9 @@
           var ring1 = Math.exp(-Math.pow((r - 0.27) * 14, 2));
           var ring2 = Math.exp(-Math.pow((r - 0.15) * 16, 2)) * 0.85;
           var arc =
-            dx > -0.18 && dx < 0.22 ? Math.exp(-Math.pow((dy + 0.02) * 10, 2)) * 0.55 : 0;
+            dx > -0.18 && dx < 0.22
+              ? Math.exp(-Math.pow((dy + 0.02) * 10, 2)) * 0.55
+              : 0;
           var bar =
             Math.abs(dx) < 0.22 && Math.abs(dy - 0.18) < 0.04 ? 0.72 : 0;
           val = Math.min(1, Math.max(ring1, ring2, arc, bar) + 0.08);
@@ -48,15 +62,20 @@
           for (var s = 0; s < 160; s++) {
             var t = (s / 160) * Math.PI * 2;
             var lx = 0.5 + 0.3 * Math.sin(2 * t + 0.55);
-            var ly = 0.38 + 0.19 * Math.sin(3 * t);
+            var ly = 0.39 + 0.18 * Math.sin(3 * t);
             var dist = Math.hypot(nx - lx, ny - ly);
             if (dist < minDist) minDist = dist;
           }
-          var ring = Math.exp(-Math.pow((Math.hypot(nx - 0.5, ny - 0.38) - 0.25) * 20, 2)) * 0.5;
-          val = ny >= 0.14 && ny <= 0.62 ? Math.min(1, Math.exp(-Math.pow(minDist * 19, 2)) + ring + 0.04) : 0;
+          var ring =
+            Math.exp(
+              -Math.pow((Math.hypot(nx - 0.5, ny - 0.39) - 0.25) * 20, 2),
+            ) * 0.5;
+          val =
+            ny >= 0.14 && ny <= 0.64
+              ? Math.min(1, Math.exp(-Math.pow(minDist * 19, 2)) + ring + 0.04)
+              : 0;
         } else {
-          // Transient / FOA harmonic envelope
-          var center = 0.38;
+          var center = 0.39;
           var env =
             Math.exp(-Math.pow((nx - 0.26) * 10, 2)) * 0.95 +
             Math.exp(-Math.pow((nx - 0.56) * 6.5, 2)) * 0.78 +
@@ -64,7 +83,7 @@
           var halfH = 0.03 + env * 0.2;
           var dyEnv = Math.abs(ny - center);
           var carrier = 0.5 + 0.5 * Math.cos(nx * 28);
-          if (ny < 0.14 || ny > 0.62) {
+          if (ny < 0.14 || ny > 0.64) {
             val = 0;
           } else if (dyEnv < halfH) {
             val = 0.25 + 0.75 * (1 - dyEnv / halfH) * (0.45 + 0.55 * carrier);
@@ -88,9 +107,9 @@
     }
     octx.clearRect(0, 0, cols, rows);
     var padX = cols * 0.14;
-    var padY = rows * 0.08;
+    var padY = rows * 0.09;
     var drawW = cols - padX * 2;
-    var drawH = rows * 0.58;
+    var drawH = rows * 0.54;
     var scale = Math.min(drawW / img.width, drawH / img.height);
     var w = img.width * scale;
     var h = img.height * scale;
@@ -116,14 +135,14 @@
 
   function sampleWaveformEnvelope(peaks, cols, rows) {
     var grid = new Float32Array(cols * rows);
-    var center = 0.44;
+    var center = 0.42;
     for (var x = 0; x < cols; x++) {
       var idx = Math.min(
         peaks.length - 1,
         Math.floor((x / Math.max(1, cols - 1)) * (peaks.length - 1)),
       );
       var amp = Math.max(0.06, Math.min(1, peaks[idx] || 0));
-      var halfH = amp * 0.34;
+      var halfH = amp * 0.32;
       for (var y = 0; y < rows; y++) {
         var ny = (y + 0.5) / rows;
         var dist = Math.abs(ny - center);
@@ -152,6 +171,9 @@
         setSurface: function () {},
         setAudioPeaks: function () {},
         resetSource: function () {},
+        getMotionState: function () {
+          return { springOffset: 0, hoverStrength: 0, springVelocity: 0 };
+        },
         destroy: function () {},
       };
     }
@@ -160,8 +182,21 @@
     var activeGrid = baseGrid;
     var mode = "mark";
     var driftPhase = Math.random() * Math.PI * 2;
+
+    // Smooth continuous spring state (never teleports on enter)
     var springOffset = 0;
     var springVelocity = 0;
+    var hoverTarget = 0;
+    var hoverStrength = 0;
+    var pointerNormX = 0.5;
+    var pointerNormY = 0.42;
+    var smoothX = 0.5;
+    var smoothY = 0.42;
+    var lastPointerX = null;
+
+    var cachedWidth = 0;
+    var cachedHeight = 0;
+    var cachedDpr = 1;
     var lastTime = performance.now();
     var rafId = 0;
     var destroyed = false;
@@ -175,49 +210,72 @@
         baseGrid = sampleImageToGrid(img, cols, rows);
         if (mode === "mark") {
           activeGrid = baseGrid;
-          drawFrame(0);
+          drawFrame();
         }
       };
       img.src = opts.imageSrc;
     }
 
-    function resizeCanvas() {
+    function measureCanvas() {
       var rect = canvas.getBoundingClientRect();
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var w = Math.max(1, Math.round(rect.width * dpr));
-      var h = Math.max(1, Math.round(rect.height * dpr));
+      cachedWidth = rect.width;
+      cachedHeight = rect.height;
+      cachedDpr = dpr;
+      var w = Math.max(1, Math.round(cachedWidth * dpr));
+      var h = Math.max(1, Math.round(cachedHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
-      return { width: rect.width, height: rect.height, dpr: dpr };
     }
 
-    function drawFrame(shiftPx) {
-      var dims = resizeCanvas();
-      if (!dims.width || !dims.height) return;
+    function drawFrame() {
+      if (!cachedWidth || !cachedHeight) {
+        measureCanvas();
+      }
+      if (!cachedWidth || !cachedHeight) return;
+
       var palette = SURFACE_COLORS[surface] || SURFACE_COLORS.emerald;
-      ctx.setTransform(dims.dpr, 0, 0, dims.dpr, 0, 0);
-      ctx.clearRect(0, 0, dims.width, dims.height);
+      ctx.setTransform(cachedDpr, 0, 0, cachedDpr, 0, 0);
+      ctx.clearRect(0, 0, cachedWidth, cachedHeight);
 
-      var colStep = dims.width / cols;
-      var rowStep = dims.height / rows;
-      var padY = rowStep * 0.14;
-      var segH = Math.max(1, rowStep - padY * 2);
-
-      ctx.fillStyle = palette.line;
+      var colStep = cachedWidth / cols;
+      var rowStep = cachedHeight / rows;
+      var padY = rowStep * 0.16;
+      var segH = Math.max(1.5, rowStep - padY * 2);
+      var reduced = prefersReducedMotion();
 
       for (var c = 0; c < cols; c++) {
-        var drift = prefersReducedMotion()
+        var nx = (c + 0.5) / cols;
+        var dxCursor = nx - smoothX;
+        var colFocus = Math.exp(-dxCursor * dxCursor * 26) * hoverStrength;
+
+        // Gentle traveling acoustic drift + smooth magnetic lens near cursor
+        var drift = reduced ? 0 : Math.sin(driftPhase + c * 0.24) * 1.6;
+        var lensPush = reduced
           ? 0
-          : Math.sin(driftPhase + c * 0.25) * 1.4;
-        var baseX = (c + 0.5) * colStep + shiftPx + drift;
+          : dxCursor * Math.exp(-dxCursor * dxCursor * 18) * 18 * hoverStrength;
+        var baseX = (c + 0.5) * colStep + springOffset + drift + lensPush;
+
         for (var r = 0; r < rows; r++) {
+          var ny = (r + 0.5) / rows;
           var lum = activeGrid[r * cols + c];
           var tier = quantizeLuminance(lum);
           if (tier === 0) continue;
-          // Strictly 4 discrete stroke widths: 1px, 2px, 3px, 4px
-          var strokeW = DISCRETE_WIDTHS[tier - 1];
+
+          var dyCursor = ny - smoothY;
+          var radialFocus =
+            Math.exp(-(dxCursor * dxCursor * 22 + dyCursor * dyCursor * 18)) *
+            hoverStrength;
+
+          // Step up by at most 1 discrete tier under cursor spotlight (still 1..4px)
+          var effectiveTier =
+            !reduced && radialFocus > 0.42 ? Math.min(4, tier + 1) : tier;
+          var strokeW = DISCRETE_WIDTHS[effectiveTier - 1];
+
+          ctx.fillStyle =
+            !reduced && radialFocus > 0.36 ? palette.highlight : palette.line;
           var x = Math.round(baseX - strokeW * 0.5);
           var y = Math.round(r * rowStep + padY);
           ctx.fillRect(x, y, strokeW, segH);
@@ -230,57 +288,124 @@
       var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      var reduced = prefersReducedMotion();
-      if (reduced) {
+      if (prefersReducedMotion()) {
         springOffset = 0;
         springVelocity = 0;
-        drawFrame(0);
+        hoverStrength = 0;
+        drawFrame();
         return;
       }
 
-      driftPhase += dt * 0.75;
-      // Damped spring impulse (stiffness=180, damping=14)
-      var accel = -180 * springOffset - 14 * springVelocity;
+      driftPhase += dt * 0.9;
+
+      // Smooth exponential follow for hover intensity and cursor coordinates
+      var follow = 1 - Math.exp(-dt * 10);
+      hoverStrength += (hoverTarget - hoverStrength) * follow;
+      smoothX += (pointerNormX - smoothX) * follow;
+      smoothY += (pointerNormY - smoothY) * follow;
+
+      // Continuous critically-damped spring (omega=11, zeta=0.78 -> ~120/20)
+      var accel = -120 * springOffset - 17 * springVelocity;
       springVelocity += accel * dt;
       springOffset += springVelocity * dt;
-      if (Math.abs(springOffset) < 0.01 && Math.abs(springVelocity) < 0.05) {
+      if (Math.abs(springOffset) < 0.01 && Math.abs(springVelocity) < 0.03) {
         springOffset = 0;
         springVelocity = 0;
       }
 
-      drawFrame(springOffset);
+      drawFrame();
       rafId = window.requestAnimationFrame(tick);
     }
 
-    function triggerSpring(direction) {
+    var onEnter = function (event) {
       if (prefersReducedMotion()) return;
-      // 8px spring impulse
-      springOffset = (direction || 1) * 8;
-      springVelocity = (direction || 1) * 24;
-    }
+      hoverTarget = 1;
+      if (card && event && typeof event.clientX === "number") {
+        var rect = card.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNormX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+          pointerNormY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+          lastPointerX = event.clientX;
+        }
+      }
+      // Velocity-only impulse from current continuous offset (zero frame-1 teleport)
+      var dir = pointerNormX < 0.5 ? 1 : -1;
+      springVelocity += dir * 48;
+    };
 
-    var onEnter = function () {
-      triggerSpring(1);
+    var onMove = function (event) {
+      if (prefersReducedMotion() || !card) return;
+      hoverTarget = 1;
+      var rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var rx = (event.clientX - rect.left) / rect.width;
+      var ry = (event.clientY - rect.top) / rect.height;
+      pointerNormX = Math.max(0, Math.min(1, rx));
+      pointerNormY = Math.max(0, Math.min(1, ry));
+      card.style.setProperty("--mx", (pointerNormX * 100).toFixed(1) + "%");
+      card.style.setProperty("--my", (pointerNormY * 100).toFixed(1) + "%");
+
+      if (lastPointerX !== null) {
+        var deltaX = event.clientX - lastPointerX;
+        springVelocity = Math.max(
+          -140,
+          Math.min(140, springVelocity + deltaX * 1.4),
+        );
+      }
+      lastPointerX = event.clientX;
     };
+
     var onLeave = function () {
-      triggerSpring(-0.5);
+      hoverTarget = 0;
+      lastPointerX = null;
+      if (!prefersReducedMotion()) {
+        springVelocity += (0.5 - smoothX) * 28;
+      }
     };
+
+    var onFocusIn = function () {
+      if (prefersReducedMotion()) return;
+      hoverTarget = 0.65;
+      pointerNormX = 0.5;
+      pointerNormY = 0.42;
+      springVelocity += 38;
+    };
+
+    var onFocusOut = function () {
+      hoverTarget = 0;
+    };
+
     var onResize = function () {
-      drawFrame(springOffset);
+      measureCanvas();
+      drawFrame();
     };
+
+    var resizeObserver =
+      typeof window.ResizeObserver === "function"
+        ? new window.ResizeObserver(onResize)
+        : null;
+    if (resizeObserver) {
+      resizeObserver.observe(canvas);
+    }
 
     if (card && opts.interactive !== false) {
       card.addEventListener("pointerenter", onEnter);
+      card.addEventListener("pointermove", onMove);
       card.addEventListener("pointerleave", onLeave);
-      card.addEventListener("focusin", onEnter);
+      card.addEventListener("focusin", onFocusIn);
+      card.addEventListener("focusout", onFocusOut);
     }
     window.addEventListener("resize", onResize);
 
-    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+    if (
+      reducedMotionQuery &&
+      typeof reducedMotionQuery.addEventListener === "function"
+    ) {
       reducedMotionQuery.addEventListener("change", onResize);
     }
 
-    drawFrame(0);
+    measureCanvas();
+    drawFrame();
     if (!prefersReducedMotion() && opts.animate !== false) {
       rafId = window.requestAnimationFrame(tick);
     }
@@ -292,29 +417,46 @@
         if (card) {
           card.setAttribute("data-surface", nextSurface);
         }
-        drawFrame(springOffset);
+        drawFrame();
       },
       setAudioPeaks: function (peaks) {
         if (!peaks || !peaks.length) return;
         mode = "audio";
         activeGrid = sampleWaveformEnvelope(peaks, cols, rows);
-        triggerSpring(1);
-        drawFrame(springOffset);
+        if (!prefersReducedMotion()) {
+          springVelocity += 56;
+        }
+        drawFrame();
       },
       resetSource: function () {
         mode = "mark";
         activeGrid = baseGrid;
-        drawFrame(springOffset);
+        if (!prefersReducedMotion()) {
+          springVelocity -= 42;
+        }
+        drawFrame();
+      },
+      getMotionState: function () {
+        return {
+          springOffset: springOffset,
+          hoverStrength: hoverStrength,
+          springVelocity: springVelocity,
+        };
       },
       destroy: function () {
         destroyed = true;
         if (rafId) {
           window.cancelAnimationFrame(rafId);
         }
+        if (resizeObserver) {
+          resizeObserver.disconnect();
+        }
         if (card && opts.interactive !== false) {
           card.removeEventListener("pointerenter", onEnter);
+          card.removeEventListener("pointermove", onMove);
           card.removeEventListener("pointerleave", onLeave);
-          card.removeEventListener("focusin", onEnter);
+          card.removeEventListener("focusin", onFocusIn);
+          card.removeEventListener("focusout", onFocusOut);
         }
         window.removeEventListener("resize", onResize);
       },

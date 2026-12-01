@@ -36,7 +36,7 @@ Because `examples/**`, `scripts/**`, `.github/**`, and `_site/` are excluded fro
 
 ## Features
 
-- **Quantized Line Field Design System**: Warm paper (`#fafaf8`), green-tinted ink (`#202220`), low-mid saturation Mineral Emerald (`#1f5c43`), Detection Sage (`#2f8f63`), and Night Field (`#111212`), with 4-tier discrete vertical line widths (`1px`, `2px`, `3px`, `4px`), damped hover springs, and `prefers-reduced-motion` support.
+- **Dark Obsidian & Mineral Green Quantized Field**: Unified dark obsidian (`#0a0b0a` / `#111312`) and low-mid saturation Mineral Emerald (`#15382b`) / Detection Sage (`#4eb882`) palette matching the EAR workstation, with cursor-reactive quantized vertical line fields, masked dot-matrix backdrops, and `prefers-reduced-motion` support.
 - **Built-in Acoustic Reference Fixtures**: Synthesizes 48 kHz stereo fixtures in-browser (`440 Hz Stereo`, `Log Sweep 20 Hz–20 kHz`, `Transient + Pink Noise`, and `Stereo Phase Test`) with card shortcuts straight to STFT, Live Spec, and Loudness.
 - **Local Files, Drag-and-Drop & URL Streaming**: Open `.wav`, `.mp3`, `.ogg`, `.aac`, `.flac`, `.opus`, `.m4a`, or `.sph` files via `Blob.slice` chunked streaming or CORS-enabled URLs.
 - **WAV Export & Persistence**: Exports edited/processed audio directly as browser WAV downloads (`<a download>`), persists settings in `localStorage`, and stores custom EQ presets in `IndexedDB`.

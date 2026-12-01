@@ -307,7 +307,7 @@ try {
         return { bodyBg, rootBg, overflowDesktop, fields };
       })()`);
     });
-    assert.equal(designCheck.bodyBg, "rgb(250, 250, 248)", "Outer shell must preserve Paper #fafaf8");
+    assert.equal(designCheck.bodyBg, "rgb(10, 11, 10)", "Outer shell must use dark obsidian #0a0b0a");
     assert.equal(designCheck.rootBg, "rgb(17, 18, 18)", "Workbench #root must keep Night Field #111212");
     assert.equal(designCheck.overflowDesktop, false, "Desktop viewport must have no horizontal overflow");
     for (const f of designCheck.fields) {
@@ -315,18 +315,40 @@ try {
       assert.ok(f.painted > 0, `${f.id} must draw quantized vertical strokes`);
     }
 
-    // Verify surface switching and invalid URL feedback
+    // Verify smooth continuous spring physics (no frame-1 jump on pointerenter) + surface switch + URL error state
+    const enterCheck = await cdp.evaluate(`(() => {
+      const card = document.getElementById("heroLineFieldCard");
+      const rect = card.getBoundingClientRect();
+      card.dispatchEvent(new PointerEvent("pointerenter", {
+        bubbles: true,
+        clientX: rect.left + rect.width * 0.25,
+        clientY: rect.top + rect.height * 0.45,
+      }));
+      return window.__earDemoHeroField?.getMotionState() ?? null;
+    })()`);
+    assert.ok(enterCheck, "Hero line field motion state must be exposed");
+    assert.ok(
+      Math.abs(enterCheck.springOffset) < 2.5,
+      `pointerenter must not teleport springOffset immediately (got ${enterCheck.springOffset})`,
+    );
+    await delay(120);
+    const settledMotion = await cdp.evaluate(`window.__earDemoHeroField?.getMotionState() ?? null`);
+    assert.ok(
+      settledMotion.hoverStrength > 0.15,
+      `hoverStrength should ramp smoothly over animation frames (got ${settledMotion.hoverStrength})`,
+    );
+
     const interactiveShell = await cdp.evaluate(`(() => {
       const card = document.getElementById("heroLineFieldCard");
-      document.querySelector('[data-hero-surface="pale"]').click();
-      const paleSurface = card.getAttribute("data-surface");
+      document.querySelector('[data-hero-surface="obsidian"]').click();
+      const obsidianSurface = card.getAttribute("data-surface");
       document.querySelector('[data-hero-surface="emerald"]').click();
       const emeraldSurface = card.getAttribute("data-surface");
       document.getElementById("demoLoadUrlBtn").click();
       const invalidAttr = document.getElementById("demoUrlInput").getAttribute("aria-invalid");
-      return { paleSurface, emeraldSurface, invalidAttr };
+      return { obsidianSurface, emeraldSurface, invalidAttr };
     })()`);
-    assert.equal(interactiveShell.paleSurface, "pale");
+    assert.equal(interactiveShell.obsidianSurface, "obsidian");
     assert.equal(interactiveShell.emeraldSurface, "emerald");
     assert.equal(interactiveShell.invalidAttr, "true");
 

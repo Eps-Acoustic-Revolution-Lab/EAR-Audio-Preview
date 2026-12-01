@@ -16,6 +16,7 @@
   var autoEqInput = document.getElementById("demoAutoEqInput");
   var saveAutoEqBtn = document.getElementById("demoSaveAutoEqBtn");
   var statusEl = document.getElementById("demoStatus");
+  var statusDotEl = document.getElementById("demoStatusDot");
   var workbenchSection = document.getElementById("workbench");
   var heroSurfaceBadge = document.getElementById("heroFieldSurfaceCode");
   var heroModeToggleBtn = document.getElementById("heroModeToggleBtn");
@@ -25,9 +26,13 @@
   var heroSignalMode = "mark";
 
   function setStatus(message, isError) {
-    if (!statusEl) return;
-    statusEl.textContent = message;
-    statusEl.classList.toggle("demoToolbar__status--error", Boolean(isError));
+    if (statusEl) {
+      statusEl.textContent = message;
+      statusEl.classList.toggle("demoToolbar__status--error", Boolean(isError));
+    }
+    if (statusDotEl) {
+      statusDotEl.classList.toggle("statusDot--error", Boolean(isError));
+    }
   }
 
   function setInputInvalid(inputEl, invalid) {
@@ -54,7 +59,7 @@
     var trimmed = (value || "").trim();
     if (trimmed && !/^https?:\/\/|^\/|\./.test(trimmed)) {
       setInputInvalid(autoEqInput, true);
-      setStatus("Invalid AutoEq base URL format", true);
+      setStatus("Invalid AutoEq server URL", true);
       return readSavedAutoEqBaseUrl();
     }
     setInputInvalid(autoEqInput, false);
@@ -72,7 +77,7 @@
     return normalized;
   }
 
-  // Initialize Quantized Line Fields
+  // Initialize interactive Quantized Line Fields
   var lineFieldApi = window.EarDemoLineField;
   var heroCanvas = document.getElementById("heroLineFieldCanvas");
   var heroField =
@@ -91,7 +96,7 @@
   if (lineFieldApi && capStftCanvas) {
     lineFieldApi.createQuantizedLineField(capStftCanvas, {
       card: document.getElementById("capStftCard"),
-      surface: "pale",
+      surface: "slate",
       kind: "lissajous",
       cols: 28,
       rows: 32,
@@ -113,19 +118,52 @@
   if (lineFieldApi && emptyBgCanvas) {
     lineFieldApi.createQuantizedLineField(emptyBgCanvas, {
       card: document.getElementById("workbenchBay"),
-      surface: "night",
+      surface: "obsidian",
       kind: "envelope",
-      interactive: false,
       cols: 36,
       rows: 22,
     });
   }
 
-  // Hero surface switcher (Pale / Emerald / Night)
+  window.__earDemoHeroField = heroField;
+
+  // Scroll-triggered reveal animations (disabled when prefers-reduced-motion)
+  var revealBlocks = Array.prototype.slice.call(
+    document.querySelectorAll(".revealBlock"),
+  );
+  var reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (
+    !reducedMotion &&
+    typeof window.IntersectionObserver === "function" &&
+    revealBlocks.length
+  ) {
+    var observer = new window.IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.remove("is-pending");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -40px 0px" },
+    );
+    revealBlocks.forEach(function (el) {
+      var rect = el.getBoundingClientRect();
+      if (rect.top > window.innerHeight * 0.9) {
+        el.classList.add("is-pending");
+        observer.observe(el);
+      }
+    });
+  }
+
+  // Hero surface switcher (Emerald / Obsidian / Slate)
   var surfaceLabels = {
-    pale: "SURFACE #EEEEEB · INK #202220",
-    emerald: "SURFACE #1F5C43 · PAPER #FAFAF8",
-    night: "SURFACE #111212 · PAPER #FAFAF8",
+    emerald: "EMERALD FIELD",
+    obsidian: "OBSIDIAN FIELD",
+    slate: "MOSS SLATE",
   };
   var surfaceButtons = Array.prototype.slice.call(
     document.querySelectorAll("[data-hero-surface]"),
@@ -135,14 +173,9 @@
       var target = btn.getAttribute("data-hero-surface");
       if (!target || !heroField) return;
       heroField.setSurface(target);
-      var onDark = target !== "pale";
       surfaceButtons.forEach(function (other) {
         other.setAttribute("aria-pressed", String(other === btn));
-        other.classList.toggle("sourceBtn--onDark", onDark);
       });
-      if (heroModeToggleBtn) {
-        heroModeToggleBtn.classList.toggle("sourceBtn--onDark", onDark);
-      }
       if (heroSurfaceBadge && surfaceLabels[target]) {
         heroSurfaceBadge.textContent = surfaceLabels[target];
       }
@@ -152,7 +185,7 @@
   function syncHeroModeUi() {
     if (!heroModeToggleBtn) return;
     heroModeToggleBtn.textContent =
-      heroSignalMode === "audio" ? "Mode: Signal Envelope" : "Mode: Mark Grid";
+      heroSignalMode === "audio" ? "Mode: Signal Envelope" : "Mode: Acoustic Mark";
     heroModeToggleBtn.setAttribute(
       "aria-pressed",
       String(heroSignalMode === "audio"),
@@ -212,7 +245,7 @@
     var api = window.EarAudioPreview;
     if (!api || typeof api.createStandaloneAudioPreview !== "function") {
       setStatus(
-        "dist/audioPreview.js not built — run `npm run webpack` first",
+        "Audio engine unavailable — build dist/audioPreview.js first",
         true,
       );
       return;
