@@ -43,7 +43,7 @@
 }
 
 .playerSetting__filterVisual {
-  height: 114px;
+  height: 132px;
   cursor: ew-resize;
 }
 
@@ -53,7 +53,7 @@
 }
 
 .playerSetting__bandsVisual {
-  height: 108px;
+  height: 126px;
   cursor: ew-resize;
 }
 
