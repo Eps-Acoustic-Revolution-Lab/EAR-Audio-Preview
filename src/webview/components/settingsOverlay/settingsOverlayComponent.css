@@ -27,10 +27,12 @@
   flex-direction: column;
   width: min(92vw, 680px);
   max-height: 80vh;
-  background: var(--surface-2);
-  border: 1px solid var(--edge-line);
+  background: linear-gradient(180deg, #16231b, #0e1611);
+  border: 1px solid #263d30;
   border-radius: var(--r-3);
-  box-shadow: var(--shadow-modal);
+  box-shadow:
+    var(--shadow-modal),
+    inset 0 1px 0 var(--edge-hi);
   pointer-events: auto;
   overflow: hidden;
 }

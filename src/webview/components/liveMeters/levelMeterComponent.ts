@@ -728,8 +728,17 @@ export default class LevelMeterComponent extends Component {
     overlay.height = h;
     const octx = overlay.getContext("2d");
     if (octx) {
-      octx.fillStyle = "rgba(0, 0, 0, 0.35)";
-      const grooveH = Math.max(1, Math.round(1 * dpr));
+      /* Medium-grain segmented LED pixel slots (4px pitch, 1px obsidian gap) */
+      const stepPx = Math.max(3, Math.round(4 * dpr));
+      const slotH = Math.max(1, Math.round(1 * dpr));
+      octx.fillStyle = "rgba(6, 11, 8, 0.42)";
+      for (let y = stepPx; y < h; y += stepPx) {
+        octx.fillRect(0, y, w, slotH);
+      }
+
+      /* Major dB calibration grooves */
+      octx.fillStyle = "rgba(6, 11, 8, 0.72)";
+      const grooveH = Math.max(1, Math.round(1.5 * dpr));
       for (const db of ticks) {
         const y = Math.round(h * (1 - dbToNorm(db)));
         octx.fillRect(0, y, w, grooveH);

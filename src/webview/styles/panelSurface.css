@@ -16,12 +16,13 @@
 }
 
 .panelGroup__title {
-  margin: 0 0 0.75rem;
-  font-size: var(--text-sm);
+  margin: 0 0 0.65rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .panelGroup__items {
@@ -34,9 +35,9 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.5rem;
-  background: rgba(17, 17, 17, 0.45); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--surface-0) 45%, transparent);
+  padding: 0.5rem 0.65rem;
+  background: rgba(8, 13, 10, 0.72);
+  border: 1px solid var(--surface-border-subtle);
   border-radius: var(--r-2);
 }
 

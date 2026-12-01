@@ -602,7 +602,7 @@ export default class LoudnessPane extends Component {
     return (
       css.getPropertyValue("--vscode-editor-background").trim() ||
       css.backgroundColor ||
-      "#1e1e1e"
+      "#090e0b"
     );
   }
 

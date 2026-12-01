@@ -24,7 +24,7 @@
   max-height: min(60vh, 420px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--edge-line);
+  border: 1px solid #263d30;
   border-radius: var(--r-3);
   box-shadow:
     var(--shadow-popover),
@@ -36,7 +36,7 @@
   transition:
     opacity var(--dur-1) var(--ease-swift),
     transform var(--dur-1) var(--ease-swift);
-  background: var(--floating-bg);
+  background: linear-gradient(180deg, #16231b, #0e1611);
   backdrop-filter: var(--floating-filter);
 }
 
