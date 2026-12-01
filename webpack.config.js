@@ -54,7 +54,14 @@ const extensionConfig = {
 const webviewConfig = {
   target: "web",
 
-  entry: {sequenceWorker: "./src/webview/services/sequenceWorker.ts", audioPreview: "./src/webview/index.ts", comparison: "./src/webview/comparison/index.ts", comparisonWorker: "./src/webview/comparison/analysisWorker.ts", aacDecoderWorker: "./src/webview/decoders/aacDecoderWorker.ts"},
+  entry: {
+    sequenceWorker: "./src/webview/services/sequenceWorker.ts",
+    stftWorker: "./src/webview/services/stftWorker.ts",
+    audioPreview: "./src/webview/index.ts",
+    comparison: "./src/webview/comparison/index.ts",
+    comparisonWorker: "./src/webview/comparison/analysisWorker.ts",
+    aacDecoderWorker: "./src/webview/decoders/aacDecoderWorker.ts",
+  },
   output: {
     path: path.resolve(__dirname, "dist"),
     filename: "[name].js",
@@ -148,7 +155,7 @@ const webExtensionConfig = {
       https: false,
     },
     alias: {
-      ...essentiaAlias,
+      "essentia.js$": false,
       fs: false,
       crypto: false,
     },

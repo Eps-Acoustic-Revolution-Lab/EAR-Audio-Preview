@@ -315,6 +315,9 @@ export class AudioPreviewEditorProvider
         if (!this.webviewLifetimes.get(webview)?.active) {
           return;
         }
+        const hasNodeHost =
+          typeof process !== "undefined" &&
+          typeof process.versions?.node === "string";
         const data = {
           ...this.buildWebviewConfig(document),
           headphoneEq,
@@ -329,6 +332,16 @@ export class AudioPreviewEditorProvider
               ),
             )
             .toString(),
+          stftWorkerUri: webview
+            .asWebviewUri(
+              vscode.Uri.joinPath(
+                this._context.extensionUri,
+                "dist",
+                "stftWorker.js",
+              ),
+            )
+            .toString(),
+          stftHostAvailable: hasNodeHost,
           essentiaWasmUri: webview
             .asWebviewUri(
               vscode.Uri.joinPath(

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
@@ -24,24 +25,59 @@ const count = archive.readUInt16LE(end + 10),
 assert.notEqual(count, 65535, "ZIP64 packages are unsupported");
 let position = offset;
 const files = [];
+const zipEntries = new Map();
 for (let i = 0; i < count; i++) {
   assert.equal(archive.readUInt32LE(position), 0x02014b50);
+  const compressionMethod = archive.readUInt16LE(position + 10);
+  const compressedBytes = archive.readUInt32LE(position + 20);
+  const installedBytes = archive.readUInt32LE(position + 24);
   const nameSize = archive.readUInt16LE(position + 28);
+  const localHeaderOffset = archive.readUInt32LE(position + 42);
   const name = archive.toString(
     "utf8",
     position + 46,
     position + 46 + nameSize,
   );
-  files.push({
+  const entry = {
     path: name,
-    compressedBytes: archive.readUInt32LE(position + 20),
-    installedBytes: archive.readUInt32LE(position + 24),
+    compressedBytes,
+    installedBytes,
+  };
+  files.push(entry);
+  zipEntries.set(name, {
+    ...entry,
+    compressionMethod,
+    localHeaderOffset,
   });
   position +=
     46 +
     nameSize +
     archive.readUInt16LE(position + 30) +
     archive.readUInt16LE(position + 32);
+}
+
+function readZipEntryBuffer(entryPath) {
+  const entry = zipEntries.get(entryPath);
+  assert.ok(entry, `Missing ZIP entry: ${entryPath}`);
+  const { compressionMethod, compressedBytes, localHeaderOffset } = entry;
+  assert.equal(
+    archive.readUInt32LE(localHeaderOffset),
+    0x04034b50,
+    `Invalid ZIP local file header for ${entryPath}`,
+  );
+  const localNameSize = archive.readUInt16LE(localHeaderOffset + 26);
+  const localExtraSize = archive.readUInt16LE(localHeaderOffset + 28);
+  const dataStart = localHeaderOffset + 30 + localNameSize + localExtraSize;
+  const compressed = archive.subarray(dataStart, dataStart + compressedBytes);
+  if (compressionMethod === 0) {
+    return compressed;
+  }
+  if (compressionMethod === 8) {
+    return zlib.inflateRawSync(compressed);
+  }
+  throw new Error(
+    `Unsupported ZIP compressionMethod ${compressionMethod} for ${entryPath}`,
+  );
 }
 for (const file of files) {
   assert.ok(
@@ -66,6 +102,7 @@ for (const entry of [
   "dist/comparison.js",
   "dist/comparisonWorker.js",
   "dist/sequenceWorker.js",
+  "dist/stftWorker.js",
   "dist/essentia-wasm.web.wasm",
   "dist/aacDecoderWorker.js",
   "dist/comparisonLoudnessWorker.js",
@@ -87,6 +124,39 @@ for (const entry of [
     `Missing runtime entry: ${entry}`,
   );
 }
+
+const stftWorkerEntry = zipEntries.get("extension/dist/stftWorker.js");
+assert.ok(
+  stftWorkerEntry &&
+    stftWorkerEntry.installedBytes > 0 &&
+    stftWorkerEntry.installedBytes < 512 * 1024,
+  `dist/stftWorker.js must be > 0 and < 512 KiB (got ${stftWorkerEntry?.installedBytes ?? 0} bytes)`,
+);
+const stftWorkerSource = readZipEntryBuffer("extension/dist/stftWorker.js").toString(
+  "utf8",
+);
+assert.ok(
+  !/new Function|new_\(Function/.test(stftWorkerSource),
+  "dist/stftWorker.js must not contain dynamic code generation",
+);
+
+const webExtensionEntry = zipEntries.get("extension/dist/web/extension.js");
+assert.ok(
+  webExtensionEntry &&
+    webExtensionEntry.installedBytes > 0 &&
+    webExtensionEntry.installedBytes < 512 * 1024,
+  `dist/web/extension.js must be > 0 and < 512 KiB (got ${webExtensionEntry?.installedBytes ?? 0} bytes)`,
+);
+const webExtensionSource = readZipEntryBuffer("extension/dist/web/extension.js").toString(
+  "utf8",
+);
+assert.ok(
+  !webExtensionSource.includes("essentia-wasm.umd") &&
+    !webExtensionSource.includes("essentia.js-core.umd") &&
+    !webExtensionSource.includes("__embind_register_class") &&
+    !webExtensionSource.includes("EssentiaJS"),
+  "dist/web/extension.js must exclude the Essentia Node/WASM runtime",
+);
 
 /**
  * The vendored classic Omnitone script and its notices must ship together, and

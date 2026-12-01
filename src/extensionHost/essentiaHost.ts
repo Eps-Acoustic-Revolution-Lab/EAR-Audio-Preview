@@ -16,11 +16,13 @@ export async function loadEssentiaInNode(): Promise<EssentiaInstance | null> {
       const pkg = await import("essentia.js");
       const Essentia = (
         pkg as {
-          Essentia: new (wasm: unknown) => EssentiaInstance;
-          EssentiaWASM: unknown;
+          Essentia?: new (wasm: unknown) => EssentiaInstance;
         }
       ).Essentia;
-      const wasm = (pkg as { EssentiaWASM: unknown }).EssentiaWASM;
+      const wasm = (pkg as { EssentiaWASM?: unknown }).EssentiaWASM;
+      if (typeof Essentia !== "function" || !wasm) {
+        return null;
+      }
       _essentia = new Essentia(wasm);
       return _essentia;
     } catch (err) {

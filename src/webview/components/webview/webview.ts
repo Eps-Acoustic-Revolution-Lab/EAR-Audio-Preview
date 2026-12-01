@@ -709,7 +709,13 @@ export default class WebView extends Component {
 
     const analyzeService = new AnalyzeService(audioBuffer);
     analyzeService.attachEssentiaHostClient(
-      this._register(new EssentiaHostClient(this._rpc)),
+      this._register(
+        new EssentiaHostClient(this._rpc, {
+          stftWorkerUri: this._config.stftWorkerUri,
+          essentiaWasmUri: this._config.essentiaWasmUri,
+          hostAvailable: this._config.stftHostAvailable,
+        }),
+      ),
     );
     const loudnessService = this._register(
       new LoudnessService(audioBuffer, offlineMonitor),

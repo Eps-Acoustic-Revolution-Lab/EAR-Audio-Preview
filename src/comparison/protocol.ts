@@ -60,6 +60,7 @@ export type ComparisonResponse =
       onboardingSeen?: boolean;
       workerUri: string;
       sequenceWorkerUri?: string;
+      stftWorkerUri?: string;
       essentiaWasmUri?: string;
       loudnessWorkerUri: string;
       loudnessWorkletUri: string;
