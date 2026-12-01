@@ -46,6 +46,8 @@ describe("ViewportWaterLoader", () => {
     const fab = document.getElementById("settingsFab");
     loader.beginMorphToFab(fab);
     expect(overlay.classList.contains("viewportLoader--morphing")).toBe(true);
+    // Reduced-motion mode suppresses the arrival glow pulse
+    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(false);
     expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
       "100%",
     );
@@ -60,6 +62,21 @@ describe("ViewportWaterLoader", () => {
       "0%",
     );
 
+    loader.dispose();
+  });
+
+  test("pulses arrival ring on settingsFab in motion mode and clears on hideAndReset", () => {
+    const overlay = mountOverlay();
+    const fab = document.getElementById("settingsFab");
+    const loader = new ViewportWaterLoader(overlay, false);
+
+    loader.show();
+    loader.beginMorphToFab(fab);
+    expect(overlay.classList.contains("viewportLoader--morphing")).toBe(true);
+    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(true);
+
+    loader.hideAndReset();
+    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(false);
     loader.dispose();
   });
 });

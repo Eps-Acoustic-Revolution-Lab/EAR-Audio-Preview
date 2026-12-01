@@ -92,19 +92,24 @@ describe("settingTabComponent", () => {
 
   test("left category rail switches sections and lights status dot when filters are active", () => {
     const root = document.querySelector(".settingTab") as HTMLElement;
-    const crossoverNav = document.querySelector(
-      '.js-settingsNav[data-section="crossover"]',
+    const playbackNav = document.querySelector(
+      '.js-settingsNav[data-section="playback"]',
     ) as HTMLButtonElement;
     const playbackDot = document.querySelector(
       ".js-settingsNavDot-playback",
     ) as HTMLElement;
 
+    // Monitor band crossovers live inside the Transport monitoring stage now
+    expect(
+      document.querySelector('.js-settingsNav[data-section="crossover"]'),
+    ).toBeNull();
+
     setActiveWorkspacePane("stft");
     expect(root.dataset.settingsSection).toBe("view");
 
-    crossoverNav.click();
-    expect(root.dataset.settingsSection).toBe("crossover");
-    expect(crossoverNav.classList.contains("settingTab__navItem--active")).toBe(
+    playbackNav.click();
+    expect(root.dataset.settingsSection).toBe("playback");
+    expect(playbackNav.classList.contains("settingTab__navItem--active")).toBe(
       true,
     );
 

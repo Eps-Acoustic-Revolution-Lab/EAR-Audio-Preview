@@ -189,7 +189,6 @@
 
 .settingTab[data-settings-section="view"] .settingTab__analyzeSection,
 .settingTab[data-settings-section="playback"] [data-player-zone="playback"],
-.settingTab[data-settings-section="crossover"] [data-player-zone="crossover"],
 .settingTab[data-settings-section="foa"] [data-player-zone="foa"] {
   animation: earSettingsSectionEnter 140ms var(--ease-swift);
 }
@@ -200,30 +199,21 @@
 }
 
 .settingTab[data-settings-section="playback"] .settingTab__analyzeSection,
-.settingTab[data-settings-section="crossover"] .settingTab__analyzeSection,
 .settingTab[data-settings-section="foa"] .settingTab__analyzeSection {
   display: none;
 }
 
-.settingTab[data-settings-section="playback"] [data-player-zone="crossover"],
 .settingTab[data-settings-section="playback"] [data-player-zone="foa"] {
   display: none;
 }
 
-.settingTab[data-settings-section="crossover"] [data-player-zone="playback"],
-.settingTab[data-settings-section="crossover"] [data-player-zone="foa"] {
-  display: none;
-}
-
-.settingTab[data-settings-section="foa"] [data-player-zone="playback"],
-.settingTab[data-settings-section="foa"] [data-player-zone="crossover"] {
+.settingTab[data-settings-section="foa"] [data-player-zone="playback"] {
   display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .settingTab[data-settings-section="view"] .settingTab__analyzeSection,
   .settingTab[data-settings-section="playback"] [data-player-zone="playback"],
-  .settingTab[data-settings-section="crossover"] [data-player-zone="crossover"],
   .settingTab[data-settings-section="foa"] [data-player-zone="foa"] {
     animation: none;
   }

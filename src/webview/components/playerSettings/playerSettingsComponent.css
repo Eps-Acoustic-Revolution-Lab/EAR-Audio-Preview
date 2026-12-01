@@ -52,11 +52,6 @@
   cursor: ew-resize;
 }
 
-.playerSetting__bandsVisual {
-  height: 126px;
-  cursor: ew-resize;
-}
-
 .playerSetting__inlineHead {
   display: flex;
   align-items: center;

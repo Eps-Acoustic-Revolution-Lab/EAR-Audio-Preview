@@ -39,6 +39,7 @@ export class ComparisonTransport extends EventTarget implements ITransport {
   public lpfHz = 0;
   public loop = false;
   public bandMask = 0;
+  private _bandEdgesHz?: number[];
   private _bandNodes: AudioNode[] = [];
   private _eqNodes: AudioNode[] = [];
   private _eqSettings: HeadphoneEqSettingsService | null = null;
@@ -155,7 +156,7 @@ export class ComparisonTransport extends EventTarget implements ITransport {
       sum.gain.value = 1 / populationCountBits(this.bandMask);
       this._bandNodes.push(sum);
       const edges = sanitizeMonitorBandEdges(
-        undefined,
+        this._bandEdgesHz,
         this.context.sampleRate,
       );
       for (let i = 0; i < 5; i++) {
@@ -202,6 +203,10 @@ export class ComparisonTransport extends EventTarget implements ITransport {
   }
   public setBandMask(mask: number): void {
     this.bandMask = mask & 31;
+    this.setMonitoring(this.mode, this.hpfHz, this.lpfHz);
+  }
+  public setBandEdges(edges: readonly number[]): void {
+    this._bandEdgesHz = [...edges];
     this.setMonitoring(this.mode, this.hpfHz, this.lpfHz);
   }
   public setHeadphoneEq(settings: HeadphoneEqSettingsService): void {

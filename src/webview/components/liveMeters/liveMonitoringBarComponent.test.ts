@@ -78,6 +78,62 @@ describe("liveMonitoringBarComponent", () => {
     click(b1);
     expect(analyzeSettingsService.monitorBandSoloMask & (1 << 1)).toBe(0);
   });
+
+  test("dragging crossover handle on band canvas updates monitorBandEdgesHz and enables edge reset", () => {
+    const canvas = document.querySelector(
+      ".js-lm-bandCanvas",
+    ) as HTMLCanvasElement;
+    const resetEdgesBtn = document.querySelector(
+      ".js-lm-edges-reset",
+    ) as HTMLButtonElement;
+    expect(canvas).toBeTruthy();
+    expect(resetEdgesBtn.hidden).toBe(true);
+
+    // Mock bounding box so log-frequency mapping is deterministic
+    jest.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 336,
+      height: 74,
+      right: 336,
+      bottom: 74,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const initialEdges = [...analyzeSettingsService.monitorBandEdgesHz];
+    const nyq = Math.floor(analyzeSettingsService.sampleRate / 2);
+    const lo = Math.log10(10);
+    const hi = Math.log10(nyq);
+    const freqToX = (f: number) =>
+      12 + ((Math.log10(f) - lo) / (hi - lo)) * (336 - 24);
+
+    // Grab edge index 2 (default 240 Hz) and drag it to ~400 Hz
+    const startX = freqToX(initialEdges[2]);
+    const targetX = freqToX(400);
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", { clientX: startX, clientY: 20 }),
+    );
+    canvas.dispatchEvent(
+      new MouseEvent("pointermove", { clientX: targetX, clientY: 20 }),
+    );
+    canvas.dispatchEvent(
+      new MouseEvent("pointerup", { clientX: targetX, clientY: 20 }),
+    );
+
+    expect(analyzeSettingsService.monitorBandEdgesHz[2]).toBeGreaterThan(340);
+    expect(analyzeSettingsService.monitorBandEdgesHz[2]).toBeLessThan(460);
+    expect(resetEdgesBtn.hidden).toBe(false);
+
+    // Clicking EDGES reset restores default edges
+    click(resetEdgesBtn);
+    expect(analyzeSettingsService.monitorBandEdgesHz[2]).toBeCloseTo(
+      initialEdges[2],
+      0,
+    );
+    expect(resetEdgesBtn.hidden).toBe(true);
+  });
 });
 
 describe("liveMonitoringBarComponent multichannel", () => {

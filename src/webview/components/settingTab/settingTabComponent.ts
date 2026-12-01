@@ -11,8 +11,9 @@ import {
   getActiveWorkspacePane,
   type WorkspacePaneId,
 } from "../../workspacePane";
+import { triggerPixelMatrixRipple } from "../../utils/pixelMatrixRipple";
 
-type SettingsSectionId = "view" | "playback" | "crossover" | "foa" | "all";
+type SettingsSectionId = "view" | "playback" | "foa" | "all";
 
 const VIEW_NAV_LABELS: Record<WorkspacePaneId, string> = {
   none: "View",
@@ -62,13 +63,8 @@ export default class SettingTab extends Component {
                 <span class="settingTab__navLabel">Filters &amp; Safety</span>
                 <span class="settingTab__navDot js-settingsNavDot-playback" aria-hidden="true"></span>
               </button>
-              <button type="button" class="settingTab__navItem js-settingsNav" data-section="crossover">
-                <span class="settingTab__navIndex">03</span>
-                <span class="settingTab__navLabel">Monitor Bands</span>
-                <span class="settingTab__navDot" aria-hidden="true"></span>
-              </button>
               <button type="button" class="settingTab__navItem js-settingsNav js-settingsNav-foa" data-section="foa" hidden>
-                <span class="settingTab__navIndex">04</span>
+                <span class="settingTab__navIndex">03</span>
                 <span class="settingTab__navLabel">Spatial FOA</span>
                 <span class="settingTab__navDot js-settingsNavDot-foa" aria-hidden="true"></span>
               </button>
@@ -124,6 +120,11 @@ export default class SettingTab extends Component {
     if (saveSpectrogramBtn) {
       this._addEventlistener(saveSpectrogramBtn, EventType.CLICK, () => {
         analyzeService.analyze();
+        const stftMount = document.getElementById("stftGraphMount");
+        triggerPixelMatrixRipple(stftMount, {
+          direction: "outward",
+          durationMs: 280,
+        });
       });
     }
 

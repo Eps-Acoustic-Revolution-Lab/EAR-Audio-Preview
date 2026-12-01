@@ -14,7 +14,6 @@ import {
 } from "../../types/foaMonitor";
 import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
 import {
-  BandCrossoverVisual,
   FilterResponseVisual,
   PeakCeilingVisual,
 } from "./playerSettingsVisuals";
@@ -110,46 +109,6 @@ export default class PlayerSettingsComponent extends Component {
             </section>
           </div>
 
-          <div class="playerSetting__zone" data-player-zone="crossover">
-            <section class="panelCard">
-              <header class="panelCard__head">
-                <h4 class="panelCard__title">Monitor Band Edges</h4>
-                <span class="playerSetting__badge">5 BANDS · LIVE ONLY</span>
-              </header>
-              <p class="panelCard__sub">Drag crossover dividers directly or enter exact frequencies (Hz) for the five live monitoring bands.</p>
-              <div class="panelVisual playerSetting__bandsVisual">
-                <canvas class="panelVisual__canvas js-playerSetting-bandsCanvas" width="520" height="108" aria-label="Interactive five-band crossover response"></canvas>
-                <span class="panelVisual__hint">Drag crossover edges</span>
-              </div>
-              <div class="panelGrid panelGrid--3 playerSetting__monitorEdges">
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E1 · Sub Lo</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-0" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E2 · Sub / Low</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-1" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E3 · Low / L-Mid</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-2" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E4 · L-Mid / H-Mid</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-3" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E5 · H-Mid / High</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-4" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-                <div class="panelRow panelRow--compact">
-                  <span class="panelRow__label">E6 · High Cut</span>
-                  <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-5" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-                </div>
-              </div>
-            </section>
-          </div>
-
           <div class="playerSetting__zone js-foaMonitorPanel playerSetting__foa" data-player-zone="foa" hidden>
             <section class="panelCard">
               <header class="panelCard__head">
@@ -221,7 +180,6 @@ export default class PlayerSettingsComponent extends Component {
 
     this.initPlayerSettingUI();
     this.initHearingProtectionUI();
-    this.initMonitorBandEdgesUI();
     this.initFoaMonitorUI();
 
     const filterCanvas = this._componentRoot.querySelector(
@@ -241,14 +199,6 @@ export default class PlayerSettingsComponent extends Component {
     ) as HTMLCanvasElement | null;
     if (peakCanvas) {
       this._register(new PeakCeilingVisual(peakCanvas, analyzeSettingService));
-    }
-    const bandsCanvas = this._componentRoot.querySelector(
-      ".js-playerSetting-bandsCanvas",
-    ) as HTMLCanvasElement | null;
-    if (bandsCanvas) {
-      this._register(
-        new BandCrossoverVisual(bandsCanvas, analyzeSettingService),
-      );
     }
   }
 
@@ -645,42 +595,5 @@ export default class PlayerSettingsComponent extends Component {
         settings.lpfFrequency = Number(lpfFrequencyInput.value);
       }
     });
-  }
-
-  private initMonitorBandEdgesUI(): void {
-    const as = this._analyzeSettingService;
-    const inputs = [0, 1, 2, 3, 4, 5].map(
-      (i) =>
-        this._componentRoot.querySelector(
-          `.js-monitorBand-edge-${i}`,
-        ) as HTMLInputElement,
-    );
-
-    const sync = (): void => {
-      const nyquist = Math.max(11, Math.floor(as.sampleRate / 2));
-      const e = as.monitorBandEdgesHz;
-      inputs.forEach((inp, idx) => {
-        inp.min = "10";
-        inp.max = String(nyquist);
-        inp.step = "1";
-        inp.value =
-          typeof e[idx] === "number" && Number.isFinite(e[idx])
-            ? String(Math.round(e[idx] * 1000) / 1000)
-            : "";
-      });
-    };
-
-    sync();
-
-    const push = (): void => {
-      const vals = inputs.map((inp) => Number(inp.value));
-      as.monitorBandEdgesHz = vals;
-      sync();
-    };
-
-    for (const inp of inputs) {
-      this._addEventlistener(inp, EventType.CHANGE, push);
-    }
-    this._addEventlistener(as, EventType.AS_UPDATE_MONITOR_BAND_EDGES, sync);
   }
 }

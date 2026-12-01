@@ -77,14 +77,27 @@ export function dbGridLines(displayRange: number): number[] {
   return lines;
 }
 
+const STUDIO_BAND_RGB: readonly [number, number, number][] = [
+  [114, 206, 156], // mineral emerald
+  [92, 178, 166], // cool jade
+  [146, 188, 130], // muted sage
+  [176, 166, 118], // warm sand-olive
+  [110, 158, 178], // slate teal
+  [128, 182, 154], // soft lichen
+  [184, 134, 124], // dusty clay
+  [158, 182, 168], // frost sage
+];
+
 export function bandColorForIndex(index: number): string {
-  const hue = (index * 47) % 360;
-  return `hsl(${hue} 70% 58%)`;
+  const [r, g, b] =
+    STUDIO_BAND_RGB[Math.abs(Math.trunc(index)) % STUDIO_BAND_RGB.length];
+  return `rgb(${r} ${g} ${b})`;
 }
 
 export function bandColorAlpha(index: number, alpha: number): string {
-  const hue = (index * 47) % 360;
-  return `hsla(${hue} 70% 58% / ${alpha})`;
+  const [r, g, b] =
+    STUDIO_BAND_RGB[Math.abs(Math.trunc(index)) % STUDIO_BAND_RGB.length];
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 /** Analytic biquad magnitude (peaking / shelf) for per-band contour drawing. */

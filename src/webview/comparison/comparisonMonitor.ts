@@ -99,6 +99,11 @@ export class ComparisonMonitor extends Component {
       EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
       () => transport.setBandMask(this._settings.monitorBandSoloMask),
     );
+    this._addEventlistener(
+      this._settings,
+      EventType.AS_UPDATE_MONITOR_BAND_EDGES,
+      () => transport.setBandEdges(this._settings.monitorBandEdgesHz),
+    );
     const syncEq = () => transport.setHeadphoneEq(eq);
     this._addEventlistener(eq, EventType.HE_UPDATE_BYPASSED, syncEq);
     this._addEventlistener(eq, EventType.HE_UPDATE_PROFILE, syncEq);

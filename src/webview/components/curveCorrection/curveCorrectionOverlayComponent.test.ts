@@ -115,3 +115,36 @@ test("resolved equalization cannot apply a profile after overlay disposal", asyn
   h.api.dispose();
   h.settings.dispose();
 });
+
+test("previewing an AutoEq preset caches equalization so Apply performs only one request", async () => {
+  const h = harness();
+  const profile = mapEqualizeResponse(
+    "HD 650",
+    { source: "oratory1990", rig: "GRAS 45CA", form: "over-ear" },
+    "Harman over-ear 2018",
+    {
+      parametric_eq: {
+        filters: [{ type: "PEAKING", fc: 1000, q: 1.5, gain: -2.5 }],
+      },
+    },
+  );
+  const spy = jest
+    .spyOn(h.api, "equalizeParametric")
+    .mockResolvedValue(profile);
+  h.overlay["_selectedName"] = "HD 650";
+  h.overlay["_selectedVariant"] = {
+    source: "oratory1990",
+    rig: "GRAS 45CA",
+    form: "over-ear",
+  };
+  h.overlay["_selectedTarget"] = "Harman over-ear 2018";
+
+  await h.overlay["_previewSelectedAutoEq"]();
+  await h.overlay["_applyPreset"]();
+
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(h.settings.profile?.displayName).toBe(profile.displayName);
+  h.overlay.dispose();
+  h.api.dispose();
+  h.settings.dispose();
+});
