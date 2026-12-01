@@ -26,6 +26,11 @@ export const groups = [
     matches: /^src\/webview\/services\//,
   },
   {
+    name: "bridge",
+    description: "HostBridge contracts, VS Code and standalone browser adapters",
+    matches: /^src\/webview\/bridge\//,
+  },
+  {
     name: "comparison",
     description: "Multi-file state, transport, workers and views",
     matches: /^src\/webview\/comparison\//,

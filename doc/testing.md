@@ -11,6 +11,7 @@ Keep tests beside their source modules as `module.test.ts`. Use `module.integrat
 | `host` | `src/audioPreviewEditor*`, `src/comparison/`, `src/extensionHost/` | File reloads, editor disposal, URIs and host messaging; see `audioPreviewEditor.test.ts` |
 | `shared` | `src/shared/`, excluding explicit integration tests | STFT, sequence features, sample hops, EQ parsing/validation, EQ types, shared frequency axes and comparison DSP/analysis jobs; see `sequenceFeatureCompute.test.ts`, `comparisonDsp.test.ts` and `computeAnalysisJob.test.ts` |
 | `services` | `src/webview/services/` | Single-file playback, monitoring, settings, analysis and export lifecycles; see `playerService.test.ts` and `editListenService.test.ts` |
+| `bridge` | `src/webview/bridge/` | HostBridge / EarBridge contracts, VS Code adapter and standalone browser bridge; see `vscodeHostBridge.test.ts` and `standaloneHostBridge.test.ts` |
 | `comparison` | `src/webview/comparison/` | Multi-track state, shared transport, workers, caching, measurements and page coordination; see `comparisonSession.test.ts` and `comparisonApp.test.ts` |
 | `ui` | `src/webview/components/` | DOM behavior, interaction events, controls and layout; see `contextMenu.test.ts` and `webview.test.ts` |
 | `utils` | `src/webview/utils/` | DSP kernels, coordinate geometry, plotting helpers and runtime loaders; see `stereoPolarField.regression.test.ts` and `foaRenderGraph.test.ts` |
