@@ -10,6 +10,12 @@ import { fileURLToPath } from "node:url";
 import CDP from "./plugins/cdp.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const siteDirArgIdx = process.argv.indexOf("--site-dir");
+const siteDir =
+  siteDirArgIdx >= 0 && process.argv[siteDirArgIdx + 1]
+    ? path.resolve(root, process.argv[siteDirArgIdx + 1])
+    : null;
+const serveRoot = siteDir ?? root;
 const chromeBinary =
   process.env.EAR_CHROME_EXECUTABLE ??
   process.env.CHROME_EXECUTABLE ??
@@ -49,6 +55,7 @@ function contentType(filePath) {
   if (filePath.endsWith(".wasm")) return "application/wasm";
   if (filePath.endsWith(".json")) return "application/json; charset=utf-8";
   if (filePath.endsWith(".wav")) return "audio/wav";
+  if (filePath.endsWith(".png")) return "image/png";
   return "application/octet-stream";
 }
 
@@ -74,7 +81,7 @@ for (const requiredFile of [
   "dist/loudness.worklet.js",
   "dist/essentia-wasm.web.wasm",
 ]) {
-  await fs.access(path.join(root, requiredFile));
+  await fs.access(path.join(serveRoot, requiredFile));
 }
 
 const urlFixtureWav = makeSineWav(44100, 1.5);
@@ -91,8 +98,8 @@ const staticServer = http.createServer(async (req, res) => {
     if (!relPath || relPath.endsWith("/")) {
       relPath += "index.html";
     }
-    const filePath = path.resolve(root, relPath);
-    if (!filePath.startsWith(root)) {
+    const filePath = path.resolve(serveRoot, relPath);
+    if (!filePath.startsWith(serveRoot)) {
       res.writeHead(403).end();
       return;
     }
@@ -186,7 +193,9 @@ await Promise.all([
 
 const staticPort = staticServer.address().port;
 const autoEqPort = autoEqServer.address().port;
-const demoUrl = `http://127.0.0.1:${staticPort}/examples/standalone-demo/index.html`;
+const demoUrl = siteDir
+  ? `http://127.0.0.1:${staticPort}/index.html`
+  : `http://127.0.0.1:${staticPort}/examples/standalone-demo/index.html`;
 const autoEqUrl = `http://127.0.0.1:${autoEqPort}`;
 
 const userDataDir = await fs.mkdtemp(
@@ -270,6 +279,75 @@ try {
     assert.equal(bootstrap.hasAcquireVsCodeApi, false);
     assert.equal(bootstrap.hasNamespace, true);
 
+    // 0. Verify Quantized Line Field design system, CSS isolation, and responsive layout.
+    const designCheck = await waitFor("Quantized Line Field canvases & paper shell", async () => {
+      return cdp.evaluate(`(() => {
+        const bodyBg = getComputedStyle(document.body).backgroundColor;
+        const rootBg = getComputedStyle(document.getElementById("root")).backgroundColor;
+        const overflowDesktop = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+        const fieldIds = ["heroLineFieldCanvas", "capStftLineField", "capLoudnessLineField"];
+        const fields = fieldIds.map((id) => {
+          const canvas = document.getElementById(id);
+          if (!canvas || !canvas.width || !canvas.height) return null;
+          const ctx = canvas.getContext("2d");
+          const data = ctx?.getImageData(0, 0, Math.min(canvas.width, 160), Math.min(canvas.height, 160)).data;
+          let painted = 0;
+          if (data) {
+            for (let i = 3; i < data.length; i += 4) {
+              if (data[i] > 0) painted++;
+            }
+          }
+          return {
+            id,
+            widths: canvas.getAttribute("data-quantized-widths"),
+            painted,
+          };
+        });
+        if (fields.some((f) => !f || f.painted === 0)) return null;
+        return { bodyBg, rootBg, overflowDesktop, fields };
+      })()`);
+    });
+    assert.equal(designCheck.bodyBg, "rgb(250, 250, 248)", "Outer shell must preserve Paper #fafaf8");
+    assert.equal(designCheck.rootBg, "rgb(17, 18, 18)", "Workbench #root must keep Night Field #111212");
+    assert.equal(designCheck.overflowDesktop, false, "Desktop viewport must have no horizontal overflow");
+    for (const f of designCheck.fields) {
+      assert.equal(f.widths, "1,2,3,4");
+      assert.ok(f.painted > 0, `${f.id} must draw quantized vertical strokes`);
+    }
+
+    // Verify surface switching and invalid URL feedback
+    const interactiveShell = await cdp.evaluate(`(() => {
+      const card = document.getElementById("heroLineFieldCard");
+      document.querySelector('[data-hero-surface="pale"]').click();
+      const paleSurface = card.getAttribute("data-surface");
+      document.querySelector('[data-hero-surface="emerald"]').click();
+      const emeraldSurface = card.getAttribute("data-surface");
+      document.getElementById("demoLoadUrlBtn").click();
+      const invalidAttr = document.getElementById("demoUrlInput").getAttribute("aria-invalid");
+      return { paleSurface, emeraldSurface, invalidAttr };
+    })()`);
+    assert.equal(interactiveShell.paleSurface, "pale");
+    assert.equal(interactiveShell.emeraldSurface, "emerald");
+    assert.equal(interactiveShell.invalidAttr, "true");
+
+    // Verify narrow mobile viewport has no horizontal overflow, then restore desktop
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    const mobileOverflow = await cdp.evaluate(
+      `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
+    );
+    assert.equal(mobileOverflow, false, "Mobile 390px viewport must have no horizontal overflow");
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
     // 1. Configure AutoEq proxy URL and click Load 440 Hz Stereo Test WAV.
     await cdp.evaluate(`(() => {
       const input = document.getElementById("demoAutoEqInput");
@@ -278,7 +356,7 @@ try {
       document.getElementById("demoLoad440Btn").click();
     })()`);
 
-    await waitFor("440 Hz WAV decode & load", async () => {
+    const loadedMeta = await waitFor("440 Hz WAV decode & load", async () => {
       return cdp.evaluate(`(() => {
         const fab = document.querySelector("#settingsFab:not([disabled])");
         if (!fab) return null;
@@ -286,9 +364,11 @@ try {
         return {
           channels: document.querySelector(".js-audioMeta-number_of_channel .audioMeta__value")?.textContent?.trim(),
           savedAutoEq: localStorage.getItem("earAudioPreview.standaloneDemo.autoEqBaseUrl.v1"),
+          heroMode: document.getElementById("heroModeToggleBtn")?.textContent?.trim(),
         };
       })()`);
     });
+    assert.equal(loadedMeta.heroMode, "Mode: Signal Envelope");
 
     // 2. STFT Essentia WASM worker (stftWorker.js + essentia-wasm.web.wasm, no Node Host).
     await cdp.evaluate(`(() => {

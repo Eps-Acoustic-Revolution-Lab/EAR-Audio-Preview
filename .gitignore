@@ -5,6 +5,7 @@
 *.vsix
 /dist
 /artifacts
+/_site
 /.tasks/
 /tmp_files/
 /bench/demo-captures

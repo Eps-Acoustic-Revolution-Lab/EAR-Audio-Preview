@@ -162,7 +162,8 @@
     "sdk:version": "node scripts/sdk-version.mjs",
     "sdk:check": "npm run sdk:pack && node scripts/sdk-version.mjs --check && node scripts/sdk-check.mjs",
     "sdk:check:consumers": "node scripts/sdk-consumers.mjs",
-    "check:sdk": "npm run sdk:check && npm run sdk:check:consumers"
+    "check:sdk": "npm run sdk:check && npm run sdk:check:consumers",
+    "pages:build": "node scripts/build-pages.mjs"
   },
   "//": "All runtime code is webpack-bundled into dist/; node_modules is never shipped. Keep packages in devDependencies so vsce/marketplace tooling does not process a runtime dependency tree.",
   "devDependencies": {

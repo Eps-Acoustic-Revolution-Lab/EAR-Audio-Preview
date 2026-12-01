@@ -40,5 +40,6 @@ webpack.config.js
 
 packages/**
 examples/**
+_site/**
 .sdk-types/**
 tsconfig.sdk.json

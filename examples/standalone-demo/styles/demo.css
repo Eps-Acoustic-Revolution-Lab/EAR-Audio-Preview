@@ -1,0 +1,941 @@
+/* Quantized Line Field × Mineral Green Acoustic Design System */
+
+:root {
+  /* Colors */
+  --color-paper: #fafaf8;
+  --color-ink: #202220;
+  --color-pale-card: #eeeeeb;
+  --color-emerald-field: #1f5c43;
+  --color-detection-green: #2f8f63;
+  --color-signal-red: #ec353e;
+  --color-night-field: #111212;
+  --color-hairline: #d9dbd5;
+  --color-muted: #686b64;
+
+  /* Typography — Font Families */
+  --font-serif: "Instrument Serif", Georgia, "Songti SC", serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Typography — Scale */
+  --text-display: 60px;
+  --leading-display: 1.02;
+  --tracking-display: -0.02em;
+  --text-heading-lg: 48px;
+  --leading-heading-lg: 1.05;
+  --text-heading: 32px;
+  --leading-heading: 1.1;
+  --text-body: 14px;
+  --leading-body: 1.6;
+  --text-body-sm: 13px;
+  --leading-body-sm: 1.55;
+  --text-label: 12px;
+  --leading-label: 1.4;
+  --tracking-label: 0.08em;
+  --text-coordinate: 11px;
+  --leading-coordinate: 1.4;
+  --tracking-coordinate: 0.04em;
+
+  /* Typography — Weights */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+
+  /* Spacing */
+  --spacing-8: 8px;
+  --spacing-16: 16px;
+  --spacing-24: 24px;
+  --spacing-28: 28px;
+  --spacing-48: 48px;
+  --spacing-56: 56px;
+  --spacing-64: 64px;
+  --spacing-96: 96px;
+
+  /* Layout */
+  --page-max-width: 1280px;
+  --section-gap: 96px;
+  --card-padding: 28px;
+  --element-gap: 16px;
+
+  /* Border Radius */
+  --radius-cards: 17px;
+  --radius-buttons: 999px;
+  --radius-inputs: 12px;
+
+  /* Elevation */
+  --shadow-card-hover: 0 12px 32px rgba(32, 34, 32, 0.08);
+
+  /* Neutralize vscode.css *:focus !important for outer shell */
+  --vscode-focusBorder: var(--color-detection-green);
+}
+
+/* Override global html/body resets injected by vscode.css / webview.css */
+html.demoPage {
+  height: auto;
+  min-height: 100%;
+  scroll-behavior: smooth;
+  background: var(--color-paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.demoPage {
+    scroll-behavior: auto;
+  }
+}
+
+html.demoPage body.demoShell {
+  height: auto;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+html.demoPage body.demoShell > * {
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+
+html.demoPage .demoShell *,
+html.demoPage .demoShell *::before,
+html.demoPage .demoShell *::after {
+  box-sizing: border-box;
+}
+
+/* Keep EAR internal dark workstation tokens scoped strictly to #root */
+#root[data-ear-standalone="true"] {
+  --vscode-editor-background: #111212;
+  --vscode-foreground: #e8e8ec;
+  --vscode-font-size: 13px;
+  --vscode-font-weight: 400;
+  --vscode-font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+  --vscode-editor-font-size: 12px;
+  --vscode-editor-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular,
+    Menlo, monospace;
+  --vscode-focusBorder: #2f8f63;
+  --vscode-descriptionForeground: #9a9aa4;
+  --vscode-textLink-foreground: #7bc38a;
+  --vscode-textLink-activeForeground: #a0ddb0;
+  background: var(--color-night-field);
+  color: #e8e8ec;
+}
+
+/* ── Studio Nav ──────────────────────────────────────────────────────────── */
+html.demoPage .demoShell .studioNav {
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+html.demoPage .demoShell .studioNav__inner {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+html.demoPage .demoShell .studioNav__brandGroup {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+html.demoPage .demoShell .studioNav__wordmark {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: var(--font-weight-regular);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+html.demoPage .demoShell .studioNav__meta {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  line-height: var(--leading-coordinate);
+  letter-spacing: var(--tracking-coordinate);
+  color: var(--color-muted);
+  text-transform: uppercase;
+}
+
+html.demoPage .demoShell .studioNav__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+html.demoPage .demoShell .studioNav__link {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--color-hairline);
+  transition: text-decoration-color 150ms ease, color 150ms ease;
+}
+
+html.demoPage .demoShell .studioNav__link:hover {
+  color: var(--color-emerald-field);
+  text-decoration-color: var(--color-detection-green);
+}
+
+html.demoPage .demoShell .studioNav__link:focus-visible {
+  outline: 2px solid var(--color-detection-green);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* ── Main Container ──────────────────────────────────────────────────────── */
+html.demoPage .demoShell .pageContainer {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 56px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+/* ── Shared Typography & Primitives ──────────────────────────────────────── */
+html.demoPage .demoShell .eyebrowLabel {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-coordinate);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: var(--spacing-24);
+}
+
+html.demoPage .demoShell .sectionTitle {
+  margin: 8px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-heading-lg);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-heading-lg);
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .sectionNote {
+  margin: 0;
+  max-width: 440px;
+  font-size: var(--text-body-sm);
+  line-height: var(--leading-body-sm);
+  color: var(--color-muted);
+}
+
+/* Source Button (999px pill, 1px hairline border, no fill change on hover) */
+html.demoPage .demoShell button.sourceBtn,
+html.demoPage .demoShell a.sourceBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  padding: 10px 20px;
+  margin: 0;
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-buttons);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+html.demoPage .demoShell button.sourceBtn:hover,
+html.demoPage .demoShell a.sourceBtn:hover {
+  background: transparent;
+  border-color: var(--color-detection-green);
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell button.sourceBtn:focus-visible,
+html.demoPage .demoShell a.sourceBtn:focus-visible {
+  outline: 2px solid var(--color-detection-green);
+  outline-offset: 4px;
+}
+
+html.demoPage .demoShell button.sourceBtn--accent {
+  border-color: var(--color-emerald-field);
+  color: var(--color-emerald-field);
+  font-weight: var(--font-weight-medium);
+}
+
+html.demoPage .demoShell button.sourceBtn--accent:hover {
+  border-color: var(--color-detection-green);
+  color: var(--color-emerald-field);
+}
+
+html.demoPage .demoShell button.sourceBtn--compact {
+  padding: 7px 14px;
+  font-size: var(--text-body-sm);
+}
+
+html.demoPage .demoShell button.sourceBtn--onDark,
+html.demoPage .demoShell a.sourceBtn--onDark {
+  color: var(--color-paper);
+  border-color: rgba(250, 250, 248, 0.34);
+}
+
+html.demoPage .demoShell button.sourceBtn--onDark:hover,
+html.demoPage .demoShell a.sourceBtn--onDark:hover {
+  background: transparent;
+  color: var(--color-paper);
+  border-color: var(--color-detection-green);
+}
+
+html.demoPage .demoShell button.sourceBtn[aria-pressed="true"] {
+  border-color: var(--color-emerald-field);
+  color: var(--color-emerald-field);
+  font-weight: var(--font-weight-medium);
+}
+
+html.demoPage .demoShell button.sourceBtn--onDark[aria-pressed="true"] {
+  border-color: var(--color-paper);
+  color: var(--color-paper);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Parameter Input (12px radius, paper surface, 2px detection ring on focus, signal red on error) */
+html.demoPage body.demoShell input.paramInput {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-inputs);
+  padding: 12px 16px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-body-sm);
+  line-height: 1.4;
+  box-shadow: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: border-color 150ms ease;
+}
+
+html.demoPage body.demoShell input.paramInput::placeholder {
+  color: var(--color-muted);
+}
+
+html.demoPage body.demoShell input.paramInput:focus-visible {
+  outline: 2px solid var(--color-detection-green);
+  outline-offset: 2px;
+  border-color: var(--color-detection-green);
+}
+
+html.demoPage body.demoShell input.paramInput[aria-invalid="true"],
+html.demoPage body.demoShell input.paramInput.paramInput--invalid {
+  border-color: var(--color-signal-red);
+}
+
+/* ── Editorial Hero ──────────────────────────────────────────────────────── */
+html.demoPage .demoShell .heroSection {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: stretch;
+  gap: var(--spacing-48);
+}
+
+html.demoPage .demoShell .heroCopy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--spacing-28);
+  padding: var(--spacing-8) 0;
+}
+
+html.demoPage .demoShell .heroCopy__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-24);
+}
+
+html.demoPage .demoShell .heroTitle {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .heroLead {
+  margin: 0;
+  max-width: 580px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+html.demoPage .demoShell .heroCoordinates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding-top: var(--spacing-24);
+  border-top: 1px solid var(--color-hairline);
+}
+
+html.demoPage .demoShell .coordItem__label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .coordItem__value {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-body-sm);
+  color: var(--color-ink);
+}
+
+/* ── Quantized Line Field Cards ──────────────────────────────────────────── */
+html.demoPage .demoShell .lineFieldCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--card-padding);
+  border-radius: var(--radius-cards);
+  overflow: hidden;
+  min-height: 440px;
+  transition: box-shadow 220ms ease, background-color 220ms ease;
+}
+
+html.demoPage .demoShell .lineFieldCard--hero {
+  min-height: 460px;
+}
+
+html.demoPage .demoShell .lineFieldCard:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="pale"] {
+  background: var(--color-pale-card);
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="emerald"] {
+  background: var(--color-emerald-field);
+  color: var(--color-paper);
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="night"] {
+  background: var(--color-night-field);
+  color: var(--color-paper);
+}
+
+html.demoPage .demoShell .lineFieldCard__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+html.demoPage .demoShell .lineFieldCard__top,
+html.demoPage .demoShell .lineFieldCard__bottom {
+  position: relative;
+  z-index: 2;
+}
+
+html.demoPage .demoShell .lineFieldCard__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+html.demoPage .demoShell .lineFieldCard__tag {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.04em;
+}
+
+html.demoPage .demoShell .lineFieldCard__coord {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  letter-spacing: var(--tracking-coordinate);
+  opacity: 0.82;
+}
+
+html.demoPage .demoShell .lineFieldCard__bottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-16);
+  margin-top: auto;
+  padding-top: 96px;
+}
+
+html.demoPage .demoShell .lineFieldCard__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 36px;
+  font-weight: var(--font-weight-regular);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+}
+
+html.demoPage .demoShell .lineFieldCard__desc {
+  margin: 0;
+  font-size: var(--text-body-sm);
+  line-height: 1.55;
+  opacity: 0.88;
+  max-width: 44ch;
+}
+
+html.demoPage .demoShell .lineFieldCard__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+html.demoPage .demoShell .lineFieldCard__surfaceSwitches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Surface-aware subtle text backdrop only inside cards where dense lines cross bottom copy */
+html.demoPage .demoShell .lineFieldCard__scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 55%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="pale"] .lineFieldCard__scrim {
+  height: 62%;
+  background: linear-gradient(to top, rgba(238, 238, 235, 0.98) 54%, rgba(238, 238, 235, 0));
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="emerald"] .lineFieldCard__scrim {
+  height: 62%;
+  background: linear-gradient(to top, rgba(31, 92, 67, 0.98) 54%, rgba(31, 92, 67, 0));
+}
+
+html.demoPage .demoShell .lineFieldCard[data-surface="night"] .lineFieldCard__scrim {
+  height: 62%;
+  background: linear-gradient(to top, rgba(17, 18, 18, 0.98) 54%, rgba(17, 18, 18, 0));
+}
+
+/* ── Live Acoustic Workbench ─────────────────────────────────────────────── */
+html.demoPage .demoShell .workbenchSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-16);
+}
+
+html.demoPage .demoShell .controlDeck {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-16);
+  padding: var(--spacing-24);
+  background: var(--color-paper);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-cards);
+}
+
+html.demoPage .demoShell .controlDeck__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--spacing-16);
+}
+
+html.demoPage .demoShell .controlDeck__sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+html.demoPage .demoShell .controlDeck__inputs {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.2fr) minmax(220px, 1fr);
+  gap: var(--spacing-16);
+  width: 100%;
+}
+
+html.demoPage .demoShell .paramField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html.demoPage .demoShell .paramField__label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .paramField__hint {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .paramField__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html.demoPage .demoShell .controlDeck__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-hairline);
+}
+
+html.demoPage .demoShell .demoToolbar__status {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  letter-spacing: var(--tracking-coordinate);
+  color: var(--color-muted);
+  word-break: break-word;
+}
+
+html.demoPage .demoShell .demoToolbar__status--error {
+  color: var(--color-signal-red);
+}
+
+html.demoPage .demoShell .demoFileInputHidden {
+  display: none;
+}
+
+/* Night Field Instrument Bay hosting #root */
+html.demoPage .demoShell .workbenchBay {
+  position: relative;
+  width: 100%;
+  height: clamp(620px, 76vh, 840px);
+  min-height: 580px;
+  border-radius: var(--radius-cards);
+  background: var(--color-night-field);
+  overflow: hidden;
+  border: 1px solid rgba(32, 34, 32, 0.14);
+}
+
+html.demoPage .demoShell #root[data-ear-standalone="true"] {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  position: relative;
+  /* Contain EAR's internal position:fixed FABs & overlays inside the Night Field bay */
+  transform: translateZ(0);
+}
+
+html.demoPage .demoShell .demoEmpty {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: var(--color-night-field);
+}
+
+html.demoPage .demoShell .demoEmpty__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+html.demoPage .demoShell .demoEmpty__card {
+  position: relative;
+  z-index: 2;
+  max-width: 560px;
+  padding: 32px;
+  border-radius: var(--radius-cards);
+  border: 1px solid rgba(250, 250, 248, 0.16);
+  background: rgba(17, 18, 18, 0.9);
+  color: var(--color-paper);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-16);
+}
+
+html.demoPage .demoShell .demoEmpty__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-heading);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.1;
+  color: var(--color-paper);
+}
+
+html.demoPage .demoShell .demoEmpty__body {
+  margin: 0;
+  font-size: var(--text-body-sm);
+  line-height: 1.6;
+  color: rgba(250, 250, 248, 0.78);
+}
+
+html.demoPage .demoShell .demoEmpty__formats {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  letter-spacing: var(--tracking-coordinate);
+  color: #8ad37b;
+}
+
+html.demoPage body.demoShell.demo-dragover .workbenchBay::after {
+  content: "Drop audio file into EAR Acoustic Workbench";
+  position: absolute;
+  inset: 12px;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(17, 18, 18, 0.88);
+  border: 2px dashed var(--color-detection-green);
+  font-family: var(--font-serif);
+  font-size: 28px;
+  color: var(--color-paper);
+  pointer-events: none;
+}
+
+/* ── Product Capabilities Section ────────────────────────────────────────── */
+html.demoPage .demoShell .capGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-24);
+}
+
+html.demoPage .demoShell .capGrid .lineFieldCard {
+  min-height: 460px;
+}
+
+html.demoPage .demoShell .specsStrip {
+  margin-top: var(--spacing-24);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-cards);
+  background: var(--color-paper);
+  overflow: hidden;
+}
+
+html.demoPage .demoShell .specCell {
+  padding: var(--spacing-24);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+html.demoPage .demoShell .specCell + .specCell {
+  border-left: 1px solid var(--color-hairline);
+}
+
+html.demoPage .demoShell .specCell__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: var(--font-weight-regular);
+  line-height: 1.15;
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .specList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html.demoPage .demoShell .specList__item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(217, 219, 213, 0.55);
+  font-size: var(--text-body-sm);
+}
+
+html.demoPage .demoShell .specList__item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+html.demoPage .demoShell .specList__key {
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .specList__val {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  color: var(--color-ink);
+  text-align: right;
+}
+
+/* ── Annotation Footer ───────────────────────────────────────────────────── */
+html.demoPage .demoShell .annotationFooter {
+  margin-top: var(--section-gap);
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-paper);
+}
+
+html.demoPage .demoShell .annotationFooter__inner {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-16);
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+html.demoPage .demoShell .annotationFooter__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-16);
+}
+
+html.demoPage .demoShell .annotationFooter__mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-coordinate);
+  letter-spacing: var(--tracking-coordinate);
+  color: var(--color-ink);
+}
+
+html.demoPage .demoShell .annotationFooter a {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--color-hairline);
+}
+
+html.demoPage .demoShell .annotationFooter a:hover {
+  color: var(--color-emerald-field);
+  text-decoration-color: var(--color-detection-green);
+}
+
+/* ── Responsive Breakpoints ──────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  html.demoPage .demoShell .heroSection {
+    grid-template-columns: 1fr;
+    gap: var(--spacing-28);
+  }
+
+  html.demoPage .demoShell .lineFieldCard--hero {
+    min-height: 360px;
+  }
+
+  html.demoPage .demoShell .capGrid,
+  html.demoPage .demoShell .specsStrip,
+  html.demoPage .demoShell .controlDeck__inputs {
+    grid-template-columns: 1fr;
+  }
+
+  html.demoPage .demoShell .specCell + .specCell {
+    border-left: none;
+    border-top: 1px solid var(--color-hairline);
+  }
+}
+
+@media (max-width: 640px) {
+  html.demoPage .demoShell .pageContainer {
+    padding: 32px 16px 0;
+    gap: var(--spacing-56);
+  }
+
+  html.demoPage .demoShell .heroTitle {
+    font-size: 40px;
+  }
+
+  html.demoPage .demoShell .sectionTitle {
+    font-size: 34px;
+  }
+
+  html.demoPage .demoShell .heroCoordinates {
+    grid-template-columns: 1fr;
+  }
+
+  html.demoPage .demoShell .workbenchBay {
+    height: 600px;
+    min-height: 520px;
+  }
+
+  html.demoPage .demoShell .paramField__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

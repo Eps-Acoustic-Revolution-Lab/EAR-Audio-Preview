@@ -1,8 +1,8 @@
-# EAR Audio Preview — Standalone Browser Demo
+# EAR Audio Preview — Standalone Browser Demo & GitHub Pages
 
-This example runs the full EAR Audio Preview webview (`dist/audioPreview.js`, workers, AudioWorklet, and Omnitone) directly in a standard browser using `StandaloneHostBridge` (`src/webview/bridge/standaloneHostBridge.ts`) — no VS Code extension host or bundler step required.
+This directory hosts the standalone browser showcase and live acoustic workstation (`dist/audioPreview.js`, workers, AudioWorklet, and Omnitone) powered by `StandaloneHostBridge` (`src/webview/bridge/standaloneHostBridge.ts`) — no VS Code extension host or extra bundler step required.
 
-## Quick Start
+## Quick Start (Local Development)
 
 1. Build the extension/webview bundle once from the repository root:
 
@@ -22,19 +22,31 @@ This example runs the full EAR Audio Preview webview (`dist/audioPreview.js`, wo
    http://127.0.0.1:8080/examples/standalone-demo/
    ```
 
+## GitHub Pages Bundle (Decoupled from VSIX & SDK Packaging)
+
+`scripts/build-pages.mjs` assembles a self-contained static site into `_site/` (used by `.github/workflows/pages.yml`):
+
+```sh
+npm run vscode:prepublish
+npm run pages:build
+python3 -m http.server 8081 --directory _site
+```
+
+Because `examples/**`, `scripts/**`, `.github/**`, and `_site/` are excluded from VSIX and npm SDK builds, GitHub Pages publishing does not interfere with `npm run vsix`, `npm run package:audit`, or `npm run check:sdk`.
+
 ## Features
 
-- **Local files & drag-and-drop**: Open `.wav`, `.mp3`, `.ogg`, `.aac`, `.flac`, `.opus`, `.m4a`, or `.sph` files via `Blob.slice` chunked streaming.
-- **Built-in 440 Hz Stereo Test WAV**: Generates an in-memory 5-second 48 kHz stereo 440 Hz test WAV for immediate testing of STFT (Ooura & Essentia WASM), Live Spec, Loudness (LUFS/F0/Onset), Edit & Export, and Curve Correction.
-- **URL loader**: Fetch and stream audio from an HTTP/HTTPS URL (subject to server CORS headers).
-- **WAV export**: Exports edited/processed regions directly as browser WAV downloads (`<a download>`).
-- **Persistence & Preset Library**: Saves analyze UI preferences, onboarding state, and headphone EQ settings in `localStorage`, and stores custom EQ presets in `IndexedDB` (`earAudioPreviewStandalone` / `eqPresets`) with automatic `localStorage` fallback.
-- **Configurable AutoEq Base URL**: Defaults to `https://autoeq.app`. If direct browser requests are blocked by CORS, enter a CORS-enabled AutoEq proxy URL in the **AutoEq Base** toolbar field (persisted in `localStorage`).
+- **Quantized Line Field Design System**: Warm paper (`#fafaf8`), green-tinted ink (`#202220`), low-mid saturation Mineral Emerald (`#1f5c43`), Detection Sage (`#2f8f63`), and Night Field (`#111212`), with 4-tier discrete vertical line widths (`1px`, `2px`, `3px`, `4px`), damped hover springs, and `prefers-reduced-motion` support.
+- **Built-in Acoustic Reference Fixtures**: Synthesizes 48 kHz stereo fixtures in-browser (`440 Hz Stereo`, `Log Sweep 20 Hz–20 kHz`, `Transient + Pink Noise`, and `Stereo Phase Test`) with card shortcuts straight to STFT, Live Spec, and Loudness.
+- **Local Files, Drag-and-Drop & URL Streaming**: Open `.wav`, `.mp3`, `.ogg`, `.aac`, `.flac`, `.opus`, `.m4a`, or `.sph` files via `Blob.slice` chunked streaming or CORS-enabled URLs.
+- **WAV Export & Persistence**: Exports edited/processed audio directly as browser WAV downloads (`<a download>`), persists settings in `localStorage`, and stores custom EQ presets in `IndexedDB`.
+- **AutoEq Base URL / Offline Presets**: Defaults to `https://autoeq.app`. If browser CORS blocks direct requests on static hosting, enter a CORS-enabled proxy in **AutoEq Base** or import local `.txt` / `.json` EQ files directly inside Curve Correction.
 
 ## Acceptance E2E Check
 
-Run the headless Chrome acceptance script from the repository root:
+Run the headless Chrome acceptance script from the repository root (or pass `--site-dir _site` to verify the assembled GitHub Pages bundle):
 
 ```sh
 node bench/standaloneDemoAcceptance.mjs
+node bench/standaloneDemoAcceptance.mjs --site-dir _site
 ```

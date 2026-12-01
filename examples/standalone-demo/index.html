@@ -1,452 +1,536 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="demoPage">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>EAR Audio Preview — Standalone Demo</title>
-    <style>
-      :root {
-        --vscode-editor-background: #19191b;
-        --vscode-foreground: #e8e8ec;
-        --vscode-font-size: 13px;
-        --vscode-font-weight: 400;
-        --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
-          Roboto, "Helvetica Neue", Arial, sans-serif;
-        --vscode-editor-font-size: 12px;
-        --vscode-editor-font-family: ui-monospace, "SF Mono", "Cascadia Code",
-          "Roboto Mono", Consolas, monospace;
-        --vscode-focusBorder: #7bc38a;
-        --vscode-descriptionForeground: #9a9aa4;
-        --vscode-textLink-foreground: #7bc38a;
-        --vscode-textLink-activeForeground: #a0ddb0;
-      }
-
-      html,
-      html body {
-        height: 100%;
-        margin: 0;
-        padding: 0;
-      }
-
-      html body {
-        display: flex;
-        flex-direction: column;
-        margin: 0;
-        padding: 0;
-        height: 100%;
-        overflow: hidden;
-        background: var(--vscode-editor-background);
-        color: var(--vscode-foreground);
-        font-family: var(--vscode-font-family);
-        font-size: var(--vscode-font-size);
-      }
-
-      .demoToolbar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 12px;
-        padding: 8px 14px;
-        margin: 0;
-        background: #141416;
-        border-bottom: 1px solid #26262a;
-        flex: 0 0 auto;
-        z-index: 20;
-      }
-
-      .demoToolbar__brand {
-        font-weight: 600;
-        font-size: 12px;
-        letter-spacing: 0.03em;
-        color: #7bc38a;
-        white-space: nowrap;
-      }
-
-      .demoToolbar__group {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      .demoToolbar__label {
-        font-size: 11px;
-        color: #9a9aa4;
-        white-space: nowrap;
-      }
-
-      .demoToolbar button {
-        width: auto;
-        padding: 5px 10px;
-        font-size: 12px;
-        line-height: 1.2;
-        white-space: nowrap;
-        background: #222226;
-        color: #e8e8ec;
-        border: 1px solid #323238;
-        border-radius: 6px;
-        cursor: pointer;
-      }
-
-      .demoToolbar button:hover {
-        background: #2c2c32;
-      }
-
-      .demoToolbar button.demoToolbar__primary {
-        background: rgba(92, 194, 72, 0.16);
-        border-color: rgba(92, 194, 72, 0.48);
-        color: #a4e396;
-      }
-
-      .demoToolbar button.demoToolbar__primary:hover {
-        background: rgba(92, 194, 72, 0.24);
-      }
-
-      .demoToolbar input[type="text"],
-      .demoToolbar input[type="url"] {
-        width: 210px;
-        padding: 4px 8px;
-        font-size: 12px;
-        background: #111113;
-        color: #e8e8ec;
-        border: 1px solid #323238;
-        border-radius: 6px;
-      }
-
-      .demoToolbar input[type="file"] {
-        display: none;
-      }
-
-      .demoToolbar__status {
-        margin-left: auto;
-        font-size: 12px;
-        color: #9a9aa4;
-        max-width: 360px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .demoToolbar__status--error {
-        color: #e67c73;
-      }
-
-      html body #root {
-        flex: 1 1 auto;
-        height: auto;
-        min-height: 0;
-        max-height: none;
-        position: relative;
-      }
-
-      .demoEmpty {
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        box-sizing: border-box;
-      }
-
-      .demoEmpty__card {
-        max-width: 520px;
-        padding: 28px 32px;
-        border-radius: 12px;
-        border: 1px dashed #34343a;
-        background: #151618;
-        text-align: center;
-      }
-
-      .demoEmpty__title {
-        margin: 0 0 8px;
-        font-size: 16px;
-        font-weight: 600;
-      }
-
-      .demoEmpty__body {
-        margin: 0 0 16px;
-        color: #9a9aa4;
-        line-height: 1.5;
-      }
-
-      body.demo-dragover #root::after {
-        content: "Drop audio file to load";
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(17, 17, 19, 0.82);
-        border: 2px dashed #7bc38a;
-        font-size: 18px;
-        font-weight: 600;
-        color: #a4e396;
-        pointer-events: none;
-      }
-    </style>
+    <title>EAR Audio Preview — Browser Acoustic Workstation</title>
+    <link rel="stylesheet" href="./styles/demo.css" />
   </head>
-  <body>
-    <header class="demoToolbar">
-      <span class="demoToolbar__brand">EAR Audio Preview · Standalone</span>
-      <div class="demoToolbar__group">
-        <input
-          id="demoFileInput"
-          type="file"
-          accept=".wav,.mp3,.ogg,.aac,.flac,.opus,.m4a,.sph"
-        />
-        <button id="demoPickFileBtn" type="button">Open File…</button>
-        <button
-          id="demoLoad440Btn"
-          class="demoToolbar__primary"
-          type="button"
-        >
-          Load 440 Hz Stereo Test WAV
-        </button>
+  <body class="demoShell">
+    <!-- 1. Studio Nav -->
+    <header class="studioNav">
+      <div class="studioNav__inner">
+        <div class="studioNav__brandGroup">
+          <a class="studioNav__wordmark" href="#top">EAR Audio Preview</a>
+          <span class="studioNav__meta"
+            >v0.7.0 · ZERO-HOST STANDALONE · WEBGL2 + WASM</span
+          >
+        </div>
+        <nav class="studioNav__links" aria-label="Primary navigation">
+          <a class="studioNav__link" href="#workbench">Workbench</a>
+          <a class="studioNav__link" href="#capabilities">Capabilities</a>
+          <a
+            class="studioNav__link"
+            href="https://marketplace.visualstudio.com/items?itemName=Eps-Acoustic-Revolution-Lab.ear-audio-preview"
+            target="_blank"
+            rel="noopener noreferrer"
+            >VS Marketplace</a
+          >
+          <a
+            class="studioNav__link"
+            href="https://open-vsx.org/extension/Eps-Acoustic-Revolution-Lab/ear-audio-preview"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Open VSX</a
+          >
+          <a
+            class="studioNav__link"
+            href="https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </nav>
       </div>
-      <div class="demoToolbar__group">
-        <label class="demoToolbar__label" for="demoUrlInput">URL</label>
-        <input
-          id="demoUrlInput"
-          type="url"
-          placeholder="https://…/sample.wav or /path/file.wav"
-        />
-        <button id="demoLoadUrlBtn" type="button">Load URL</button>
-      </div>
-      <div class="demoToolbar__group">
-        <label class="demoToolbar__label" for="demoAutoEqInput"
-          >AutoEq Base</label
-        >
-        <input
-          id="demoAutoEqInput"
-          type="url"
-          placeholder="https://autoeq.app"
-        />
-        <button id="demoSaveAutoEqBtn" type="button">Set</button>
-      </div>
-      <span
-        id="demoStatus"
-        class="demoToolbar__status"
-        role="status"
-        aria-live="polite"
-        >Ready — drop an audio file or load the 440 Hz test tone</span
-      >
     </header>
 
-    <main id="root" data-ear-standalone="true">
-      <div class="demoEmpty">
-        <div class="demoEmpty__card">
-          <h1 class="demoEmpty__title">EAR Audio Preview (Browser Standalone)</h1>
-          <p class="demoEmpty__body">
-            Drop a WAV, MP3, OGG, FLAC, Opus, AAC, M4A, or SPH file anywhere on
-            this page, choose a local file, enter an audio URL, or click
-            <strong>Load 440 Hz Stereo Test WAV</strong> above.
-          </p>
-          <p class="demoEmpty__body">
-            STFT spectrogram, Live Spec, Loudness (F0/Onset), Edit &amp; Export
-            WAV, and Curve Correction run locally in your browser without a VS
-            Code host.
+    <main id="top" class="pageContainer">
+      <!-- 2. Editorial Hero × Signature Quantized Line Field -->
+      <section class="heroSection" aria-labelledby="heroTitle">
+        <div class="heroCopy">
+          <div class="heroCopy__main">
+            <p class="eyebrowLabel">
+              ACOUSTIC INSPECTION &amp; MONITORING IN YOUR BROWSER
+            </p>
+            <h1 id="heroTitle" class="heroTitle">
+              Precision audio diagnostics, rendered in silence and four stroke
+              weights.
+            </h1>
+            <p class="heroLead">
+              Run the complete EAR Audio Preview workstation—anisotropic WebGL2
+              STFT spectrograms, PAZ-inspired CQT spectrum analysis, EBU R128
+              loudness profiling, first-order Ambisonics decoding, and AutoEq
+              calibration—entirely client-side with zero server upload.
+            </p>
+            <div class="heroActions">
+              <button
+                id="demoHero440Btn"
+                class="sourceBtn sourceBtn--accent"
+                type="button"
+              >
+                Load 440 Hz Reference
+              </button>
+              <button id="demoHeroPickBtn" class="sourceBtn" type="button">
+                Open Local Audio…
+              </button>
+              <a class="sourceBtn" href="#workbench">Jump to Workbench ↓</a>
+            </div>
+          </div>
+
+          <div class="heroCoordinates" aria-label="Technical highlights">
+            <div>
+              <span class="coordItem__label">Formats</span>
+              <span class="coordItem__value"
+                >WAV · MP3 · FLAC · OGG · OPUS · AAC · M4A · SPH</span
+              >
+            </div>
+            <div>
+              <span class="coordItem__label">Processing</span>
+              <span class="coordItem__value"
+                >100% Local · Web Workers · AudioWorklet</span
+              >
+            </div>
+            <div>
+              <span class="coordItem__label">Line Field Rule</span>
+              <span class="coordItem__value"
+                >4 Discrete Strokes · 1px / 2px / 3px / 4px</span
+              >
+            </div>
+          </div>
+        </div>
+
+        <article
+          id="heroLineFieldCard"
+          class="lineFieldCard lineFieldCard--hero"
+          data-surface="emerald"
+          aria-label="Quantized Line Field visual anchor"
+        >
+          <canvas
+            id="heroLineFieldCanvas"
+            class="lineFieldCard__canvas"
+            data-mark-src="../../ear_audio.png"
+            aria-hidden="true"
+          ></canvas>
+          <div class="lineFieldCard__scrim" aria-hidden="true"></div>
+          <div class="lineFieldCard__top">
+            <span class="lineFieldCard__tag">QUANTIZED LINE FIELD</span>
+            <span id="heroFieldSurfaceCode" class="lineFieldCard__coord"
+              >SURFACE #1F5C43 · PAPER #FAFAF8</span
+            >
+          </div>
+          <div class="lineFieldCard__bottom">
+            <h2 class="lineFieldCard__title">EAR Acoustic Mark</h2>
+            <p class="lineFieldCard__desc">
+              Sampled into discrete 1–4 px vertical strokes. Load any audio
+              fixture below to translate its waveform envelope directly into
+              this quantized field.
+            </p>
+            <div class="lineFieldCard__controls">
+              <div
+                class="lineFieldCard__surfaceSwitches"
+                role="group"
+                aria-label="Card surface contrast"
+              >
+                <button
+                  type="button"
+                  class="sourceBtn sourceBtn--compact sourceBtn--onDark"
+                  data-hero-surface="pale"
+                  aria-pressed="false"
+                >
+                  Pale
+                </button>
+                <button
+                  type="button"
+                  class="sourceBtn sourceBtn--compact sourceBtn--onDark"
+                  data-hero-surface="emerald"
+                  aria-pressed="true"
+                >
+                  Emerald
+                </button>
+                <button
+                  type="button"
+                  class="sourceBtn sourceBtn--compact sourceBtn--onDark"
+                  data-hero-surface="night"
+                  aria-pressed="false"
+                >
+                  Night
+                </button>
+              </div>
+              <button
+                id="heroModeToggleBtn"
+                type="button"
+                class="sourceBtn sourceBtn--compact sourceBtn--onDark"
+                aria-pressed="false"
+              >
+                Mode: Mark Grid
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 3. Live Acoustic Workbench -->
+      <section
+        id="workbench"
+        class="workbenchSection"
+        aria-labelledby="workbenchHeading"
+      >
+        <div class="sectionHeader">
+          <div>
+            <p class="eyebrowLabel">01 / INTERACTIVE STANDALONE HOST</p>
+            <h2 id="workbenchHeading" class="sectionTitle">
+              Acoustic Workbench
+            </h2>
+          </div>
+          <p class="sectionNote">
+            Powered by <code>StandaloneHostBridge</code> — File/Blob chunked
+            streaming, WebGL2 STFT, Essentia WASM workers, and IndexedDB EQ
+            presets directly in your browser.
           </p>
         </div>
-      </div>
+
+        <div class="controlDeck">
+          <div class="controlDeck__row">
+            <div class="controlDeck__sources">
+              <input
+                id="demoFileInput"
+                class="demoFileInputHidden"
+                type="file"
+                accept=".wav,.mp3,.ogg,.aac,.flac,.opus,.m4a,.sph"
+              />
+              <button id="demoPickFileBtn" class="sourceBtn" type="button">
+                Open File…
+              </button>
+              <button
+                id="demoLoad440Btn"
+                class="sourceBtn sourceBtn--accent"
+                type="button"
+              >
+                Load 440 Hz Stereo Test WAV
+              </button>
+              <button
+                type="button"
+                class="sourceBtn sourceBtn--compact"
+                data-fixture="logSweep"
+                data-target-tab="#tabStft"
+              >
+                Log Sweep (STFT)
+              </button>
+              <button
+                type="button"
+                class="sourceBtn sourceBtn--compact"
+                data-fixture="transientPink"
+                data-target-tab="#tabLoudness"
+              >
+                Transient + Pink (R128)
+              </button>
+              <button
+                type="button"
+                class="sourceBtn sourceBtn--compact"
+                data-fixture="stereoPhase"
+                data-target-tab="#tabLiveSpec"
+              >
+                Stereo Phase (Goniometer)
+              </button>
+            </div>
+          </div>
+
+          <div class="controlDeck__inputs">
+            <div class="paramField">
+              <label class="paramField__label" for="demoUrlInput">
+                <span>Remote / Local Audio URL</span>
+                <span class="paramField__hint">HTTP / HTTPS (CORS)</span>
+              </label>
+              <div class="paramField__row">
+                <input
+                  id="demoUrlInput"
+                  class="paramInput"
+                  type="url"
+                  placeholder="https://…/sample.wav or /path/file.wav"
+                />
+                <button id="demoLoadUrlBtn" class="sourceBtn" type="button">
+                  Load URL
+                </button>
+              </div>
+            </div>
+
+            <div class="paramField">
+              <label class="paramField__label" for="demoAutoEqInput">
+                <span>AutoEq API Base</span>
+                <span class="paramField__hint"
+                  >Proxy URL or import .txt/.json offline</span
+                >
+              </label>
+              <div class="paramField__row">
+                <input
+                  id="demoAutoEqInput"
+                  class="paramInput"
+                  type="url"
+                  placeholder="https://autoeq.app"
+                />
+                <button id="demoSaveAutoEqBtn" class="sourceBtn" type="button">
+                  Set
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="controlDeck__footer">
+            <span
+              id="demoStatus"
+              class="demoToolbar__status"
+              role="status"
+              aria-live="polite"
+              >Ready — drop an audio file or load the 440 Hz test tone</span
+            >
+            <span class="paramField__hint"
+              >Shortcuts: Space Play/Pause · E Curve Correction · ? Tour</span
+            >
+          </div>
+        </div>
+
+        <div id="workbenchBay" class="workbenchBay">
+          <div id="root" data-ear-standalone="true">
+            <div class="demoEmpty">
+              <canvas
+                id="demoEmptyLineField"
+                class="demoEmpty__bg"
+                aria-hidden="true"
+              ></canvas>
+              <div class="demoEmpty__card">
+                <p class="eyebrowLabel" style="color: rgba(250, 250, 248, 0.65)">
+                  NIGHT FIELD INSTRUMENT BAY · #111212
+                </p>
+                <h3 class="demoEmpty__title">
+                  Drop an audio file anywhere on this page
+                </h3>
+                <p class="demoEmpty__body">
+                  Select a local recording, enter a stream URL, or synthesize a
+                  reference fixture above to launch STFT, Live Spec, EBU R128
+                  Loudness, FOA Binaural Monitoring, and WAV Export.
+                </p>
+                <p class="demoEmpty__formats">
+                  WAV · MP3 · OGG · FLAC · OPUS · AAC · M4A · SPH
+                </p>
+                <div class="heroActions">
+                  <button
+                    id="demoEmpty440Btn"
+                    class="sourceBtn sourceBtn--onDark"
+                    type="button"
+                  >
+                    Load 440 Hz Stereo Test
+                  </button>
+                  <button
+                    id="demoEmptyPickBtn"
+                    class="sourceBtn sourceBtn--onDark"
+                    type="button"
+                  >
+                    Choose Local File…
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Product Capabilities & Engineering Matrix -->
+      <section id="capabilities" aria-labelledby="capabilitiesHeading">
+        <div class="sectionHeader">
+          <div>
+            <p class="eyebrowLabel">02 / ACOUSTIC ARCHITECTURE</p>
+            <h2 id="capabilitiesHeading" class="sectionTitle">
+              Built for Critical Listening
+            </h2>
+          </div>
+          <p class="sectionNote">
+            Every DSP bus—Source Analysis, Live Monitoring, and WAV Export—runs
+            isolated so monitoring tweaks never corrupt objective telemetry.
+          </p>
+        </div>
+
+        <div class="capGrid">
+          <article
+            id="capStftCard"
+            class="lineFieldCard"
+            data-surface="pale"
+            aria-labelledby="capStftTitle"
+          >
+            <canvas
+              id="capStftLineField"
+              class="lineFieldCard__canvas"
+              aria-hidden="true"
+            ></canvas>
+            <div class="lineFieldCard__scrim" aria-hidden="true"></div>
+            <div class="lineFieldCard__top">
+              <span class="lineFieldCard__tag">TIME–FREQUENCY ENGINE</span>
+              <span class="lineFieldCard__coord"
+                >WEBGL2 · OOURA + ESSENTIA WASM</span
+              >
+            </div>
+            <div class="lineFieldCard__bottom">
+              <h3 id="capStftTitle" class="lineFieldCard__title">
+                Anisotropic STFT &amp; PAZ CQT
+              </h3>
+              <p class="lineFieldCard__desc">
+                Decoupled X/Y GPU filtering preserves sharp percussive attacks
+                while keeping harmonic contours smooth across Linear, Log, Mel,
+                and Hybrid axes.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  class="sourceBtn"
+                  data-fixture="logSweep"
+                  data-target-tab="#tabStft"
+                  data-scroll-workbench="true"
+                >
+                  Inspect Log Sweep in STFT →
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article
+            id="capLoudnessCard"
+            class="lineFieldCard"
+            data-surface="emerald"
+            aria-labelledby="capLoudnessTitle"
+          >
+            <canvas
+              id="capLoudnessLineField"
+              class="lineFieldCard__canvas"
+              aria-hidden="true"
+            ></canvas>
+            <div class="lineFieldCard__scrim" aria-hidden="true"></div>
+            <div class="lineFieldCard__top">
+              <span class="lineFieldCard__tag">BROADCAST &amp; SPATIAL DSP</span>
+              <span class="lineFieldCard__coord"
+                >EBU R128 · F0 · FOA BINAURAL</span
+              >
+            </div>
+            <div class="lineFieldCard__bottom">
+              <h3 id="capLoudnessTitle" class="lineFieldCard__title">
+                Loudness, Phase &amp; FOA Decode
+              </h3>
+              <p class="lineFieldCard__desc">
+                Measure LUFS-M/S/I, LRA, and True Peak alongside background F0,
+                onsets, L/R/M/S crossover soloing, 4-ch Ambisonics monitoring,
+                and AutoEq headphone correction.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  class="sourceBtn sourceBtn--onDark"
+                  data-fixture="stereoPhase"
+                  data-target-tab="#tabLiveSpec"
+                  data-scroll-workbench="true"
+                >
+                  Inspect Stereo Phase in Live Spec →
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="specsStrip" aria-label="Technical specifications">
+          <div class="specCell">
+            <h3 class="specCell__title">DSP &amp; Rendering</h3>
+            <ul class="specList">
+              <li class="specList__item">
+                <span class="specList__key">Spectrogram GPU</span>
+                <span class="specList__val">WebGL2 (twgl.js)</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">FFT / STFT Backends</span>
+                <span class="specList__val">Ooura + Essentia Worker</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Real-Time Spectrum</span>
+                <span class="specList__val">FFT + Goertzel CQT</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Spatial Monitoring</span>
+                <span class="specList__val">FOA WYZX/WXYZ · Omnitone</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="specCell">
+            <h3 class="specCell__title">Host-Free Runtime</h3>
+            <ul class="specList">
+              <li class="specList__item">
+                <span class="specList__key">Bridge Adapter</span>
+                <span class="specList__val">StandaloneHostBridge</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Audio Decoders</span>
+                <span class="specList__val">WASM + WebAudio Fallback</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Preset Storage</span>
+                <span class="specList__val">IndexedDB + localStorage</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">WAV Export</span>
+                <span class="specList__val">PCM 8/16/24 · Float32</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="specCell">
+            <h3 class="specCell__title">Editor &amp; SDK Ecosystem</h3>
+            <ul class="specList">
+              <li class="specList__item">
+                <span class="specList__key">IDE Extensions</span>
+                <span class="specList__val">VS Marketplace · Open VSX</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Multi-Track Mode</span>
+                <span class="specList__val">Up to 8 Aligned Tracks</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">Embeddable SDK</span>
+                <span class="specList__val">@ear-audio/* ESM</span>
+              </li>
+              <li class="specList__item">
+                <span class="specList__key">License</span>
+                <span class="specList__val">MIT Open Source</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
     </main>
+
+    <!-- 5. Annotation Footer -->
+    <footer class="annotationFooter">
+      <div class="annotationFooter__inner">
+        <div>
+          Built by
+          <a
+            href="https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Eps Acoustic Revolution Lab</a
+          >
+          · MIT License · Audio is decoded and analyzed locally in your browser.
+        </div>
+        <div class="annotationFooter__right">
+          <span>Quantized Line Field</span>
+          <span class="annotationFooter__mono"
+            >1PX · 2PX · 3PX · 4PX · V0.7.0</span
+          >
+        </div>
+      </div>
+    </footer>
 
     <script>
       window.__EAR_STANDALONE_AUTOSTART__ = false;
     </script>
     <script src="../../dist/audioPreview.js"></script>
-    <script>
-      (function () {
-        var AUTOEQ_STORAGE_KEY =
-          "earAudioPreview.standaloneDemo.autoEqBaseUrl.v1";
-        var DEFAULT_AUTOEQ_URL = "https://autoeq.app";
-
-        var fileInput = document.getElementById("demoFileInput");
-        var pickFileBtn = document.getElementById("demoPickFileBtn");
-        var load440Btn = document.getElementById("demoLoad440Btn");
-        var urlInput = document.getElementById("demoUrlInput");
-        var loadUrlBtn = document.getElementById("demoLoadUrlBtn");
-        var autoEqInput = document.getElementById("demoAutoEqInput");
-        var saveAutoEqBtn = document.getElementById("demoSaveAutoEqBtn");
-        var statusEl = document.getElementById("demoStatus");
-
-        var previewHandle = null;
-
-        function setStatus(message, isError) {
-          statusEl.textContent = message;
-          statusEl.classList.toggle(
-            "demoToolbar__status--error",
-            Boolean(isError),
-          );
-        }
-
-        function readSavedAutoEqBaseUrl() {
-          try {
-            var saved = window.localStorage.getItem(AUTOEQ_STORAGE_KEY);
-            return saved && saved.trim() ? saved.trim() : DEFAULT_AUTOEQ_URL;
-          } catch (_e) {
-            return DEFAULT_AUTOEQ_URL;
-          }
-        }
-
-        function saveAutoEqBaseUrl(value) {
-          var normalized = (value || "").trim() || DEFAULT_AUTOEQ_URL;
-          autoEqInput.value = normalized;
-          try {
-            window.localStorage.setItem(AUTOEQ_STORAGE_KEY, normalized);
-          } catch (_e) {
-            /* ignore storage restrictions */
-          }
-          if (previewHandle) {
-            previewHandle.setAutoEqBaseUrl(normalized);
-          }
-          setStatus("AutoEq base URL: " + normalized, false);
-          return normalized;
-        }
-
-        function make440HzStereoWavBlob(sampleRate, durationSec) {
-          var sr = sampleRate || 48000;
-          var dur = durationSec || 5;
-          var frames = Math.floor(sr * dur);
-          var channels = 2;
-          var buffer = new ArrayBuffer(44 + frames * channels * 2);
-          var view = new DataView(buffer);
-
-          function writeAscii(offset, text) {
-            for (var i = 0; i < text.length; i++) {
-              view.setUint8(offset + i, text.charCodeAt(i));
-            }
-          }
-
-          writeAscii(0, "RIFF");
-          view.setUint32(4, 36 + frames * channels * 2, true);
-          writeAscii(8, "WAVE");
-          writeAscii(12, "fmt ");
-          view.setUint32(16, 16, true);
-          view.setUint16(20, 1, true);
-          view.setUint16(22, channels, true);
-          view.setUint32(24, sr, true);
-          view.setUint32(28, sr * channels * 2, true);
-          view.setUint16(32, channels * 2, true);
-          view.setUint16(34, 16, true);
-          writeAscii(36, "data");
-          view.setUint32(40, frames * channels * 2, true);
-
-          for (var i = 0; i < frames; i++) {
-            var sample = Math.round(
-              Math.sin((2 * Math.PI * 440 * i) / sr) * 0.25 * 32767,
-            );
-            var offset = 44 + i * channels * 2;
-            view.setInt16(offset, sample, true);
-            view.setInt16(offset + 2, sample, true);
-          }
-          return new Blob([buffer], { type: "audio/wav" });
-        }
-
-        function loadSource(source, label) {
-          var api = window.EarAudioPreview;
-          if (!api || typeof api.createStandaloneAudioPreview !== "function") {
-            setStatus(
-              "dist/audioPreview.js not built — run `npm run webpack` first",
-              true,
-            );
-            return;
-          }
-          var baseUrl =
-            (autoEqInput.value || "").trim() || readSavedAutoEqBaseUrl();
-          setStatus("Loading " + label + "…", false);
-          if (!previewHandle) {
-            previewHandle = api.createStandaloneAudioPreview({
-              source: source,
-              autoEqBaseUrl: baseUrl,
-              onStatus: function (msg) {
-                setStatus(msg, false);
-              },
-              onError: function (msg) {
-                setStatus(msg, true);
-              },
-            });
-          } else {
-            previewHandle.setAutoEqBaseUrl(baseUrl);
-            previewHandle.loadSource(source);
-          }
-          setStatus("Loaded " + label, false);
-        }
-
-        autoEqInput.value = readSavedAutoEqBaseUrl();
-
-        pickFileBtn.addEventListener("click", function () {
-          fileInput.click();
-        });
-
-        fileInput.addEventListener("change", function () {
-          var file = fileInput.files && fileInput.files[0];
-          if (!file) {
-            return;
-          }
-          loadSource(
-            { kind: "blob", blob: file, fileName: file.name },
-            file.name,
-          );
-          fileInput.value = "";
-        });
-
-        load440Btn.addEventListener("click", function () {
-          var blob = make440HzStereoWavBlob(48000, 5);
-          loadSource(
-            {
-              kind: "blob",
-              blob: blob,
-              fileName: "test-440hz-stereo.wav",
-              fileExt: "wav",
-            },
-            "test-440hz-stereo.wav",
-          );
-        });
-
-        loadUrlBtn.addEventListener("click", function () {
-          var url = (urlInput.value || "").trim();
-          if (!url) {
-            setStatus("Enter an audio URL first", true);
-            return;
-          }
-          loadSource({ kind: "url", url: url }, url);
-        });
-
-        saveAutoEqBtn.addEventListener("click", function () {
-          saveAutoEqBaseUrl(autoEqInput.value);
-        });
-
-        autoEqInput.addEventListener("change", function () {
-          saveAutoEqBaseUrl(autoEqInput.value);
-        });
-
-        document.addEventListener("dragover", function (event) {
-          event.preventDefault();
-          document.body.classList.add("demo-dragover");
-        });
-
-        document.addEventListener("dragleave", function (event) {
-          if (event.relatedTarget === null) {
-            document.body.classList.remove("demo-dragover");
-          }
-        });
-
-        document.addEventListener("drop", function (event) {
-          event.preventDefault();
-          document.body.classList.remove("demo-dragover");
-          var file =
-            event.dataTransfer &&
-            event.dataTransfer.files &&
-            event.dataTransfer.files[0];
-          if (!file) {
-            return;
-          }
-          loadSource(
-            { kind: "blob", blob: file, fileName: file.name },
-            file.name,
-          );
-        });
-      })();
-    </script>
+    <script src="./scripts/lineField.js"></script>
+    <script src="./scripts/signalFixtures.js"></script>
+    <script src="./scripts/demoApp.js"></script>
   </body>
 </html>
