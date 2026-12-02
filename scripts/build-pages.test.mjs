@@ -8,6 +8,25 @@ import yaml from "js-yaml";
 import { buildPagesSite } from "./build-pages.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const browserAssets = [
+  "audioPreview.js",
+  "stftWorker.js",
+  "sequenceWorker.js",
+  "loudness.worklet.js",
+  "essentia-wasm.web.wasm",
+  "fixturehash.module.wasm",
+];
+
+function createPagesFixture(t) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ear-pages-site-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const distDir = path.join(tmp, "dist");
+  fs.mkdirSync(distDir);
+  for (const file of browserAssets) {
+    fs.writeFileSync(path.join(distDir, file), `fixture ${file}\n`);
+  }
+  return { distDir, outDir: path.join(tmp, "site") };
+}
 
 test("pages.yml builds production assets, assembles _site, and deploys to GitHub Pages", () => {
   const workflow = yaml.load(
@@ -19,65 +38,112 @@ test("pages.yml builds production assets, assembles _site, and deploys to GitHub
   assert.equal(workflow.permissions?.["id-token"], "write");
 
   const buildSteps = workflow.jobs?.build?.steps ?? [];
-  const runs = buildSteps
-    .map((step) => step.run)
-    .filter((run) => typeof run === "string")
-    .join("\n");
-  assert.match(runs, /npm run vscode:prepublish/);
-  assert.match(runs, /scripts\/build-pages\.mjs/);
+  const build = buildSteps.findIndex((step) =>
+    /npm run vscode:prepublish/.test(step.run ?? ""),
+  );
+  const stage = buildSteps.findIndex((step) =>
+    /scripts\/build-pages\.mjs --out _site\b/.test(step.run ?? ""),
+  );
+  const upload = buildSteps.findIndex((step) =>
+    step.uses?.startsWith("actions/upload-pages-artifact@"),
+  );
+  assert.ok(build >= 0 && build < stage && stage < upload);
+  assert.equal(buildSteps[upload].with?.path, "_site");
+  assert.ok(
+    buildSteps.some((step) =>
+      step.uses?.startsWith("actions/configure-pages@"),
+    ),
+  );
 
-  const uses = buildSteps
-    .map((step) => step.uses)
-    .filter((u) => typeof u === "string");
-  assert.ok(uses.some((u) => u.startsWith("actions/configure-pages@")));
-  assert.ok(uses.some((u) => u.startsWith("actions/upload-pages-artifact@")));
-
+  assert.equal(workflow.jobs?.deploy?.needs, "build");
   const deployUses = (workflow.jobs?.deploy?.steps ?? [])
     .map((step) => step.uses)
     .filter((u) => typeof u === "string");
   assert.ok(deployUses.some((u) => u.startsWith("actions/deploy-pages@")));
 });
 
-test("buildPagesSite assembles a self-contained static bundle excluding host-only assets", async () => {
-  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "ear-pages-site-"));
-  try {
-    const result = await buildPagesSite(tmpOut);
-    assert.ok(fs.existsSync(path.join(tmpOut, ".nojekyll")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "index.html")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "styles/demo.css")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "scripts/lineField.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "scripts/signalFixtures.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "scripts/demoApp.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "ear_audio.png")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "dist/audioPreview.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "dist/stftWorker.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "dist/sequenceWorker.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "dist/loudness.worklet.js")));
-    assert.ok(fs.existsSync(path.join(tmpOut, "dist/essentia-wasm.web.wasm")));
-    assert.ok(
-      fs.existsSync(
-        path.join(tmpOut, "third-party/omnitone/omnitone.min.js"),
-      ),
-    );
-    assert.equal(fs.existsSync(path.join(tmpOut, "dist/extension.js")), false);
-    assert.equal(fs.existsSync(path.join(tmpOut, "dist/web")), false);
-    assert.ok(
-      result.copiedDist.some((file) => file.endsWith(".module.wasm")),
-      "async ebur128 module wasm must be copied into _site/dist",
-    );
-
-    const html = fs.readFileSync(path.join(tmpOut, "index.html"), "utf8");
-    assert.ok(!html.includes("../../dist/"));
-    assert.ok(!html.includes("../../ear_audio.png"));
-    assert.ok(html.includes("./dist/audioPreview.js"));
-    assert.ok(html.includes("./ear_audio.png"));
-  } finally {
-    fs.rmSync(tmpOut, { recursive: true, force: true });
+test("buildPagesSite stages browser fixtures, omitting host bundles and source maps", async (t) => {
+  const { distDir, outDir } = createPagesFixture(t);
+  fs.mkdirSync(path.join(distDir, "web"));
+  for (const file of [
+    "extension.js",
+    "web/extension.js",
+    "audioPreview.js.map",
+    "ignored.txt",
+  ]) {
+    fs.writeFileSync(path.join(distDir, file), "not for Pages\n");
   }
+  const extraWorker = "extraWorker.js";
+  fs.writeFileSync(path.join(distDir, extraWorker), `fixture ${extraWorker}\n`);
+
+  const result = await buildPagesSite(outDir, { distDir });
+  const expectedDist = [...browserAssets, extraWorker].sort();
+  assert.deepEqual(result.copiedDist.sort(), expectedDist);
+  assert.deepEqual(
+    fs.readdirSync(path.join(outDir, "dist")).sort(),
+    expectedDist,
+  );
+  for (const file of expectedDist) {
+    assert.equal(
+      fs.readFileSync(path.join(outDir, "dist", file), "utf8"),
+      `fixture ${file}\n`,
+    );
+  }
+  for (const file of [
+    ".nojekyll",
+    "styles/demo.css",
+    "scripts/lineField.js",
+    "scripts/signalFixtures.js",
+    "scripts/demoApp.js",
+    "ear_audio.png",
+    "third-party/omnitone/omnitone.min.js",
+    "third-party/aac/NOTICE.txt",
+    "third-party/aac/LGPL-3.0.txt",
+    "third-party/aac/GPL-3.0.txt",
+    "LICENSE",
+  ]) {
+    assert.ok(fs.existsSync(path.join(outDir, file)), `${file} is staged`);
+  }
+
+  const html = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+  assert.ok(!html.includes("../../dist/"));
+  assert.ok(!html.includes("../../ear_audio.png"));
+  assert.ok(html.includes("./dist/audioPreview.js"));
+  assert.ok(html.includes("./ear_audio.png"));
+});
+
+test("buildPagesSite rejects a missing entry bundle before creating the site", async (t) => {
+  const { distDir, outDir } = createPagesFixture(t);
+  const entry = path.join(distDir, "audioPreview.js");
+  fs.rmSync(entry);
+  fs.mkdirSync(entry);
+  await assert.rejects(
+    buildPagesSite(outDir, { distDir }),
+    /Missing required Pages assets.*audioPreview\.js.*npm run vscode:prepublish/,
+  );
+  assert.equal(fs.existsSync(outDir), false);
+});
+
+test("buildPagesSite rejects a missing async WASM module before replacing the site", async (t) => {
+  const { distDir, outDir } = createPagesFixture(t);
+  fs.rmSync(path.join(distDir, "fixturehash.module.wasm"));
+  fs.mkdirSync(outDir);
+  fs.writeFileSync(path.join(outDir, "index.html"), "previous site\n");
+  await assert.rejects(
+    buildPagesSite(outDir, { distDir }),
+    /Missing required Pages assets.*\*\.module\.wasm.*npm run vscode:prepublish/,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(outDir, "index.html"), "utf8"),
+    "previous site\n",
+  );
 });
 
 test("VSIX packaging ignores _site and package-audit rejects _site leakage", () => {
-  const vscodeignore = fs.readFileSync(path.join(root, ".vscodeignore"), "utf8");
+  const vscodeignore = fs.readFileSync(
+    path.join(root, ".vscodeignore"),
+    "utf8",
+  );
   assert.match(vscodeignore, /^_site\/\*\*$/m);
   const auditScript = fs.readFileSync(
     path.join(root, "scripts/package-audit.mjs"),

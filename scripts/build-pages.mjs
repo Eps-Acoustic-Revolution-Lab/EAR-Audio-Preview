@@ -30,36 +30,54 @@ async function copyTree(srcDir, destDir) {
   }
 }
 
-export async function buildPagesSite(outDir = path.join(root, "_site")) {
-  const distDir = path.join(root, "dist");
-  const demoDir = path.join(root, "examples/standalone-demo");
-
-  for (const required of [
+async function listPagesDistFiles(distDir) {
+  const entries = await fs
+    .readdir(distDir, { withFileTypes: true })
+    .catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+  const files = entries
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name !== "extension.js" &&
+        (entry.name.endsWith(".js") || entry.name.endsWith(".wasm")),
+    )
+    .map((entry) => entry.name);
+  const missing = [
     "audioPreview.js",
     "stftWorker.js",
     "sequenceWorker.js",
     "loudness.worklet.js",
     "essentia-wasm.web.wasm",
-  ]) {
-    await fs.access(path.join(distDir, required));
+  ].filter((file) => !files.includes(file));
+  // Webpack gives the async ebur128 WASM module a content-hashed filename.
+  if (!files.some((file) => file.endsWith(".module.wasm"))) {
+    missing.push("*.module.wasm");
   }
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required Pages assets in ${distDir}: ${missing.join(", ")}. Run npm run vscode:prepublish before staging Pages.`,
+    );
+  }
+  return files;
+}
+
+export async function buildPagesSite(
+  outDir = path.join(root, "_site"),
+  { distDir = path.join(root, "dist") } = {},
+) {
+  const copiedDist = await listPagesDistFiles(distDir);
+  const demoDir = path.join(root, "examples/standalone-demo");
 
   await fs.rm(outDir, { recursive: true, force: true });
   await copyTree(demoDir, outDir);
 
   const outDistDir = path.join(outDir, "dist");
   await fs.mkdir(outDistDir, { recursive: true });
-  const distEntries = await fs.readdir(distDir, { withFileTypes: true });
-  const copiedDist = [];
-  for (const entry of distEntries) {
-    if (!entry.isFile()) continue;
-    if (entry.name === "extension.js" || entry.name.endsWith(".map")) continue;
-    if (!entry.name.endsWith(".js") && !entry.name.endsWith(".wasm")) continue;
-    await fs.copyFile(
-      path.join(distDir, entry.name),
-      path.join(outDistDir, entry.name),
-    );
-    copiedDist.push(entry.name);
+  for (const file of copiedDist) {
+    await fs.copyFile(path.join(distDir, file), path.join(outDistDir, file));
   }
 
   await copyTree(
