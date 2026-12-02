@@ -108,12 +108,12 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 <a id="whats-new"></a>
 
 <!-- release:en:start -->
-## What's new in v0.7.0
+## What's new in v0.7.1
 
-- **First-order Ambisonics monitoring.** Manually enable Stereo or Binaural for a four-channel file. Choose `WYZX` or `WXYZ` channel order and `SN3D` or `N3D` normalization. Binaural uses packaged Omnitone filters and adjustable yaw and pitch. Settings reset when you reopen the file.
-- **Raw views, decoded monitoring.** Waveform, STFT/Mel and Edit & Export show all original channels in order. The live level meter, stereo field, phase and spectrum use the monitoring signal. Multichannel WAV export stays in the original channel order and never includes the FOA decode.
-- **Offline analysis of the selected decode.** LUFS and true peak measure the decoded stereo pair, before headphone EQ or other playback processing. F0, onsets, Chroma and predominant melody use the mono sum `(L+R)/2`. With FOA off, offline analysis keeps its previous behavior. Comparison remains mono/stereo.
-- **More reliable reloads, comparison and export.** Late decoders no longer overwrite a reloaded file. The comparison view retries transient worker startup failures, skips duplicate file snapshots and keeps newly added tracks muted after every track has been removed. WAV export reports success only after the host confirms the write, shows host errors in the pane and keeps the final frame of full-file exports.
+- **Curated low-saturation studio themes.** Added a visual `Color Theme` picker in Settings with five restrained dark palettes — **Obsidian Mono** (matte black + cool white glow, default), **Mineral Emerald**, **Warm Phosphor**, **Glacial Slate**, and **Warm Clay** — applied consistently across CSS controls and Canvas/WebGL instruments and persisted across sessions.
+- **Direct-manipulation Transport monitoring instruments.** Replaced rows of mode and band buttons with a text-free 180° rounded-pixel polar stereo stage (with a dedicated `⇄` reverse toggle and radial playback volume-envelope pulse) and a 5-band bandpass crossover deck whose pixel matrix animates directly with the live log-frequency spectrum. Hovering any interactive zone previews its target function in the top-right status readout.
+- **Full-canvas Curve Correction & interactive Settings visuals.** Redesigned Headphone EQ into a full-canvas FabFilter-style workspace with live dashed curve preview, scroll-wheel Q adjustment, and quantized pixel-ripple feedback. Replaced stacked dropdown walls in Settings with interactive visual diagrams (draggable Butterworth HPF/LPF transfer curve, Hearing Protection ceiling meter, and unified STFT/Live Spec previews).
+- **Fluid pixel-wave metering, viewport loader & refreshed emblem.** Upgraded the level meter to a 4×4 px fluid pixel wave, replaced the loading spinner with a full-viewport rising pixel-wave loader that converges into the floating control orb, enforced solid dark plates behind text near dot-matrix surfaces, and updated the extension icon (`ear_audio.png`).
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)

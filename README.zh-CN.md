@@ -105,12 +105,12 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <a id="whats-new"></a>
 
 <!-- release:zh:start -->
-## v0.7.0 更新
+## v0.7.1 更新
 
-- **一阶 Ambisonics 监听。** 四声道文件可手动开启 Stereo 或 Binaural，支持 `WYZX`、`WXYZ` 声道顺序和 `SN3D`、`N3D` 归一化。Binaural 使用随扩展安装的 Omnitone 滤波器，可调偏航角和俯仰角。重新打开文件后恢复默认设置。
-- **原始通道图与解码监听分开。** Waveform、STFT/Mel 和编辑预览按原顺序显示所有通道。实时电平、声场、相位和频谱读取监听信号。多声道 WAV 保留原通道顺序，不写入 FOA 解码结果。
-- **离线测量使用当前解码结果。** LUFS 和真峰值基于耳机 EQ 等播放处理之前的 L/R，F0、起音点、Chroma 和主旋律使用这份 L/R 的 `(L+R)/2`。关闭 FOA 时沿用原有测量逻辑。多文件比较仍仅支持单声道和立体声。
-- **重载、对比与导出更可靠。** 迟到的解码结果不会再覆盖已重载的文件；对比视图在工作线程启动失败后会重试、跳过重复文件快照，并在清空全部音轨后保持新加入音轨静音；WAV 导出只在宿主确认写入后报告成功，在面板中显示宿主错误，并保留整段导出的最后一帧。
+- **五套低饱和度工作室配色主题。** 设置面板新增可视化的 `Color Theme` 选择器，内置 **Obsidian Mono（默认，黑底冷白光）**、**Mineral Emerald（矿物绿）**、**Warm Phosphor（暖琥珀）**、**Glacial Slate（冰川蓝灰）** 与 **Warm Clay（陶土灰红）** 五套克制色系，全域联动 CSS 控件与 Canvas/WebGL 仪表并持久化保存。
+- **直操式 Transport 监听仪表。** 用无外圈文字的 180° 圆角点阵极坐标声场（搭配独立 `⇄` 反相开关与播放音量径向扩散脉动）和直操五段分频滤波器取代平铺按钮行，分频点阵实时映射 Live Spec 对数频谱能量；光标悬停任意交互区域时，右上角状态指示器即时预览对应功能。
+- **全画布 Curve Correction 与可视化设置面板。** 耳机 EQ 升级为全画布 FabFilter 风格交互界面，支持预设虚线实时预览、滚轮调 Q 与像素波纹切换反馈；设置面板移除大段下拉框堆砌，改为可拖拽 Butterworth 高低通曲线、峰值保护限幅条与 STFT/Live Spec 统一可视化预览。
+- **像素波浪电平表、全屏水位加载与新版图标。** 电平表升级为 4×4 px 流体像素波浪，加载过程改为全屏像素水位上涨并收敛至左下悬浮球，全面清除点阵背景上的裸文字干扰，并更新了扩展图标（`ear_audio.png`）。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)

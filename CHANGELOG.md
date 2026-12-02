@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.1] - 2026-12-02
+
+### Added
+
+- Five curated low-saturation dark studio color themes (`Obsidian Mono` default, `Mineral Emerald`, `Warm Phosphor`, `Glacial Slate`, `Warm Clay`) selectable via a visual picker in Settings and synchronized across all CSS and Canvas/WebGL views.
+- Live playback radial volume-envelope pulse in the Transport 180° polar dot-matrix stage and live log-frequency spectrum mapping inside the 5-band bandpass crossover pixel matrix.
+- Interactive visual controls in Settings: draggable HPF/LPF Butterworth transfer curve, clickable/draggable Hearing Protection ceiling bar, and unified STFT / Live Spec engine visual previews.
+- Full-viewport rising pixel-wave audio loader with quantized pixel-matrix collapse into the bottom-left floating control orb, plus a reusable `PixelMatrixRipple` transition effect.
+
+### Changed
+
+- Redesigned the Transport monitoring popover around direct-manipulation text-free polar stereo and bandpass filter instruments with hover-preview status readouts, a dedicated `⇄` channel reverse button, and inline draggable crossover dividers (removing duplicate Monitor Bands from Settings).
+- Rebuilt Headphone EQ Curve Correction into a full-canvas workspace with a collapsible preset drawer, live dashed ghost curve preview, and scroll-wheel Q adjustment.
+- Upgraded the Level Meter to a 4×4 px fluid pixel-wave display and ensured all canvas/DOM labels sit on clean matte obsidian backing plates rather than directly over dot-matrix grids.
+- Refreshed the extension emblem (`ear_audio.png`) to match the rounded-pixel acoustic pulse aesthetic.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
