@@ -5,7 +5,8 @@
 ### EAR-EQ Tokens
 
 Design tokens defined in `src/webview/styles/earEqTokens.css`. The UI follows an "ear-eq" design language with:
-- Pill-shaped controls and segmented controls
+- Matte dark surfaces, compact segmented controls and dot-matrix instruments
+- Five studio palettes defined in `src/webview/utils/uiTheme.ts`, with Obsidian Mono as the default
 - Sliding focus indicators (`earEqSlidingFocus.ts`)
 - Compact workspace chrome (minimal top tab bar)
 - Bottom-anchored FAB (Floating Action Button) pattern
@@ -108,10 +109,7 @@ Bottom-left info button (stacked with Transport FAB):
 
 ### Settings Overlay (`settingsOverlayComponent.ts`)
 
-Gear button in workspace chrome opens a popover with:
-- Options tab (analyze settings)
-- Player tab (playback settings)
-- Edit & Export tab
+The workspace gear opens a dialog with sidebar navigation. It shows controls for the active view, **Filters & Safety** for playback, **Spatial FOA** for compatible four-channel sources, and **Color Theme**. Comparison has its own STFT and view controls and uses the same theme palettes.
 
 ### Analyzer Component (`analyzerComponent.ts`)
 
@@ -140,20 +138,15 @@ Multi-strip timeline chart:
 
 ### Edit Export Component (`editExportComponent.ts`)
 
-WAV export workflow:
-- Region selection (start/end time)
-- Channel mode (stereo/mono L/mono R/mid/side)
-- Filter sync with player settings
-- Listen preview before export
-- Destination (workspace root or source directory)
+The left column shows **Filters & Routing**, including the interactive HPF/LPF curve. The right column shows **Region & Export**, with a dot-matrix trim bar, WAV format and destination controls. Single-file mode also offers Dry/Processed audition. Comparison shares the trim and filter visuals and exports a mix of active, unmuted tracks.
 
 ### Curve Correction Overlay (`curveCorrectionOverlayComponent.ts`)
 
-Full headphone EQ editor (Cmd+Shift+E):
+Full-canvas headphone EQ editor:
 - AutoEq search (headphone model lookup)
 - Target curve selection
 - PEQ filter visualization with `modifiedAkima` interpolation
-- Frequency response canvas (`eqCanvasMath.ts`)
+- Response canvas with draggable filter handles and wheel adjustment for Q (`eqCanvasMath.ts`)
 - Save to workspace / save globally
 - Bypass toggle
 
@@ -188,7 +181,7 @@ Rotary knob control (used for volume). Supports:
 - Uses `twgl.js` for WebGL2 helper functions
 - dB values sent as textures to GPU
 - Fragment shader applies colormap (customizable dB range)
-- Supports linear/log/mel frequency scale remapping
+- Supports Linear, Log, Mel and Hybrid frequency axis remapping
 
 ### Canvas2D
 - Level meter, waveform, loudness charts, phase correlation

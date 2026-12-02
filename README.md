@@ -29,14 +29,19 @@
   <p>
     <a href="#-quick-start">Quick Start</a> ·
     <a href="#-see-it-in-action">Workflows</a> ·
-    <a href="#whats-new">What's New (v0.7.0)</a> ·
+    <a href="#whats-new">What's New (v0.7.1)</a> ·
     <a href="#-why-ear">Why EAR?</a> ·
     <a href="#-under-the-hood">Architecture</a> ·
     <a href="#-development">Development</a>
   </p>
 </div>
 
-<br>
+<!-- github-showcase:start -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/demos/ear-showcase.svg#still">
+  <img src="assets/demos/ear-showcase.svg" alt="EAR Audio Preview: GPU WebGL2 spectrogram, 8-track comparison with AutoEq, and live CQT spectrum with 180-degree polar stereo metering." width="960">
+</picture>
+<!-- github-showcase:end -->
 
 > [!TIP]
 > **Engineering Deep Dives:** Curious about how we achieve real-time DSP inside an editor? Explore our [Technical Blog](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/blog/README.md), covering everything from PAZ-inspired CQT spectrum design to anisotropic WebGL2 spectrogram rendering.
@@ -84,18 +89,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 
 ## 🎬 See It in Action
 
-### Compare Model Outputs, References & Mix Revisions
-
-Load up to **eight recordings** on a unified timeline. Drag once to inspect the exact same time-frequency region across every spectrogram simultaneously. Switch to **Live Spec** for color-coded spectrum overlays, goniometer stereo fields, and phase-correlation telemetry. Need a visual baseline? Keep your reference track visible in analysis while muting it during playback.
-
-![](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/raw/main/assets/demos/multi-audio-workflow.gif)
-
-
-### Check Dynamics & Calibrate Your Listening
-
-Seamlessly transition from casual playback to rigorous broadcast-grade diagnostics—measuring integrated LUFS, True Peak, fundamental frequency ($F_0$), and onset curves. Open the floating **Monitor** panel to isolate `L / R / M / S` channels or solo specific frequency bands, then apply an **AutoEq headphone correction profile** and toggle bypass to hear your audio on a flat reference response.
-
-![](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/raw/main/assets/demos/single-audio-workflow.gif)
+Inspect waveforms and anisotropic WebGL2 spectrograms, compare up to **eight tracks** on a synchronized timeline with AutoEq headphone calibration, and monitor CQT spectrum, stereo azimuth, and phase correlation in real time. See the [user guide](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/usage.md) for complete controls and workflows.
 
 ### A Complete Acoustic Inspection Suite
 
@@ -105,7 +99,7 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 | **📈 Live Spec** | Real-time FFT & PAZ-inspired CQT analyzers, customizable peak-hold, 3-mode stereo goniometer, and frequency-dependent phase correlation during playback. |
 | **🔊 Loudness** | Broadcast-standard `LUFS`, `LRA`, `PLR`, and `True Peak` metering; interactive loudness, pitch ($F_0$), and onset envelopes mapped to a shared timeline. |
 | **✂️ Edit & Export** | Precision region selection; bounce individual clips or multi-track comparison mixes to WAV with custom sample rates, channel routing, and `PCM 8/16/24-bit` or `Float32` depth. |
-| **🎧 Monitor** | Dedicated `L / R / M / S` channel matrix, 5-band crossover soloing, and built-in search/import for **AutoEq** headphone calibration profiles. |
+| **🎧 Transport / Monitor** | Dedicated `L / R / M / S` channel matrix, 5-band crossover soloing, and built-in search/import for **AutoEq** headphone calibration profiles. |
 
 ---
 
@@ -118,6 +112,7 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 - **Direct-manipulation Transport, Settings & Export cockpits.** Replaced button/dropdown walls with text-free 180° polar stereo and live-spectrum bandpass instruments, interactive Butterworth HPF/LPF transfer curves, Hearing Protection ceiling bars, and a compact flat left–right `Edit & Export` cockpit featuring a shared dot-matrix `RegionTrimVisual` trim bar.
 - **Full-canvas Curve Correction & unified Comparison experience.** Redesigned Headphone EQ into a full-canvas FabFilter-style workspace with live dashed curve preview and scroll-wheel Q adjustment, and unified Multi-File Comparison views (including overlap-tinted live spectra, dot-matrix Polar modes, sidebar Settings, and onboarding tour) with the same dot-matrix visual and motion language.
 - **Adaptive ripple loading, Hybrid default scale & refreshed emblem.** Fast local files enter with a smooth quantized `PixelMatrixRipple` transition (reserving the rising pixel-wave loader for longer loads), set default `Frequency Scale` to **Hybrid** across all views, upgraded the level meter to a 4×4 px fluid pixel wave, and refreshed the extension icon (`ear_audio.png`).
+- **Standalone SDK live panel fixes.** Kept weighted RMS and peak readouts visible beside the dB scale, and fixed disposing the native SDK example’s views so audio playback continues uninterrupted and views can be remounted.
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -203,6 +198,7 @@ In multi-file comparison, each track is analyzed natively at its decoded sample 
 * [x] **v0.7.0:** Manual first-order Ambisonics monitoring for four-channel files, with Stereo/Binaural decode, order and normalization controls ([details](doc/foa-monitor.md)).
 * [x] **v0.7.0:** Raw multichannel Waveform/STFT/Edit views and as-is multichannel WAV export ([details](doc/raw-source-views.md)).
 * [x] **v0.7.0:** Offline analysis of the selected decode, plus reliable reloads, comparison loading and host-acknowledged WAV export.
+* [x] **v0.7.1:** Five curated dark studio themes, direct-manipulation polar stereo & 5-band bandpass monitor, full-canvas Curve Correction, unified dot-matrix comparison & export cockpits, adaptive ripple loading, and Hybrid frequency scale default.
 
 📋 [Release History](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [Request a Feature](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
@@ -246,4 +242,4 @@ Released under the **[MIT License](https://github.com/Eps-Acoustic-Revolution-La
 
 ## Standalone visualization SDK
 
-Embed the live spectrum, stereo field, phase correlation, level meter and descriptors in your own application. See the [SDK integration guide (中文)](packages/README.md) for package selection, local installation, lifecycle and examples. The experimental packages are not yet published to npm.
+Embed EAR's live spectrum, stereo field, phase correlation, level meter and descriptors in your own application. The SDK shares those renderers with the extension and does not include its player, theme picker or export UI. The experimental packages are independently versioned at **0.1.0** and are not yet publicly available on npm. See the [SDK integration guide (中文)](packages/README.md) for local tarballs and an example.

@@ -5,6 +5,7 @@
 *.vsix
 /dist
 /artifacts
+/.local-release/readme-*/
 /_site
 /.tasks/
 /tmp_files/

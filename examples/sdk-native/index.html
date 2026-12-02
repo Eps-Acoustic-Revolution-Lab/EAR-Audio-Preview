@@ -18,7 +18,7 @@
     }
     main {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
       gap: 16px;
     }
     section {
@@ -35,6 +35,9 @@
     button,
     input {
       margin: 0 8px 20px 0;
+    }
+    section:last-child {
+      grid-column: 1 / -1;
     }
     .view {
       height: 300px;
@@ -83,19 +86,24 @@
     import { createLivePanel } from "@ear-audio/live-panel";
     const audio = document.querySelector("#audio");
     let context,
+      node,
       source,
       views = [],
       url;
     document.querySelector("#file").onchange = (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
       if (url) URL.revokeObjectURL(url);
-      url = URL.createObjectURL(event.target.files[0]);
+      url = URL.createObjectURL(file);
       audio.src = url;
     };
     document.querySelector("#play").onclick = async () => {
       if (!context) {
         context = new AudioContext();
-        const node = context.createMediaElementSource(audio);
+        node = context.createMediaElementSource(audio);
         node.connect(context.destination);
+      }
+      if (!source) {
         source = createAudioSource({ context, node });
         for (const [name, create] of Object.entries({
           Level: createLevelMeter,
@@ -120,15 +128,17 @@
       if (audio.paused) await audio.play();
       else audio.pause();
     };
-    document.querySelector("#dispose").onclick = () => {
+    function disposeViews() {
       views.forEach((view) => view.dispose());
       views = [];
       source?.dispose();
-      audio.pause();
-    };
+      source = undefined;
+      document.querySelector("#views").replaceChildren();
+      delete window.earExample;
+    }
+    document.querySelector("#dispose").onclick = disposeViews;
     window.addEventListener("pagehide", () => {
-      views.forEach((view) => view.dispose());
-      source?.dispose();
+      disposeViews();
       context?.close();
       if (url) URL.revokeObjectURL(url);
     });

@@ -2,9 +2,7 @@
 
 Standalone EAR audio visualization SDK, ESM with TypeScript declarations (no CommonJS `require()` entry). MIT licensed. No VS Code host or player is required.
 
-```sh
-npm install @ear-audio/theme
-```
+For a source checkout, build and install the SDK from [local tarballs](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md#1-安装).
 
 Import `@ear-audio/theme/styles.css` with your bundler or link its public CSS URL in native ESM applications. Tokens and component rules are scoped below `.ear-sdk`; there is no global VS Code reset. Override custom properties on `.ear-sdk` for your palette. `themeClassName` is also exported for integrations.
 

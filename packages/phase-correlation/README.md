@@ -2,9 +2,7 @@
 
 Standalone EAR audio visualization SDK, ESM with TypeScript declarations (no CommonJS `require()` entry). MIT licensed. No VS Code host or player is required.
 
-```sh
-npm install @ear-audio/phase-correlation @ear-audio/theme
-```
+For a source checkout, build and install the SDK from [local tarballs](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md#1-安装).
 
 Also install `@ear-audio/core` for PCM input or `@ear-audio/web-audio` for Web Audio `AudioNode` input (`@ear-audio/core` and `@ear-audio/dsp` are resolved automatically as dependencies). See the [integration guide](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md) for full options and Web Audio input.
 

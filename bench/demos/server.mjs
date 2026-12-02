@@ -4,28 +4,31 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { loadHost } from "./host.mjs";
+import { makeDemoRecordings } from "./fixtures.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
 const audioDir = process.argv[2];
-if (!audioDir)
-  throw new Error("Supply the local directory containing A.mp3 through D.mp3");
-const recordings = await Promise.all(
-  ["A.mp3", "B.mp3", "C.mp3", "D.mp3"].map(async (name, i) => {
-    const bytes = await fs.readFile(path.join(audioDir, name));
-    return {
-      id: "track-" + (i + 1),
-      uri: "demo:" + name,
-      name,
-      ext: "mp3",
-      revision: 1,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      bytes,
-    };
-  }),
-);
+const audio = audioDir
+  ? await Promise.all(
+      ["A.mp3", "B.mp3", "C.mp3", "D.mp3"].map(async (name) => ({
+        name,
+        bytes: await fs.readFile(path.join(audioDir, name)),
+      })),
+    )
+  : makeDemoRecordings();
+const recordings = audio.map(({ name, bytes }, i) => ({
+  id: "track-" + (i + 1),
+  uri: "demo:" + name,
+  name,
+  ext: path.extname(name).slice(1),
+  revision: 1,
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+  bytes,
+}));
+const port = Number(process.env.DEMO_PORT ?? 9344);
 const seq = loadHost(
   path.join(root, "src/extensionHost/sequenceFeatureHost.ts"),
 );
@@ -131,6 +134,8 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(500).end(String(error));
   }
 });
-server.listen(9344, "127.0.0.1", () =>
-  console.log("Production demo harness: http://127.0.0.1:9344"),
+server.listen(port, "127.0.0.1", () =>
+  console.log(
+    `Production demo harness: http://127.0.0.1:${server.address().port}`,
+  ),
 );

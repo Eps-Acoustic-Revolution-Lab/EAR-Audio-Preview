@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.7.1] - 2026-12-02
+## [0.7.1] - 2026-12-03
 
 ### Added
 
@@ -16,10 +16,11 @@
 - Unified the Multi-File Comparison view, sidebar Settings, onboarding tour, overlap-shaded live spectra/phase correlation, and all Polar/Goniometer modes onto the dot-matrix studio aesthetic and unified state-change motion system (`prefers-reduced-motion` aware).
 - Redesigned Single-File and Comparison `Edit & Export` panes into a compact, fixed-proportion left–right visual cockpit (`Filters & Routing` + `Region & Export`) with streamlined two-row WAV format controls.
 - Set default `Frequency Scale` to `Hybrid` across all single-file and comparison views.
-- Upgraded the Level Meter to a 4×4 px fluid pixel-wave display, added Open VSX installation instructions to both READMEs, and refreshed the extension emblem (`ear_audio.png`).
+- Upgraded the Level Meter to a 4×4 px fluid pixel-wave display and refreshed the extension emblem (`ear_audio.png`).
 
 ### Fixed
 
+- Kept the SDK live panel’s RMS and peak readouts visible beside the dB scale. Disposing the native SDK example’s views now leaves audio playing and allows the views to be mounted again.
 - Kept local test fixtures (`local-tests/`) out of the packaged VSIX and git working tree.
 
 ## [0.7.0] - 2026-11-30

@@ -14,6 +14,7 @@
 
 ## Release and comparisons / 发布与对比
 
+- [v0.7.1 bilingual highlights / 双语更新摘要](releases/0.7.1.md)
 - [v0.7.0 bilingual highlights / 双语更新摘要](releases/0.7.0.md)
 - [v0.6.1 bilingual highlights / 双语更新摘要](releases/0.6.1.md)
 - [v0.6.0 bilingual highlights / 双语更新摘要](releases/0.6.0.md)

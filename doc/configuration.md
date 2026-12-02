@@ -1,6 +1,6 @@
 # Configuration Reference
 
-All settings use the `EarAudioPreview.*` namespace, declared in `package.json` → `contributes.configuration`. They can be set in VS Code's `settings.json` or via the FAB settings sheet (which persists to `globalState`).
+All settings use the `EarAudioPreview.*` namespace, declared in `package.json` → `contributes.configuration`. They can be set in VS Code's `settings.json` or via the relevant settings panels (which persists to `globalState`).
 
 ## Top-level settings
 
@@ -38,7 +38,7 @@ All settings use the `EarAudioPreview.*` namespace, declared in `package.json` �
 | `volumeUnitDb` | `boolean` | `false` | — | Use dB scale for volume (true) or linear (false) |
 | `initialVolumeDb` | `number` | `0.0` | `[-80, 0]` | Initial volume in dB (when `volumeUnitDb` is true) |
 | `initialVolume` | `number` | `100` | `[0, 100]` | Initial volume in linear scale |
-| `enableSpacekeyPlay` | `boolean` | `false` | — | Toggle playback with spacebar |
+| `enableSpacekeyPlay` | `boolean` | `true` | — | Toggle playback with spacebar |
 | `enableSeekToPlay` | `boolean` | `true` | — | Auto-play after seeking to a new position |
 | `enableHpf` | `boolean` | `false` | — | Enable high-pass filter |
 | `hpfFrequency` | `number` | `100` | `[10, Nyquist]` | HPF cutoff frequency (Hz) |
@@ -50,11 +50,15 @@ Both filters use Butterworth (Q = 1/√2) biquad filters. Changing filter settin
 
 ### First-order Ambisonics monitoring
 
-The Playback settings sheet shows the FOA Monitor panel only for exactly four decoded channels. It starts Off and only interprets the source as FOA after you choose Stereo or Binaural. Choose `WYZX` (default) or `WXYZ` order, and `SN3D` (default) or `N3D` normalization. Binaural yaw wraps at ±180° and pitch is limited to ±87°, both starting at 0°. Fixed Stereo ignores head pose. `WXYZ` is an order option, not support for FuMa normalization. FOA settings are per editor session and are not read from or written to `playerDefault`, `settings.json`, or `globalState`. See the [FOA signal path and validation steps](foa-monitor.md).
+The **Spatial FOA** section of the settings dialog shows the FOA Monitor panel only for exactly four decoded channels. It starts Off and only interprets the source as FOA after you choose Stereo or Binaural. Choose `WYZX` (default) or `WXYZ` order, and `SN3D` (default) or `N3D` normalization. Binaural yaw wraps at ±180° and pitch is limited to ±87°, both starting at 0°. Fixed Stereo ignores head pose. `WXYZ` is an order option, not support for FuMa normalization. FOA settings are per editor session and are not read from or written to `playerDefault`, `settings.json`, or `globalState`. See the [FOA signal path and validation steps](foa-monitor.md).
 
 ---
 
 ## Analyze settings (`EarAudioPreview.analyzeDefault`)
+
+### Appearance
+
+Choose **Color Theme** in the settings sidebar to change the shared UI palette. The default is Obsidian Mono. Mineral Emerald, Warm Phosphor, Glacial Slate and Warm Clay are also available. The theme is saved with analyze UI preferences and shared between single-file and comparison views.
 
 ### Waveform
 

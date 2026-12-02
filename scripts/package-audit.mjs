@@ -124,6 +124,13 @@ for (const entry of [
     `Missing runtime entry: ${entry}`,
   );
 }
+const packagedReadme = readZipEntryBuffer("extension/readme.md").toString("utf8");
+assert.doesNotMatch(
+  packagedReadme,
+  /ear-showcase\.svg|github-showcase:/,
+  "The Marketplace README must link out to the SVG rather than embedding it",
+);
+assert.ok(!zipEntries.has("extension/README.md"), "GitHub README shipped separately");
 
 const stftWorkerEntry = zipEntries.get("extension/dist/stftWorker.js");
 assert.ok(

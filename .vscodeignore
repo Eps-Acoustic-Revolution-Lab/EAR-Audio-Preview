@@ -3,6 +3,7 @@
 .github/**
 .claude/**
 .local-release/**
+README.md
 local-tests/**
 out/
 src/

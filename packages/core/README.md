@@ -2,9 +2,7 @@
 
 Standalone EAR audio visualization SDK, ESM with TypeScript declarations (no CommonJS `require()` entry). MIT licensed. No VS Code host or player is required.
 
-```sh
-npm install @ear-audio/core
-```
+For a source checkout, build and install the SDK from [local tarballs](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md#1-安装).
 
 `createPcmSource({ sampleRate, fftSize? })` accepts copied PCM frames through `push({ left, right? })`. Types describe a read-only analyser/source contract. Shared view settings are exported separately by `@ear-audio/core/settings`.
 

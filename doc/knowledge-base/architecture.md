@@ -27,7 +27,7 @@ The core extension host module. Contains:
   - Loads headphone EQ state (workspace `.vscode/ear-headphone-eq.json` → globalState → defaults)
   - Handles all incoming webview messages (switch on `WebviewMessageType`)
   - Streams file data in chunks (initial 500 KB, then 3 MB increments)
-  - Proxies STFT and sequence analysis to `extensionHost/` modules
+  - Handles STFT and F0/onset fallback requests using `extensionHost/` modules
   - Proxies AutoEq API calls (entries, targets, equalize)
   - Manages EQ preset file operations (import, list, read, write)
   - Exports WAV files to workspace
@@ -36,7 +36,7 @@ The core extension host module. Contains:
 
 ### Extension Host Computation (`src/extensionHost/`)
 
-STFT runs in Node.js for CSP safety. F0, onset, and harmonic analysis run in a browser worker; the host path below is only the F0/onset fallback:
+Essentia STFT now runs in a browser worker by default. The Node.js host can fall back when the worker cannot handle a job. F0, onset and harmonic analysis run in a separate browser worker, with a host fallback for F0/onset only.
 
 | Module | Purpose |
 |--------|---------|

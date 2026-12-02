@@ -2,7 +2,11 @@
 
 这套 SDK 将 EAR 的实时分析视图作为独立模块提供。应用可以接入现有 Web Audio 节点，也可以推送 PCM；无需使用 EAR 播放器、VS Code API 或 Essentia。EAR 与这些包复用同一套组件和 DSP 源码。
 
-当前 SDK 已按独立版本发布至 npm（`@ear-audio/*` scope，与扩展版本号解耦）。公共 API 在 1.0 稳定版之前仍可能调整。
+SDK 独立于 VS Code 扩展版本，目前为 **0.1.0**，尚未公开发布到 npm。请使用本地构建的 tarball 安装。公共 API 在 1.0 稳定版之前仍可能调整。
+
+扩展 0.7.1 更新了共用的实时仪表和默认样式。SDK 的组合面板也使用新仪表，但不包含扩展的主题选择器、播放控制台、Curve Correction、STFT 或 Edit & Export。界面样式仍通过 `.ear-sdk` 隔离，可在挂载点覆盖 CSS 变量。
+
+![从本地 SDK tarball 加载的 Live Panel，显示新版点阵电平、声场、相位相关与频谱](../assets/demos/sdk-live-panel.png)
 
 ## 选择模块
 
@@ -23,25 +27,7 @@
 
 ## 1. 安装
 
-直接从 npm registry 安装完整实时面板和默认样式：
-
-```sh
-npm install @ear-audio/live-panel @ear-audio/theme
-```
-
-或者仅安装所需的单个视图与数据源包（npm 会自动解析 `@ear-audio/core` 与 `@ear-audio/dsp` 依赖）：
-
-```sh
-# 仅使用电平表（PCM 输入）
-npm install @ear-audio/level-meter @ear-audio/theme
-
-# 接入宿主 Web Audio AudioNode
-npm install @ear-audio/level-meter @ear-audio/web-audio @ear-audio/theme
-```
-
-所有包提供 ESM 和类型声明，不提供 CommonJS `require()` 入口。Vite/Webpack 等构建工具可直接读取 `exports`；无构建工具的浏览器需要 import map，参考[可运行示例](../examples/sdk-native/README.md)。不要直接引用仓库 `src/` 或包内 `dist/types/` 私有路径。
-
-### 从仓库本地构建与调试（贡献者）
+所有包提供 ESM 和类型声明，不提供 CommonJS `require()` 入口。Vite/Webpack 等构建工具可直接读取 `exports`。无构建工具的浏览器需使用 import map，参考[可运行示例](../examples/sdk-native/README.md)。
 
 在仓库根目录运行：
 
@@ -55,7 +41,7 @@ npm run sdk:pack
 - `packages/<name>/dist/`：ESM JavaScript、TypeScript 声明、依赖许可证。
 - `artifacts/sdk-tarballs/`：10 个可安装的 `.tgz`。
 
-如需在本地项目里测试未发布的构建产物，需同时提供全部依赖 tarball：
+在消费者项目中安装时传入同一次构建的 tarball，以便 npm 在本地解析包之间的依赖。代码只需导入实际用到的模块。
 
 ```sh
 npm install --ignore-scripts /absolute/path/to/EAR-Audio-Preview/artifacts/sdk-tarballs/*.tgz

@@ -1,13 +1,6 @@
 # Native ESM consumer
 
-Install all SDK packages from npm in this directory and start a static server:
-
-```sh
-npm install @ear-audio/core @ear-audio/web-audio @ear-audio/dsp @ear-audio/theme @ear-audio/level-meter @ear-audio/spectrum @ear-audio/stereo-field @ear-audio/phase-correlation @ear-audio/descriptors @ear-audio/live-panel
-npm run serve
-```
-
-Or, when testing local builds from the repository root, run `npm run sdk:pack` from the root and install the generated tarballs here:
+The experimental SDK is not yet publicly available on npm. Run `npm ci` and `npm run sdk:pack` from the repository root, then install that build's tarballs in this directory:
 
 ```sh
 npm install --ignore-scripts ../../artifacts/sdk-tarballs/*.tgz
@@ -16,7 +9,7 @@ npm run serve
 
 Open http://localhost:8080. This uses installed packages and an import map; no bundler, source alias, extension host, or development-server transforms are involved. Select a local audio file and press Play / pause. The host owns the playback connection; the SDK adds its own analysis branch. Dispose views tears down the analysis branch without disconnecting playback.
 
-For a single view install only its package (npm resolves `@ear-audio/core` and `@ear-audio/dsp` automatically) plus optional `@ear-audio/theme` and `@ear-audio/web-audio`. Local tarball consumption needs the dependency tarballs supplied together. Bundlers resolve the package exports directly and do not need the import map.
+The example uses the refreshed live renderers and scoped theme from the v0.7.1 source tree. The SDK is independently versioned. It does not include the extension's transport, theme picker, headphone correction or export tools. Bundlers resolve package exports directly and do not need this example's import map.
 
 SDK checks from the repository root:
 

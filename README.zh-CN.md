@@ -28,14 +28,19 @@
   <p>
     <a href="#-快速开始">快速开始</a> ·
     <a href="#-核心工作流">核心工作流</a> ·
-    <a href="#whats-new">版本更新 (v0.7.0)</a> ·
+    <a href="#whats-new">版本更新 (v0.7.1)</a> ·
     <a href="#-为什么选择-ear">核心优势</a> ·
     <a href="#-底层技术架构">底层架构</a> ·
     <a href="#-开发与贡献">开发指南</a>
   </p>
 </div>
 
-<br>
+<!-- github-showcase:start -->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/demos/ear-showcase.svg#still">
+  <img src="assets/demos/ear-showcase.svg" alt="EAR Audio Preview 演示：WebGL2 时频谱图与 F0、8 轨联动对比与 AutoEq 耳机校准、实时 CQT 频谱与 180° 极坐标立体声场。" width="960">
+</picture>
+<!-- github-showcase:end -->
 
 > [!TIP]
 > **工程技术手记：** 我们在 [技术博客](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/blog/README.md) 中记录了 EAR 背后的核心算法与架构设计，涵盖从 CQT 频谱设计到 WebGL2 各向异性时频谱图渲染的完整实现。
@@ -83,17 +88,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 
 ## 🎬 核心工作流
 
-### 模型输出、参考音频与混音版本同屏比对
-
-在共享时间轴上加载最多 **8 条音频轨**。单次拖拽即可在所有时频谱图上同步锁定同一时频区域；切换至 **Live Spec** 即可叠加显示不同颜色编码的频谱、立体声场与相位相关性曲线。支持将参考轨静音，同时在分析视图中保留其频谱曲线，方便边听边比对。
-
-![](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/raw/main/assets/demos/multi-audio-workflow.gif)
-
-### 动态范围核查与监听环境校准
-
-从常规回放无缝切换至 LUFS、真峰值（True Peak）、基频与起音点分析。打开独立的 **Monitor（监听）** 面板，单独审听 `L / R / M / S` 通道或特定频段；加载 **AutoEq 耳机频响校准配置**并随时切换 Bypass，还原平直的参考级听感。
-
-![](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/raw/main/assets/demos/single-audio-workflow.gif)
+在同一工作区内完成全链路声学分析：用各向异性 WebGL2 时频谱图与波形排查瞬态细节，在联动时间轴上并行对比最多 **8 条轨道**并实时切换 AutoEq 耳机校准，同时通过 CQT 频谱、180° 极坐标声场与相位相关性监听立体声像。完整交互与工作流详见[用户指南](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/usage.md)。
 
 ### 覆盖全流程的声学检视工具
 
@@ -103,7 +98,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 | **📈 Live Spec** | 播放时实时观测 FFT/CQT 频谱、峰值保持（Peak Hold）、三种立体声矢量视图及分频段相位相关性。 |
 | **🔊 Loudness** | 测量 `LUFS`、`LRA`、`PLR` 与 `True Peak`；在共享时间轴上同步追踪响度、基频（$F_0$）与起音点（Onsets）曲线。 |
 | **✂️ Edit & Export** | 框选局部区域并导出为单文件或混音 WAV；支持自定义采样率、通道模式及 `PCM 8/16/24-bit` 或 `Float32` 位深。 |
-| **🎧 Monitor** | 支持 `L / R / M / S` 通道监听、五频段独立 Solo 监听，内置 AutoEq 耳机校准配置检索与导入。 |
+| **🎧 Transport / Monitor** | 支持 `L / R / M / S` 通道监听、五频段独立 Solo 监听，内置 AutoEq 耳机校准配置检索与导入。 |
 
 ---
 
@@ -116,6 +111,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 - **直操式 Transport、设置与导出控制台。** 用无外圈文字的 180° 点阵极坐标声场与实时频谱映射五段分频器取代平铺按钮行，设置与 `Edit & Export` 统一升级为可拖拽 Butterworth 高低通曲线、峰值保护限幅条，以及内置点阵交互区段条（`RegionTrimVisual`）的紧凑左右双栏导出工作台。
 - **全画布 Curve Correction 与多视图全面统一。** 耳机 EQ 升级为全画布 FabFilter 风格交互界面（支持预设虚线实时预览与滚轮调 Q），多文件对比视图（含重叠着色实时频谱/相位相关、点阵 Polar 模式、侧栏设置、引导与统一状态变化动效）全面对齐单视图美学。
 - **自适应像素涟漪加载、默认 Hybrid 频标与新版图标。** 本地快速加载以流畅像素涟漪直接入场（耗时加载自动切换水位上涨动画），全插件所有视图默认 Frequency Scale 统一设为 **Hybrid**，电平表升级为 4×4 px 流体像素波浪，并更新了扩展图标（`ear_audio.png`）。
+- **独立 SDK 实时面板修复。** 修复了独立 SDK 组合面板在 dB 刻度旁截断 RMS 与峰值读数的问题，原生示例卸载可视化视图时不再误暂停播放并支持重新挂载。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -202,6 +198,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 - [x] **v0.7.0：** 四声道文件手动开启一阶 Ambisonics 监听，支持 Stereo/Binaural 解码、声道顺序与归一化（[说明](doc/foa-monitor.md)）。
 - [x] **v0.7.0：** Waveform/STFT/编辑视图展示原始多声道，WAV 按原通道顺序原样导出（[说明](doc/raw-source-views.md)）。
 - [x] **v0.7.0：** 离线分析使用选中解码结果，并改进重载、对比加载与宿主确认导出流程的可靠性。
+- [x] **v0.7.1：** 五套低饱和度工作室配色主题、直操式极坐标声场与五段分频监听、全画布 Curve Correction、统一的点阵对比与双栏导出控制台、自适应像素涟漪加载及默认 Hybrid 频标。
 
 📋 [版本历史](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [提交功能建议](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
@@ -240,4 +237,4 @@ npm run webpack-dev
 
 ## 独立可视化模块 SDK
 
-在自己的应用中接入实时频谱、声场、相关性、电平表和描述符，见 [SDK 接入指南](packages/README.md)。指南包含模块选择、本地安装、生命周期、样式与可运行示例；实验包尚未发布到 npm。
+在自己的应用中接入 EAR 的实时频谱、声场、相关性、电平表和描述符。SDK 与扩展共用这些渲染器，不包含扩展的播放器、主题选择器或导出界面。实验包独立版本为 **0.1.0**，尚未公开发布到 npm。本地安装和可运行示例见 [SDK 接入指南](packages/README.md)。

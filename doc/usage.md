@@ -69,19 +69,19 @@ Use FFT for a familiar spectrum view and CQT for variable-Q bands with more usef
 
 The Loudness pane shows per-file integrated LUFS, loudness range and true peak. Comparison plots short-term LUFS, F0 and onset flux on linked time axes. These are separate measurements: F0 is a pitch estimate and can be absent/unreliable for unvoiced or complex polyphonic material; onset flux describes spectral change.
 
-Whole-file analysis can take time. Switching/removing/reloading a track cancels stale work; a graph is not evidence of a completed profile until its analysis finishes. Real VS Code host sequence analysis is outside the browser GIF harness.
+Whole-file analysis can take time. Switching/removing/reloading a track cancels stale work; a graph is not evidence of a completed profile until its analysis finishes.
 
 ## Listening and Monitor
 
 Space plays/pauses when focus is not inside an interactive control. Comparison has a floating bottom transport; hover/focus keeps it open. Enter a position in seconds and press Enter to seek, or Escape to discard the edit. Double-click its volume slider to reset to 100%.
 
-**Monitor** opens L/R/M/S routing, five-band solo and headphone correction. Search or import correction data through the curve editor. Headphone metadata/curve requests use external services; audio remains local. These controls affect listening, not original-signal analysis. Headphone EQ enters exported audio only when explicitly selected. HPF/LPF can be explicitly synchronized to export.
+In the single-file view, use the `⋯` chip next to the playback knob to expand **Transport**. In comparison, use **Monitor** on the bottom transport. The polar display switches stereo listening modes. The band plot solos one of five ranges and lets you drag the crossover boundaries. Open the headphone profile control for the full-canvas **Curve Correction** editor. Search or import a preset, drag filter handles, or use the wheel over a handle to adjust Q. Headphone metadata/curve requests use external services; audio remains local. These controls affect listening, not original-signal analysis. Headphone EQ enters exported audio only when explicitly selected. HPF/LPF can be explicitly synchronized to export.
 
 [Detailed monitoring behavior](live-monitoring.md)
 
 ## Four-channel FOA monitoring
 
-For a file with exactly four decoded channels, Settings → Playback shows an **FOA Monitor** panel. It starts **Off**; choose **Stereo** or **Binaural** to interpret the file as first-order Ambisonics. You can select `WYZX` (default) or `WXYZ` channel order and `SN3D` (default) or `N3D` normalization; Binaural also exposes yaw and pitch. These settings are session-only and reset when the file is reopened. The live badge reports the audible program, while Waveform, STFT/Mel and Edit & Export keep showing all original channels in order. Offline LUFS, true peak and feature timelines use the selected decode, and WAV export stays as-is. Compare Files remains mono/stereo.
+For a file with exactly four decoded channels, Settings → **Spatial FOA** shows the **FOA Monitor** panel. It starts **Off**; choose **Stereo** or **Binaural** to interpret the file as first-order Ambisonics. You can select `WYZX` (default) or `WXYZ` channel order and `SN3D` (default) or `N3D` normalization; Binaural also exposes yaw and pitch. These settings are session-only and reset when the file is reopened. The live badge reports the audible program, while Waveform, STFT/Mel and Edit & Export keep showing all original channels in order. Offline LUFS, true peak and feature timelines use the selected decode, and WAV export stays as-is. Compare Files remains mono/stereo.
 
 [FOA signal path and validation](foa-monitor.md) · [Raw multichannel view contract](raw-source-views.md)
 
@@ -93,15 +93,15 @@ Right-click a track header or STFT figure. **Match RMS levels (shared region)** 
 
 ## Edit & Export
 
-Choose a start/end range, source/channel mode, filter settings, sample rate and WAV encoding. Comparison exports the sum of active, unmuted sources without automatic normalization. Mono sources are center-panned at −3.01 dB per side. RMS matching gains are included; master volume is excluded. Enable **Apply headphone EQ to WAV** to bake the currently enabled correction profile into the export. This includes the correction preamp, enabled filters and listen-match gain; it defaults off.
+Use **Filters & Routing** to set HPF/LPF and output channels. Click a filter tag to enable it and drag its handle to change the cutoff. In **Region & Export**, drag the region handles or enter In/Out times, then choose the sample rate and WAV encoding. Comparison exports the sum of active, unmuted sources without automatic normalization. Mono sources are center-panned at −3.01 dB per side. RMS matching gains are included; master volume is excluded. Enable **Apply headphone EQ to WAV** to bake the currently enabled correction profile into the export. This includes the correction preamp, enabled filters and listen-match gain; it defaults off.
 
-Outputs support PCM8/16/24 or IEEE float32. For an integer-format overload, choose float32, attenuation, explicit clipping or cancel. A full-file export keeps the final frame; success is reported only after the VS Code host confirms the write, and host-side errors appear in the pane rather than only in a notification. The GIF harness saves the same rendered bytes locally and omits that dialog.
+Outputs support PCM8/16/24 or IEEE float32. For an integer-format overload, choose float32, attenuation, explicit clipping or cancel. A full-file export keeps the final frame; success is reported only after the VS Code host confirms the write, and host-side errors appear in the pane rather than only in a notification.
 
 The single-file view additionally offers Dry/Processed audition of its selected channel/filter chain. The headphone EQ export option applies to the saved WAV. Export channel settings and monitoring channel routing have separate purposes; do not assume listening in Mid/Side changes the saved channel layout.
 
 ## Help and limits
 
-Use the toolbar guide and adjacent keyboard-help button for the current view. Pane settings scroll inside their own dialog. Settings persistence and first-open guides use the VS Code host; browser recordings substitute only this bridge.
+Use the toolbar guide and adjacent keyboard-help button for the current view. Open the settings gear and select **Color Theme** to choose one of five studio palettes. Obsidian Mono is the default. The settings sidebar also has **Filters & Safety** in single-file mode and STFT/view controls in comparison. Settings persistence and first-open guides are managed by the VS Code host.
 
 Decoded PCM is held in memory, so long high-rate stereo files can be expensive. Comparison supports eight tracks. Reopen the panel if an analysis Worker fails. File operations require a trusted workspace.
 

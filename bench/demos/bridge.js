@@ -16,6 +16,7 @@ window.acquireVsCodeApi = () => ({
           type: "compare.files",
           initial: true,
           onboardingSeen: true,
+          uiColorTheme: "emerald",
           files: manifest,
           workerUri: "/dist/comparisonWorker.js",
           loudnessWorkerUri: "/dist/comparisonLoudnessWorker.js",

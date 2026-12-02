@@ -30,7 +30,7 @@ const output = path.resolve(outputArg);
 await fs.mkdir(output, { recursive: true });
 const run = await fs.mkdtemp(path.join(output, "installed-export-"));
 const runtime = await fs.mkdtemp(path.join(editorRuntimeRoot(), "ear-vsix-"));
-const { args: isolation } = editorIsolationPaths(runtime);
+const { profile, args: isolation } = editorIsolationPaths(runtime);
 const fixture = path.join(run, "source-44109.wav");
 const exported = path.join(run, "source-export.wav");
 const rejected = path.join(run, "no-workspace-export.wav");

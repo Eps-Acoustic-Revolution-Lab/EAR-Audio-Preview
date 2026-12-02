@@ -36,12 +36,22 @@ try{
  window.fixture={source,pcm,views};
  });
  await page.waitForFunction(()=>document.querySelector('#descriptors').textContent.includes('1.50 kHz')||document.querySelector('#descriptors').textContent.includes('1500'));
- await page.waitForTimeout(500);
+ // Wait for the meter ballistics to settle, not a fixed number of animation frames.
+ await page.waitForFunction(() => {
+   const rms = document.querySelector('#meter .js-meterRmsL').textContent;
+   const peak = document.querySelector('#meter .js-meterPeakL').textContent;
+   return /-15\.[01]\b/.test(rms) && /-12\.0\b/.test(peak);
+ });
  const initial=await page.evaluate(()=>({rms:document.querySelector('#meter .js-meterRmsL').textContent,peak:document.querySelector('#meter .js-meterPeakL').textContent,descriptors:document.querySelector('#descriptors').textContent,canvases:[...document.querySelectorAll('canvas')].map(c=>({width:c.width,height:c.height})),outsideFont:getComputedStyle(document.querySelector('#outside')).fontSize}));
- assert.match(initial.rms,/-15\.1/);assert.match(initial.peak,/-12\.0/);assert.equal(initial.outsideFont,'14px');
+ assert.match(initial.rms,/-15\.[01]\b/);assert.match(initial.peak,/-12\.0/);assert.equal(initial.outsideFont,'14px');
  const geometry = await page.evaluate(() => ['#meter .levelMeter__canvas', '#stereo canvas', '#spectrum canvas', '#phase canvas'].map(selector => { const c=document.querySelector(selector);return {selector,w:c.width,h:c.height}; }));
  assert.ok(geometry.every(c=>c.w>20&&c.h>50), JSON.stringify(geometry));
+ const clipped = await page.locator('#panel .levelMeter__footerNums').evaluateAll(
+   elements => elements.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent),
+ );
+ assert.deepEqual(clipped, [], 'Composite meter readouts must fit at the documented example width');
  await page.screenshot({path:path.join(out,'six-modules.png'),fullPage:true});
+ await page.locator('#panel').screenshot({path:path.join(out,'sdk-live-panel.png')});
  await page.locator('#panel #liveAnalysisInner').click({button:'right',position:{x:120,y:60}});
  assert.equal(await page.locator('#panel .earContextMenu').count(),1);
  await page.getByRole('menuitem',{name:'Fullscreen',exact:false}).click();

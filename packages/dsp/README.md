@@ -2,9 +2,7 @@
 
 Standalone EAR audio visualization SDK, ESM with TypeScript declarations (no CommonJS `require()` entry). MIT licensed. No VS Code host or player is required.
 
-```sh
-npm install @ear-audio/dsp
-```
+For a source checkout, build and install the SDK from [local tarballs](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/packages/README.md#1-安装).
 
 Import numerical kernels from the main entry, or use individual subpaths such as `@ear-audio/dsp/liveBallistics` and `@ear-audio/dsp/frequencyWeightedRms`. View packages use these subpaths to avoid loading unrelated kernels. FFT helpers include ooura (ISC); its full license is retained in `dist/OOURA-LICENSE.txt`.
 

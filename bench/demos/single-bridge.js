@@ -7,7 +7,8 @@ window.acquireVsCodeApi = () => ({
   async postMessage(message) {
     const d = message.data;
     try {
-      if (message.type === "CONFIG")
+      if (message.type === "CONFIG") {
+        const track = (await (await fetch("/manifest")).json())[0];
         send({
           type: "CONFIG",
           data: {
@@ -15,20 +16,28 @@ window.acquireVsCodeApi = () => ({
             headphoneEq: { bypassed: false, profile: null },
             playerDefault: { initialVolume: 30, enableSpacekeyPlay: true },
             analyzeDefault: {
+              uiColorTheme: "emerald",
               waveformVerticalScale: 0.35,
               spectrogramVisible: true,
               spectrogramVerticalScale: 0.6,
-              frequencyScale: 1,
+              spectrogramAmplitudeLow: -68,
+              maxFrequency: 8000,
               windowSizeIndex: 2,
             },
-            fileExt: "mp3",
-            fileName: "B.mp3",
+            fileExt: track.ext,
+            fileName: track.name,
+            stftWorkerUri: "/dist/stftWorker.js",
+            essentiaWasmUri: "/dist/essentia-wasm.web.wasm",
+            sequenceWorkerUri: "/dist/sequenceWorker.js",
             loudnessWorkletUri: "/dist/loudness.worklet.js",
             onboardingSeen: true,
           },
         });
-      else if (message.type === "DATA") {
-        const response = await fetch(`/audio?track=1&offset=${d.start}`);
+      } else if (message.type === "ERROR") {
+        throw new Error(d.message);
+      } else if (message.type === "DATA") {
+        const response = await fetch(`/audio?track=0&offset=${d.start}`);
+        if (!response.ok) throw new Error(await response.text());
         const samples = await response.arrayBuffer();
         send({
           type: "DATA",
