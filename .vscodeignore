@@ -3,6 +3,7 @@
 .github/**
 .claude/**
 .local-release/**
+local-tests/**
 out/
 src/
 images/

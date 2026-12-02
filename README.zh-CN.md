@@ -10,6 +10,9 @@
     <a href="https://marketplace.visualstudio.com/items?itemName=Eps-Acoustic-Revolution-Lab.ear-audio-preview">
       <img src="https://img.shields.io/visual-studio-marketplace/v/Eps-Acoustic-Revolution-Lab.ear-audio-preview?style=for-the-badge&label=VS%20Marketplace&color=007ACC&logo=visual-studio-code" alt="Marketplace" />
     </a>
+    <a href="https://open-vsx.org/extension/Eps-Acoustic-Revolution-Lab/ear-audio-preview">
+      <img src="https://img.shields.io/open-vsx/v/Eps-Acoustic-Revolution-Lab/ear-audio-preview?style=for-the-badge&label=Open%20VSX&color=C160EF&logo=eclipseide" alt="Open VSX" />
+    </a>
     <a href="https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/actions/workflows/ci.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/ci.yml?style=for-the-badge&label=CI%20Build&logo=github" alt="CI" />
     </a>
@@ -57,10 +60,12 @@
 
 ### 1. 安装插件
 
-在编辑器扩展面板搜索 **`EAR Audio Preview`**，或通过终端直接安装：
+在编辑器扩展面板搜索 **`EAR Audio Preview`**（已同步上架 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Eps-Acoustic-Revolution-Lab.ear-audio-preview) 与 [Open VSX Registry](https://open-vsx.org/extension/Eps-Acoustic-Revolution-Lab/ear-audio-preview)），或通过终端直接安装：
 
 ```sh
 code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
+# 或用于基于 Open VSX 的编辑器（如 VSCodium / Cursor）
+codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 ```
 
 ### 2. 一分钟上手
@@ -107,10 +112,10 @@ code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <!-- release:zh:start -->
 ## v0.7.1 更新
 
-- **五套低饱和度工作室配色主题。** 设置面板新增可视化的 `Color Theme` 选择器，内置 **Obsidian Mono（默认，黑底冷白光）**、**Mineral Emerald（矿物绿）**、**Warm Phosphor（暖琥珀）**、**Glacial Slate（冰川蓝灰）** 与 **Warm Clay（陶土灰红）** 五套克制色系，全域联动 CSS 控件与 Canvas/WebGL 仪表并持久化保存。
-- **直操式 Transport 监听仪表。** 用无外圈文字的 180° 圆角点阵极坐标声场（搭配独立 `⇄` 反相开关与播放音量径向扩散脉动）和直操五段分频滤波器取代平铺按钮行，分频点阵实时映射 Live Spec 对数频谱能量；光标悬停任意交互区域时，右上角状态指示器即时预览对应功能。
-- **全画布 Curve Correction 与可视化设置面板。** 耳机 EQ 升级为全画布 FabFilter 风格交互界面，支持预设虚线实时预览、滚轮调 Q 与像素波纹切换反馈；设置面板移除大段下拉框堆砌，改为可拖拽 Butterworth 高低通曲线、峰值保护限幅条与 STFT/Live Spec 统一可视化预览。
-- **像素波浪电平表、全屏水位加载与新版图标。** 电平表升级为 4×4 px 流体像素波浪，加载过程改为全屏像素水位上涨并收敛至左下悬浮球，全面清除点阵背景上的裸文字干扰，并更新了扩展图标（`ear_audio.png`）。
+- **五套低饱和度工作室配色主题。** 设置面板新增可视化的 `Color Theme` 选择器，内置 **Obsidian Mono（默认，黑底冷白光）**、**Mineral Emerald（矿物绿）**、**Warm Phosphor（暖琥珀）**、**Glacial Slate（冰川蓝灰）** 与 **Warm Clay（陶土灰红）** 五套克制色系，单/多视图全域联动 CSS 控件与 Canvas/WebGL 仪表并持久化保存。
+- **直操式 Transport、设置与导出控制台。** 用无外圈文字的 180° 点阵极坐标声场与实时频谱映射五段分频器取代平铺按钮行，设置与 `Edit & Export` 统一升级为可拖拽 Butterworth 高低通曲线、峰值保护限幅条，以及内置点阵交互区段条（`RegionTrimVisual`）的紧凑左右双栏导出工作台。
+- **全画布 Curve Correction 与多视图全面统一。** 耳机 EQ 升级为全画布 FabFilter 风格交互界面（支持预设虚线实时预览与滚轮调 Q），多文件对比视图（含重叠着色实时频谱/相位相关、点阵 Polar 模式、侧栏设置、引导与统一状态变化动效）全面对齐单视图美学。
+- **自适应像素涟漪加载、默认 Hybrid 频标与新版图标。** 本地快速加载以流畅像素涟漪直接入场（耗时加载自动切换水位上涨动画），全插件所有视图默认 Frequency Scale 统一设为 **Hybrid**，电平表升级为 4×4 px 流体像素波浪，并更新了扩展图标（`ear_audio.png`）。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)

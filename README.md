@@ -11,6 +11,9 @@
     <a href="https://marketplace.visualstudio.com/items?itemName=Eps-Acoustic-Revolution-Lab.ear-audio-preview">
       <img src="https://img.shields.io/visual-studio-marketplace/v/Eps-Acoustic-Revolution-Lab.ear-audio-preview?style=for-the-badge&label=VS%20Marketplace&color=007ACC&logo=visual-studio-code" alt="Marketplace" />
     </a>
+    <a href="https://open-vsx.org/extension/Eps-Acoustic-Revolution-Lab/ear-audio-preview">
+      <img src="https://img.shields.io/open-vsx/v/Eps-Acoustic-Revolution-Lab/ear-audio-preview?style=for-the-badge&label=Open%20VSX&color=C160EF&logo=eclipseide" alt="Open VSX" />
+    </a>
     <a href="https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/actions/workflows/ci.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/ci.yml?style=for-the-badge&label=CI%20Build&logo=github" alt="CI" />
     </a>
@@ -58,11 +61,12 @@
 
 ### 1. Installation
 
-Search for **`EAR Audio Preview`** in your editor's Extensions panel, or install instantly via CLI:
+Search for **`EAR Audio Preview`** in your editor's Extensions panel (available on both [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Eps-Acoustic-Revolution-Lab.ear-audio-preview) and [Open VSX Registry](https://open-vsx.org/extension/Eps-Acoustic-Revolution-Lab/ear-audio-preview)), or install instantly via CLI:
 
 ```sh
 code --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
-
+# or for Open VSX-based editors (e.g. VSCodium / Cursor)
+codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 ```
 
 ### 2. Master EAR in 60 Seconds
@@ -110,10 +114,10 @@ Seamlessly transition from casual playback to rigorous broadcast-grade diagnosti
 <!-- release:en:start -->
 ## What's new in v0.7.1
 
-- **Curated low-saturation studio themes.** Added a visual `Color Theme` picker in Settings with five restrained dark palettes — **Obsidian Mono** (matte black + cool white glow, default), **Mineral Emerald**, **Warm Phosphor**, **Glacial Slate**, and **Warm Clay** — applied consistently across CSS controls and Canvas/WebGL instruments and persisted across sessions.
-- **Direct-manipulation Transport monitoring instruments.** Replaced rows of mode and band buttons with a text-free 180° rounded-pixel polar stereo stage (with a dedicated `⇄` reverse toggle and radial playback volume-envelope pulse) and a 5-band bandpass crossover deck whose pixel matrix animates directly with the live log-frequency spectrum. Hovering any interactive zone previews its target function in the top-right status readout.
-- **Full-canvas Curve Correction & interactive Settings visuals.** Redesigned Headphone EQ into a full-canvas FabFilter-style workspace with live dashed curve preview, scroll-wheel Q adjustment, and quantized pixel-ripple feedback. Replaced stacked dropdown walls in Settings with interactive visual diagrams (draggable Butterworth HPF/LPF transfer curve, Hearing Protection ceiling meter, and unified STFT/Live Spec previews).
-- **Fluid pixel-wave metering, viewport loader & refreshed emblem.** Upgraded the level meter to a 4×4 px fluid pixel wave, replaced the loading spinner with a full-viewport rising pixel-wave loader that converges into the floating control orb, enforced solid dark plates behind text near dot-matrix surfaces, and updated the extension icon (`ear_audio.png`).
+- **Curated low-saturation studio themes.** Added a visual `Color Theme` picker in Settings with five restrained dark palettes — **Obsidian Mono** (matte black + cool white glow, default), **Mineral Emerald**, **Warm Phosphor**, **Glacial Slate**, and **Warm Clay** — applied consistently across single-file and comparison CSS controls and Canvas/WebGL instruments and persisted across sessions.
+- **Direct-manipulation Transport, Settings & Export cockpits.** Replaced button/dropdown walls with text-free 180° polar stereo and live-spectrum bandpass instruments, interactive Butterworth HPF/LPF transfer curves, Hearing Protection ceiling bars, and a compact flat left–right `Edit & Export` cockpit featuring a shared dot-matrix `RegionTrimVisual` trim bar.
+- **Full-canvas Curve Correction & unified Comparison experience.** Redesigned Headphone EQ into a full-canvas FabFilter-style workspace with live dashed curve preview and scroll-wheel Q adjustment, and unified Multi-File Comparison views (including overlap-tinted live spectra, dot-matrix Polar modes, sidebar Settings, and onboarding tour) with the same dot-matrix visual and motion language.
+- **Adaptive ripple loading, Hybrid default scale & refreshed emblem.** Fast local files enter with a smooth quantized `PixelMatrixRipple` transition (reserving the rising pixel-wave loader for longer loads), set default `Frequency Scale` to **Hybrid** across all views, upgraded the level meter to a 4×4 px fluid pixel wave, and refreshed the extension icon (`ear_audio.png`).
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
