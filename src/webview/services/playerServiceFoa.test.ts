@@ -495,6 +495,25 @@ describe("FOA program routing", () => {
     expect(rig.player.foaRoute?.stage).toBe("stereo");
   });
 
+  test("crossover edits leave the decoded FOA stereo path connected", () => {
+    rig = makeRig(4);
+    enableFoa(rig, "stereo");
+    rig.analyzeSettings.monitorBandSoloMask = 1 << 2;
+    rig.player.play();
+    const edges = rig.edges();
+    const createFilter = jest.spyOn(rig.context, "createBiquadFilter");
+    const route = rig.player.foaRoute;
+
+    rig.analyzeSettings.monitorBandEdgesHz = [20, 60, 400, 1000, 5000, 23808];
+
+    expect(createFilter).not.toHaveBeenCalled();
+    expect(rig.edges()).toEqual(edges);
+    expect(rig.player.foaRoute).toBe(route);
+    expect(rig.graphs).toHaveLength(1);
+    expect(rig.sources).toHaveLength(1);
+    expect(rig.sources[0].stop).not.toHaveBeenCalled();
+  });
+
   test("an EQ chain head stays ahead of the monitor's output, not behind it", () => {
     rig = makeRig(4);
     rig.player.play();

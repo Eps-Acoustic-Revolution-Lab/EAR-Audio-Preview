@@ -194,6 +194,7 @@ describe("liveMonitoringBarComponent", () => {
   test("envelope source lifecycle wakes when active and playing, sleeps on deactivate", () => {
     let playing = false;
     let reads = 0;
+    const reset = jest.fn();
     let playingCb: (() => void) | null = null;
     const mount = document.createElement("div");
     mount.id = "transportEnvelopeMount";
@@ -214,6 +215,7 @@ describe("liveMonitoringBarComponent", () => {
             spectrum: new Float32Array(48).fill(0.6),
           };
         },
+        reset,
         subscribePlaying: (cb) => {
           playingCb = cb;
           return () => {
@@ -229,10 +231,15 @@ describe("liveMonitoringBarComponent", () => {
       playingCb?.();
       expect(reads).toBeGreaterThan(readsWhenPaused);
       localBar.setActive(false);
+      expect(reset).toHaveBeenCalledTimes(1);
+      const readsWhenClosed = reads;
+      playingCb?.();
+      expect(reads).toBe(readsWhenClosed);
     } finally {
       localBar.dispose();
       mount.remove();
     }
+    expect(playingCb).toBeNull();
   });
 
   test("clicking directly inside a band on the band canvas toggles solo mask", () => {
@@ -366,6 +373,10 @@ describe("liveMonitoringBarComponent", () => {
 
     expect(analyzeSettingsService.monitorBandEdgesHz[2]).toBeGreaterThan(340);
     expect(analyzeSettingsService.monitorBandEdgesHz[2]).toBeLessThan(460);
+    expect(
+      document.querySelectorAll<HTMLInputElement>(".js-lm-edge")[2]
+        .valueAsNumber,
+    ).toBe(analyzeSettingsService.monitorBandEdgesHz[2]);
     expect(resetEdgesBtn.hidden).toBe(false);
 
     // Clicking EDGES reset restores default edges
@@ -375,6 +386,41 @@ describe("liveMonitoringBarComponent", () => {
       0,
     );
     expect(resetEdgesBtn.hidden).toBe(true);
+  });
+
+  test("six labelled edge inputs accept exact Hz from the keyboard, clamp and reset", () => {
+    const inputs = Array.from(
+      document.querySelectorAll<HTMLInputElement>(".js-lm-edge"),
+    );
+    expect(inputs).toHaveLength(6);
+    expect(
+      new Set(inputs.map((input) => input.getAttribute("aria-label"))).size,
+    ).toBe(6);
+    const reset =
+      document.querySelector<HTMLButtonElement>(".js-lm-edges-reset");
+    const original = [...analyzeSettingsService.monitorBandEdgesHz];
+    const edit = inputs[2];
+    edit.focus();
+    edit.value = "240.5";
+    edit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(analyzeSettingsService.monitorBandEdgesHz).toEqual([
+      ...original.slice(0, 2),
+      240.5,
+      ...original.slice(3),
+    ]);
+    expect(reset.hidden).toBe(false);
+
+    edit.value = "999999";
+    edit.dispatchEvent(new Event("change"));
+    expect(edit.valueAsNumber).toBe(Number(edit.max));
+    const clamped = edit.value;
+    edit.value = "";
+    edit.dispatchEvent(new Event("change"));
+    expect(edit.value).toBe(clamped);
+
+    click(reset);
+    expect(inputs.map((input) => input.valueAsNumber)).toEqual(original);
+    expect(reset.hidden).toBe(true);
   });
 });
 

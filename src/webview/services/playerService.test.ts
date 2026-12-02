@@ -295,6 +295,65 @@ describe("live routing transitions", () => {
     expect(sources[0].stop).not.toHaveBeenCalled();
   });
 
+  test("crossover changes retune both sides of adjacent solo bands without rewiring or seeking", () => {
+    player.setPlaybackPosition(2);
+    player.play();
+    const createFilter = jest.spyOn(context, "createBiquadFilter");
+    settings.monitorBandSoloMask = 0b00110;
+    const filters = createFilter.mock.results.map(({ value }) => value);
+    expect(filters).toHaveLength(16);
+    const wiredOutput = [...outputConnections];
+    jest.mocked(output.connect).mockClear();
+    jest.mocked(output.disconnect).mockClear();
+
+    settings.monitorBandEdgesHz = [20, 60, 360, 1200, 5000, 22050];
+
+    expect(createFilter).toHaveBeenCalledTimes(16);
+    const band = (lo: number, hi: number) => [
+      ["highpass", lo],
+      ["highpass", lo],
+      ["lowpass", hi],
+      ["lowpass", hi],
+    ];
+    expect(
+      filters.map((filter) => [filter.type, filter.frequency.value]),
+    ).toEqual([
+      ...band(60, 360),
+      ...band(60, 360),
+      ...band(360, 1200),
+      ...band(360, 1200),
+    ]);
+    expect(filters.every((filter) => filter.Q.value === Math.SQRT1_2)).toBe(
+      true,
+    );
+    expect([...outputConnections]).toEqual(wiredOutput);
+    expect(output.connect).not.toHaveBeenCalled();
+    expect(output.disconnect).not.toHaveBeenCalled();
+    expect(player.playbackPosition).toBe(2);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].stop).not.toHaveBeenCalled();
+  });
+
+  test("edge changes while bypassed create no limbs, and collapsed edges can recover with the same filters", () => {
+    player.play();
+    const createFilter = jest.spyOn(context, "createBiquadFilter");
+    for (const mask of [0, 31]) {
+      settings.monitorBandSoloMask = mask;
+      settings.monitorBandEdgesHz = [20, 60, 300 + mask, 900, 5000, 22050];
+      expect(outputConnections.has(context.destination)).toBe(true);
+    }
+    expect(createFilter).not.toHaveBeenCalled();
+
+    settings.monitorBandSoloMask = 1 << 4;
+    const bandInput = [...outputConnections][0];
+    settings.monitorBandEdgesHz = [20, 60, 300, 900, 22050, 22050];
+    expect(outputConnections.has(bandInput)).toBe(false);
+    settings.monitorBandEdgesHz = [20, 60, 300, 900, 5000, 22050];
+    expect(createFilter).toHaveBeenCalledTimes(8);
+    expect(createFilter.mock.results[0].value.frequency.value).toBe(5000);
+    expect(sources).toHaveLength(1);
+  });
+
   test("idle routing changes never create or start a playback source", () => {
     settings.showLiveAnalysis = true;
     settings.showLiveAnalysis = false;

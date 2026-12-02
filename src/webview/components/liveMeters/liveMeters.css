@@ -1148,6 +1148,43 @@ button.workspacePane__tab:focus {
   touch-action: none;
 }
 
+.lmBandDeck__edges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
+  gap: 4px;
+}
+
+.lmBandDeck__edges .lmBandDeck__edge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-secondary);
+  font: var(--text-micro) var(--font-mono);
+}
+
+.lmBandDeck__edges input.lmBandDeck__edgeInput[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: center;
+  appearance: textfield;
+}
+
+.lmBandDeck__edgeInput::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.lmBandDeck__edgeInput:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lmStage__swapIcon {
     transition: none;

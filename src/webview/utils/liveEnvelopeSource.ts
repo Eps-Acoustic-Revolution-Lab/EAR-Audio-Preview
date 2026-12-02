@@ -1,5 +1,5 @@
 /**
- * Lightweight, allocation-free playback volume envelope + log-spectrum reader
+ * Buffer-reusing playback volume envelope + log-spectrum reader
  * for indicative visual meters (the Transport polar dot-matrix fan & bandpass
  * live spectrum matrix).
  */
@@ -22,6 +22,8 @@ export interface LiveMonitoringEnvelope {
 
 export interface LiveMonitoringEnvelopeSource {
   getEnvelope(): LiveMonitoringEnvelope | null;
+  /** Discard cached readings when the monitor stops polling. */
+  reset?(): void;
   /** Subscribe to play/pause state transitions so listeners sleep when paused. */
   subscribePlaying?(cb: () => void): () => void;
 }
@@ -45,12 +47,13 @@ const SPEC_DB_FLOOR = -82;
 const SPEC_DB_RANGE = 74; // maps -82 dB .. -8 dB cleanly into [0..1]
 const SPEC_MIN_HZ = 10;
 
-function rmsToNormalized(buf: Float32Array, len: number): number {
+function rmsToNormalized(buf: Float32Array, start: number): number {
+  const len = buf.length - start;
   if (len <= 0) {
     return 0;
   }
   let sumSq = 0;
-  for (let i = 0; i < len; i++) {
+  for (let i = start; i < buf.length; i++) {
     const s = buf[i];
     sumSq += s * s;
   }
@@ -70,6 +73,9 @@ function dbToSpectrumNorm(db: number): number {
 }
 
 const TAIL_WINDOW = 256;
+// Canvas smoothing runs at display rate, independently of the analyser reads.
+const ENVELOPE_INTERVAL_MS = 1000 / 30;
+const SPECTRUM_INTERVAL_MS = 1000 / 20;
 
 export function createAnalyserEnvelopeSource(
   getAnalysers: () => AnalyserPair | null | undefined,
@@ -81,41 +87,73 @@ export function createAnalyserEnvelopeSource(
   let freqR = new Float32Array(0);
   const spectrumOut = new Float32Array(LIVE_SPECTRUM_COLUMNS);
 
+  let lastLeft: EnvelopeAnalyserLike | null = null;
+  let lastRight: EnvelopeAnalyserLike | null = null;
+  let lastSizeL = 0;
+  let lastSizeR = 0;
+  let lastRmsMs = -Infinity;
+  let lastSpectrumMs = -Infinity;
+  let left = 0;
+  let right = 0;
+  let spectrumMaxHz: number | undefined;
+
+  const reset = () => {
+    lastLeft = null;
+    lastRight = null;
+    lastRmsMs = lastSpectrumMs = -Infinity;
+  };
+
+  const readRms = (node: EnvelopeAnalyserLike): number => {
+    if (typeof node.getFloatTimeDomainData !== "function") {
+      return 0;
+    }
+    const size = Math.max(1, node.fftSize || TAIL_WINDOW);
+    if (scratch.length !== size) {
+      scratch = new Float32Array(size);
+    }
+    // A short destination would read the oldest samples in the FFT window.
+    node.getFloatTimeDomainData(scratch);
+    return rmsToNormalized(scratch, Math.max(0, size - TAIL_WINDOW));
+  };
+
   return {
     getEnvelope(): LiveMonitoringEnvelope | null {
-      const playing = isPlaying();
-      if (!playing) {
+      if (!isPlaying()) {
+        reset();
         return { left: 0, right: 0, playing: false };
       }
       const pair = getAnalysers();
-      if (!pair || !pair.left || !pair.right) {
-        // No live analyser graph active (e.g. meters & hearing protection off):
-        // return null so the polar/bandpass visuals preserve their resting state without spinning rAF.
+      if (!pair?.left || !pair.right) {
+        reset();
         return null;
       }
-      const readRms = (node: EnvelopeAnalyserLike): number => {
-        if (typeof node.getFloatTimeDomainData !== "function") {
-          return 0;
-        }
-        const size = Math.max(1, node.fftSize || TAIL_WINDOW);
-        if (scratch.length !== size) {
-          scratch = new Float32Array(size);
-        }
-        node.getFloatTimeDomainData(scratch);
-        const start = Math.max(0, size - TAIL_WINDOW);
-        const tail = start > 0 ? scratch.subarray(start, size) : scratch;
-        return rmsToNormalized(tail, tail.length);
-      };
+      const now = performance.now();
+      if (
+        pair.left !== lastLeft ||
+        pair.right !== lastRight ||
+        pair.left.fftSize !== lastSizeL ||
+        pair.right.fftSize !== lastSizeR
+      ) {
+        lastLeft = pair.left;
+        lastRight = pair.right;
+        lastSizeL = pair.left.fftSize;
+        lastSizeR = pair.right.fftSize;
+        lastRmsMs = lastSpectrumMs = -Infinity;
+      }
+      if (now - lastRmsMs >= ENVELOPE_INTERVAL_MS) {
+        left = readRms(pair.left);
+        right = readRms(pair.right);
+        lastRmsMs = now;
+      }
 
-      let spectrum: Float32Array | undefined;
-      let spectrumMaxHz: number | undefined;
       const binCount =
         pair.left.frequencyBinCount ?? Math.floor((pair.left.fftSize || 0) / 2);
-      if (
+      const supportsSpectrum =
         binCount > 1 &&
         typeof pair.left.getFloatFrequencyData === "function" &&
-        typeof pair.right.getFloatFrequencyData === "function"
-      ) {
+        typeof pair.right.getFloatFrequencyData === "function";
+      if (supportsSpectrum && now - lastSpectrumMs >= SPECTRUM_INTERVAL_MS) {
+        lastSpectrumMs = now;
         if (freqL.length !== binCount) {
           freqL = new Float32Array(binCount);
           freqR = new Float32Array(binCount);
@@ -180,18 +218,18 @@ export function createAnalyserEnvelopeSource(
           }
           spectrumOut[col] = dbToSpectrumNorm(peakDb);
         }
-        spectrum = spectrumOut;
         spectrumMaxHz = axisNyq;
       }
 
       return {
-        left: readRms(pair.left),
-        right: readRms(pair.right),
+        left,
+        right,
         playing: true,
-        spectrum,
-        spectrumMaxHz,
+        spectrum: supportsSpectrum ? spectrumOut : undefined,
+        spectrumMaxHz: supportsSpectrum ? spectrumMaxHz : undefined,
       };
     },
+    reset,
     subscribePlaying,
   };
 }

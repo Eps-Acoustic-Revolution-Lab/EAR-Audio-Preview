@@ -3,11 +3,12 @@ import Service from "../service";
 import PlayerSettingsService from "./playerSettingsService";
 import AnalyzeSettingsService from "./analyzeSettingsService";
 import {
-  monitorBandMaskAll,
+  monitorBandCount,
   monitoringGainsForMode,
   sanitizeMonitorBandEdges,
   populationCountBits,
 } from "../utils/liveMonitoring";
+import { MonitorBandFilterBranch } from "../utils/monitorBandFilterBranch";
 import {
   LoudnessWorkletNode,
   type LoudnessMeasurements,
@@ -382,7 +383,7 @@ export default class PlayerService extends Service implements ISeekTransport {
 
     this._analyzeSettingsService.addEventListener(
       EventType.AS_UPDATE_MONITOR_BAND_EDGES,
-      onLiveToggle,
+      () => this._retuneMonitorBands(),
     );
     this._analyzeSettingsService.addEventListener(
       EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
@@ -540,7 +541,17 @@ export default class PlayerService extends Service implements ISeekTransport {
 
   // ─── Private graph helpers ─────────────────────────────────────────────────
 
-  private _monitorBandNodes: AudioNode[] = [];
+  private readonly _monitorBandBranches = new Map<
+    number,
+    [MonitorBandFilterBranch, MonitorBandFilterBranch]
+  >();
+  private _monitorBandMask = 0;
+  private _monitorBandRouting: {
+    validMask: number;
+    input: ChannelSplitterNode;
+    output: ChannelMergerNode;
+    sums: [GainNode, GainNode];
+  } | null = null;
 
   // ─── FOA monitor helpers ───────────────────────────────────────────────────
 
@@ -1246,121 +1257,133 @@ export default class PlayerService extends Service implements ISeekTransport {
     this._applyMonitoringGains();
   }
 
-  private _teardownMonitorBandChain(): void {
-    for (const n of [...this._monitorBandNodes].reverse()) {
-      try {
-        (n as AudioNode).disconnect();
-      } catch {
-        /* ok */
+  private _disconnectMonitorBandRouting(): void {
+    const routing = this._monitorBandRouting;
+    if (!routing) {
+      return;
+    }
+    routing.input.disconnect();
+    routing.output.disconnect();
+    for (const sum of routing.sums) {
+      sum.disconnect();
+    }
+    for (const branches of this._monitorBandBranches.values()) {
+      for (const branch of branches) {
+        branch.output.disconnect();
       }
     }
-    this._monitorBandNodes = [];
+    this._monitorBandRouting = null;
   }
 
-  /**
-   * Sum of band-pass limbs per channel between gainNode and downstream live chain.
-   * Each band uses two cascaded Butterworth SOS per edge (~4th-order rolloff vs 12 dB/oct
-   * single biquads) for moderate adjacent-band bleed reduction without extreme resonances.
-   * `gain → split stereo → Σ(HPᵢ²·LPᵢ²) → merger` (per channel).
-   */
-  private _buildMonitorBandStereoMerger(): ChannelMergerNode | null {
-    const ctx = this._audioContext;
-    const edges = sanitizeMonitorBandEdges(
-      [...this._analyzeSettingsService.monitorBandEdgesHz],
+  private _teardownMonitorBandChain(): void {
+    this._disconnectMonitorBandRouting();
+    for (const branches of this._monitorBandBranches.values()) {
+      for (const branch of branches) {
+        branch.dispose();
+      }
+    }
+    this._monitorBandBranches.clear();
+    this._monitorBandMask = 0;
+  }
+
+  private _monitorBandEdges(): number[] {
+    return sanitizeMonitorBandEdges(
+      this._analyzeSettingsService.monitorBandEdgesHz,
       this.sampleRate,
     );
-    const mask =
-      this._analyzeSettingsService.monitorBandSoloMask & monitorBandMaskAll;
-    const activeBandCount = populationCountBits(mask);
+  }
 
-    const splitIn = ctx.createChannelSplitter(2);
-    const mergeStereo = ctx.createChannelMerger(2);
-    const sumL = ctx.createGain();
-    const sumR = ctx.createGain();
-    const normalizedGain = activeBandCount > 0 ? 1 / activeBandCount : 1;
-    sumL.gain.value = normalizedGain;
-    sumR.gain.value = normalizedGain;
-    this._monitorBandNodes.push(splitIn, mergeStereo, sumL, sumR);
-
-    let anyBand = false;
-    for (let band = 0; band < 5; band++) {
-      if (((mask >> band) & 1) === 0) {
-        continue;
+  private _validMonitorBandMask(edges: readonly number[]): number {
+    let mask = 0;
+    for (const band of this._monitorBandBranches.keys()) {
+      if (edges[band + 1] - edges[band] > 0.5) {
+        mask |= 1 << band;
       }
-      const lo = edges[band];
-      const hi = edges[band + 1];
-      if (!(lo < hi && hi - lo > 0.5)) {
-        continue;
-      }
-
-      const hpL1 = ctx.createBiquadFilter();
-      hpL1.type = "highpass";
-      hpL1.Q.value = Math.SQRT1_2;
-      hpL1.frequency.value = lo;
-      const hpL2 = ctx.createBiquadFilter();
-      hpL2.type = "highpass";
-      hpL2.Q.value = Math.SQRT1_2;
-      hpL2.frequency.value = lo;
-      const lpL1 = ctx.createBiquadFilter();
-      lpL1.type = "lowpass";
-      lpL1.Q.value = Math.SQRT1_2;
-      lpL1.frequency.value = hi;
-      const lpL2 = ctx.createBiquadFilter();
-      lpL2.type = "lowpass";
-      lpL2.Q.value = Math.SQRT1_2;
-      lpL2.frequency.value = hi;
-
-      const hpR1 = ctx.createBiquadFilter();
-      hpR1.type = "highpass";
-      hpR1.Q.value = Math.SQRT1_2;
-      hpR1.frequency.value = lo;
-      const hpR2 = ctx.createBiquadFilter();
-      hpR2.type = "highpass";
-      hpR2.Q.value = Math.SQRT1_2;
-      hpR2.frequency.value = lo;
-      const lpR1 = ctx.createBiquadFilter();
-      lpR1.type = "lowpass";
-      lpR1.Q.value = Math.SQRT1_2;
-      lpR1.frequency.value = hi;
-      const lpR2 = ctx.createBiquadFilter();
-      lpR2.type = "lowpass";
-      lpR2.Q.value = Math.SQRT1_2;
-      lpR2.frequency.value = hi;
-
-      splitIn.connect(hpL1, 0, 0);
-      hpL1.connect(hpL2);
-      hpL2.connect(lpL1);
-      lpL1.connect(lpL2);
-      lpL2.connect(sumL);
-
-      splitIn.connect(hpR1, 1, 0);
-      hpR1.connect(hpR2);
-      hpR2.connect(lpR1);
-      lpR1.connect(lpR2);
-      lpR2.connect(sumR);
-
-      this._monitorBandNodes.push(
-        hpL1,
-        hpL2,
-        lpL1,
-        lpL2,
-        hpR1,
-        hpR2,
-        lpR1,
-        lpR2,
-      );
-      anyBand = true;
     }
+    return mask;
+  }
 
-    if (!anyBand) {
+  private _retuneMonitorBands(): void {
+    if (this._monitorBandBranches.size === 0) {
+      return;
+    }
+    const edges = this._monitorBandEdges();
+    this._setMonitorBandFrequencies(edges);
+    if (
+      this._isPlaying &&
+      this._validMonitorBandMask(edges) !==
+        (this._monitorBandRouting?.validMask ?? 0)
+    ) {
+      this._refreshLiveRouting();
+    }
+  }
+
+  private _setMonitorBandFrequencies(edges: readonly number[]): void {
+    for (const [band, branches] of this._monitorBandBranches) {
+      for (const branch of branches) {
+        branch.setEdges(edges[band], edges[band + 1]);
+      }
+    }
+  }
+
+  /** gain → split stereo → sum of valid bandpass limbs per channel → merge. */
+  private _connectMonitorBands(): AudioNode {
+    if (this._analyzeSettingsService.monitorBandBypassActive()) {
       this._teardownMonitorBandChain();
-      return null;
+      return this._gainNode;
     }
 
-    sumL.connect(mergeStereo, 0, 0);
-    sumR.connect(mergeStereo, 0, 1);
-    this._gainNode.connect(splitIn);
-    return mergeStereo;
+    const ctx = this._audioContext;
+    const mask = this._analyzeSettingsService.monitorBandSoloMask;
+    const edges = this._monitorBandEdges();
+    if (mask !== this._monitorBandMask) {
+      this._teardownMonitorBandChain();
+      for (let band = 0; band < monitorBandCount; band++) {
+        if (mask & (1 << band)) {
+          const lo = edges[band];
+          const hi = edges[band + 1];
+          this._monitorBandBranches.set(band, [
+            new MonitorBandFilterBranch(ctx, lo, hi),
+            new MonitorBandFilterBranch(ctx, lo, hi),
+          ]);
+        }
+      }
+      this._monitorBandMask = mask;
+    } else {
+      this._setMonitorBandFrequencies(edges);
+    }
+
+    // Restored/externally supplied edges can collapse at Nyquist. Keep their
+    // filter nodes, but keep invalid limbs out of the sum and bypass if none remain.
+    const validMask = this._validMonitorBandMask(edges);
+    if (validMask !== (this._monitorBandRouting?.validMask ?? 0)) {
+      this._disconnectMonitorBandRouting();
+      if (validMask !== 0) {
+        const input = ctx.createChannelSplitter(2);
+        const output = ctx.createChannelMerger(2);
+        const sums: [GainNode, GainNode] = [ctx.createGain(), ctx.createGain()];
+        const normalizedGain = 1 / populationCountBits(mask);
+        sums.forEach((sum, channel) => {
+          sum.gain.value = normalizedGain;
+          sum.connect(output, 0, channel);
+        });
+        for (const [band, branches] of this._monitorBandBranches) {
+          if (validMask & (1 << band)) {
+            branches.forEach((branch, channel) => {
+              input.connect(branch.input, channel);
+              branch.output.connect(sums[channel]);
+            });
+          }
+        }
+        this._monitorBandRouting = { validMask, input, output, sums };
+      }
+    }
+
+    if (!this._monitorBandRouting) {
+      return this._gainNode;
+    }
+    this._gainNode.connect(this._monitorBandRouting.input);
+    return this._monitorBandRouting.output;
   }
 
   private _destroyLiveGraph(): void {
@@ -1483,21 +1506,14 @@ export default class PlayerService extends Service implements ISeekTransport {
       return;
     }
     const generation = ++this._gainConnectGeneration;
-    this._teardownMonitorBandChain();
+    this._monitorBandRouting?.output.disconnect();
     try {
       this._gainNode.disconnect();
     } catch {
       /* ok */
     }
 
-    const bypassBands = this._analyzeSettingsService.monitorBandBypassActive();
-    let upstream: AudioNode = this._gainNode;
-    if (!bypassBands) {
-      const merged = this._buildMonitorBandStereoMerger();
-      if (merged) {
-        upstream = merged;
-      }
-    }
+    const upstream = this._connectMonitorBands();
 
     if (this._loudnessWorklet) {
       upstream.connect(this._loudnessWorklet);
@@ -1593,6 +1609,7 @@ export default class PlayerService extends Service implements ISeekTransport {
       }
     }
 
+    this._teardownMonitorBandChain();
     this._connectGainOutput();
 
     // create audioBufferSourceNode every time,
@@ -1849,6 +1866,7 @@ export default class PlayerService extends Service implements ISeekTransport {
     // A paused session keeps no source to publish a route for, so the worklet
     // is retired explicitly: its port must not deliver into a disposed service.
     this._retireLoudnessWorklet();
+    this._teardownMonitorBandChain();
     // Release live rendering threads. A finished offline render has already
     // closed its context, so another close would reject.
     if (this._audioContext.state !== "closed") {

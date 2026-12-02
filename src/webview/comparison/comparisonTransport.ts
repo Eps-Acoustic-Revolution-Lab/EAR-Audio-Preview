@@ -4,11 +4,14 @@ import { ComparisonSession } from "./comparisonSession";
 import type { ITransport } from "../services/transportInterface";
 import {
   monitoringGainsForMode,
+  monitorBandCount,
+  monitorBandMaskAll,
   monitorBandSoloBypassActive,
   sanitizeMonitorBandEdges,
   populationCountBits,
   type LiveMonitoringMode,
 } from "../utils/liveMonitoring";
+import { MonitorBandFilterBranch } from "../utils/monitorBandFilterBranch";
 
 interface PlayingSource {
   source: AudioBufferSourceNode;
@@ -40,7 +43,8 @@ export class ComparisonTransport extends EventTarget implements ITransport {
   public loop = false;
   public bandMask = 0;
   private _bandEdgesHz?: number[];
-  private _bandNodes: AudioNode[] = [];
+  private readonly _bandBranches = new Map<number, MonitorBandFilterBranch>();
+  private _bandSum: GainNode | null = null;
   private _eqNodes: AudioNode[] = [];
   private _eqSettings: HeadphoneEqSettingsService | null = null;
   private readonly _onChange = (event: Event) => {
@@ -149,36 +153,23 @@ export class ComparisonTransport extends EventTarget implements ITransport {
       tail.connect(this._lpf);
       tail = this._lpf;
     }
-    disposeEqNodes(this._bandNodes);
-    this._bandNodes = [];
+    this._disposeBands();
     if (!monitorBandSoloBypassActive(this.bandMask)) {
       const sum = this.context.createGain();
       sum.gain.value = 1 / populationCountBits(this.bandMask);
-      this._bandNodes.push(sum);
-      const edges = sanitizeMonitorBandEdges(
-        this._bandEdgesHz,
-        this.context.sampleRate,
-      );
-      for (let i = 0; i < 5; i++) {
-        if (!(this.bandMask & (1 << i))) {
-          continue;
+      this._bandSum = sum;
+      const edges = this._getBandEdges();
+      for (let i = 0; i < monitorBandCount; i++) {
+        if (this.bandMask & (1 << i)) {
+          const branch = new MonitorBandFilterBranch(
+            this.context,
+            edges[i],
+            edges[i + 1],
+          );
+          tail.connect(branch.input);
+          branch.output.connect(sum);
+          this._bandBranches.set(i, branch);
         }
-        let branch = tail;
-        for (const [type, hz] of [
-          ["highpass", edges[i]],
-          ["highpass", edges[i]],
-          ["lowpass", edges[i + 1]],
-          ["lowpass", edges[i + 1]],
-        ] as const) {
-          const filter = this.context.createBiquadFilter();
-          filter.type = type;
-          filter.frequency.value = Math.min(this.context.sampleRate * 0.49, hz);
-          filter.Q.value = Math.SQRT1_2;
-          branch.connect(filter);
-          branch = filter;
-          this._bandNodes.push(filter);
-        }
-        branch.connect(sum);
       }
       tail = sum;
     }
@@ -202,12 +193,32 @@ export class ComparisonTransport extends EventTarget implements ITransport {
     );
   }
   public setBandMask(mask: number): void {
-    this.bandMask = mask & 31;
+    this.bandMask = mask & monitorBandMaskAll;
     this.setMonitoring(this.mode, this.hpfHz, this.lpfHz);
   }
   public setBandEdges(edges: readonly number[]): void {
     this._bandEdgesHz = [...edges];
-    this.setMonitoring(this.mode, this.hpfHz, this.lpfHz);
+    if (this._bandBranches.size > 0) {
+      const frequencies = this._getBandEdges();
+      for (const [band, branch] of this._bandBranches) {
+        branch.setEdges(frequencies[band], frequencies[band + 1]);
+      }
+    }
+  }
+  private _getBandEdges(): number[] {
+    const cap = this.context.sampleRate * 0.49;
+    return sanitizeMonitorBandEdges(
+      this._bandEdgesHz,
+      this.context.sampleRate,
+    ).map((hz) => Math.min(cap, hz));
+  }
+  private _disposeBands(): void {
+    this._bandSum?.disconnect();
+    this._bandSum = null;
+    for (const branch of this._bandBranches.values()) {
+      branch.dispose();
+    }
+    this._bandBranches.clear();
   }
   public setHeadphoneEq(settings: HeadphoneEqSettingsService): void {
     this._eqSettings = settings;
@@ -330,7 +341,7 @@ export class ComparisonTransport extends EventTarget implements ITransport {
     this._disposed = true;
     this.session.removeEventListener("change", this._onChange);
     disposeEqNodes(this._eqNodes);
-    disposeEqNodes(this._bandNodes);
+    this._disposeBands();
     this._eqSettings = null;
     [
       this._bus,
