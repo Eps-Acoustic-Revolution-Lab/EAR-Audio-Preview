@@ -42,6 +42,9 @@ import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
 import { foaChannelAxes } from "../../utils/rawChannelLabels";
 import type { FoaChannelOrder } from "../../types/foaMonitor";
 import { setActiveWorkspacePane } from "../../workspacePane";
+import { applyUiColorTheme, normalizeUiColorTheme } from "../../utils/uiTheme";
+import { ViewportWaterLoader } from "./viewportWaterLoader";
+import { PIXEL_ICON_SLIDERS, pixelIconSvg } from "../../utils/pixelIcons";
 import { updateEarEqSlidingFocus } from "../../utils/earEqSlidingFocus";
 import EditExportComponent from "../editExport/editExportComponent";
 import EditExportSettingsService from "../../services/editExportSettingsService";
@@ -113,6 +116,7 @@ export default class WebView extends Component {
   private _fabPercentEl: HTMLSpanElement | null = null;
   private _loadRingSvg: SVGSVGElement | null = null;
   private _loadRingBar: SVGCircleElement | null = null;
+  private _waterLoader: ViewportWaterLoader | null = null;
   private _decodeProgressRaf = 0;
   private _decodeProgressStartedAt = 0;
   private _loadRingHideRaf = 0;
@@ -231,10 +235,7 @@ export default class WebView extends Component {
             aria-controls="settingsOverlay"
             title="Settings (⌘/)"
           >
-            <svg class="workspaceChrome__settingsIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-            </svg>
+            ${pixelIconSvg(PIXEL_ICON_SLIDERS, "workspaceChrome__settingsIcon", 16)}
           </button>
         </div>
       </div>
@@ -299,6 +300,13 @@ export default class WebView extends Component {
       <div id="onboardingTourMount"></div>
       <div id="curveCorrectionOverlayMount"></div>
       <div id="transportDock" class="transportDock"></div>
+      <div id="viewportLoader" class="viewportLoader" hidden aria-hidden="true">
+        <canvas class="viewportLoader__canvas"></canvas>
+        <div class="viewportLoader__readout">
+          <span class="viewportLoader__pct js-viewportLoaderPct">0%</span>
+          <span class="viewportLoader__stage js-viewportLoaderStage">LOADING STREAM</span>
+        </div>
+      </div>
       <div id="settingsDock" class="settingsDock">
         <div id="metaPopoverMount"></div>
         <button
@@ -369,6 +377,13 @@ export default class WebView extends Component {
     this._loadRingBar = this._loadRingSvg?.querySelector(
       ".settingsDock__fabRingBar",
     ) as SVGCircleElement | null;
+    const loaderEl = document.getElementById("viewportLoader");
+    this._waterLoader = loaderEl
+      ? new ViewportWaterLoader(loaderEl, this._reduceMotion)
+      : null;
+    if (this._waterLoader) {
+      this._disposables.push(this._waterLoader);
+    }
     this._primeLoadRingGeometry();
     this._metaFab = new MetaFabComponent("#metaPopoverMount", "#settingsFab");
     this._disposables.push(this._metaFab);
@@ -388,7 +403,7 @@ export default class WebView extends Component {
     if (!this._loadRingBar) {
       return;
     }
-    const u = Math.max(0, Math.min(1, unit));
+    const u = Number.isFinite(unit) ? Math.max(0, Math.min(1, unit)) : 0;
     this._loadRingBar.style.strokeDashoffset = `${fabLoadRingCircumference * (1 - u)}`;
     if (
       this._settingsFab?.classList.contains("settingsDock__fab--loading") &&
@@ -397,15 +412,18 @@ export default class WebView extends Component {
       const pct = Math.min(100, Math.max(0, Math.round(u * 100)));
       this._fabPercentEl.textContent = `${pct}%`;
     }
+    this._waterLoader?.setProgress(u);
   }
 
   private _showLoadRing() {
+    this._cancelLoadRingHide();
     this._metaFab?.setLoading(true);
     this._transportFab?.setLoading(true);
     this._settingsFab?.classList.add("settingsDock__fab--loading");
     this._loadRingSvg?.classList.remove("settingsDock__fabRingSvg--hidden");
     this._settingsFab?.setAttribute("aria-busy", "true");
     this._settingsFab?.setAttribute("title", "Loading audio…");
+    this._waterLoader?.show();
     this._paintLoadRingProgress(this._visualLoadProgress);
   }
 
@@ -470,6 +488,7 @@ export default class WebView extends Component {
   private _prepareForReplacement() {
     this._cancelLoadRingHide();
     this._cancelDecodeProgressRaf();
+    this._waterLoader?.hideAndReset();
   }
 
   private _beginDecodePhaseProgress() {
@@ -498,22 +517,33 @@ export default class WebView extends Component {
 
   private _finishAndHideLoadRing(success: boolean) {
     this._cancelDecodeProgressRaf();
-    this._paintLoadRingProgress(1);
+    this._cancelLoadRingHide();
     if (!this._settingsFab) {
+      this._waterLoader?.hideAndReset();
       return;
     }
     this._settingsFab.setAttribute("aria-busy", "false");
     this._metaFab?.setLoading(false);
     this._transportFab?.setLoading(false);
-    if (success) {
-      this._settingsFab.disabled = false;
-      this._settingsFab.setAttribute("title", "Audio file info");
-      this._settingsFab.setAttribute("aria-label", "Audio file info");
-    } else {
+    if (!success) {
       this._settingsFab.disabled = true;
       this._settingsFab.setAttribute("title", "Could not load audio");
+      this._settingsFab.classList.remove("settingsDock__fab--loading");
+      this._loadRingSvg?.classList.add("settingsDock__fabRingSvg--hidden");
+      this._waterLoader?.hideAndReset();
+      this._visualLoadProgress = 0;
+      this._paintLoadRingProgress(0);
+      if (this._fabPercentEl) {
+        this._fabPercentEl.textContent = "0%";
+      }
+      return;
     }
-    this._cancelLoadRingHide();
+
+    this._paintLoadRingProgress(1);
+    this._settingsFab.disabled = false;
+    this._settingsFab.setAttribute("title", "Audio file info");
+    this._settingsFab.setAttribute("aria-label", "Audio file info");
+    this._waterLoader?.beginMorphToFab(this._settingsFab);
     this._loadRingHideRaf = requestAnimationFrame(() => {
       this._loadRingHideRaf = 0;
       this._settingsFab?.classList.remove("settingsDock__fab--loading");
@@ -521,6 +551,7 @@ export default class WebView extends Component {
     this._loadRingHideTimer = window.setTimeout(() => {
       this._loadRingHideTimer = 0;
       this._loadRingSvg?.classList.add("settingsDock__fabRingSvg--hidden");
+      this._waterLoader?.hideAndReset();
       this._visualLoadProgress = 0;
       this._paintLoadRingProgress(0);
       if (this._fabPercentEl) {
@@ -535,6 +566,9 @@ export default class WebView extends Component {
         if (ExtMessageType.isCONFIG(msg)) {
           this._config = msg.data;
           this._fileExt = msg.data.fileExt ?? "";
+          applyUiColorTheme(
+            normalizeUiColorTheme(msg.data.analyzeDefault?.uiColorTheme),
+          );
           setOmnitoneScriptUri(msg.data.omnitoneUri ?? null);
           if (msg.data.loudnessWorkletUri) {
             setLoudnessWorkletModuleUrl(msg.data.loudnessWorkletUri);
@@ -739,6 +773,14 @@ export default class WebView extends Component {
     const analyzeSettingsService = AnalyzeSettingsService.fromDefaultSetting(
       this._config.analyzeDefault,
       audioBuffer,
+    );
+    applyUiColorTheme(analyzeSettingsService.uiColorTheme);
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_UI_COLOR_THEME,
+      () => {
+        applyUiColorTheme(analyzeSettingsService.uiColorTheme);
+      },
     );
 
     analyzeSettingsService.waveformVisible = true;

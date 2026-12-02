@@ -56,9 +56,16 @@
   pointer-events: none;
   box-shadow: 0 0 0 9999px var(--selection-shroud);
 }
-.comparisonApp button:where(:not(.workspacePane__tab)),
-.comparisonApp select,
-.comparisonApp input {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ),
+.comparisonApp select:where(:not(.curveCorrectionOverlay__select)),
+.comparisonApp input:where(:not(.curveCorrectionOverlay__search)) {
   font: inherit;
 }
 .comparisonChrome {
@@ -147,13 +154,20 @@
   pointer-events: auto;
   transform: none;
 }
-.comparisonApp button:where(:not(.workspacePane__tab)) {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ) {
   width: auto;
   background: var(--surface-2);
   color: var(--text-secondary);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
+  box-shadow: none;
   padding: 6px 9px;
   cursor: pointer;
   transition:
@@ -161,7 +175,14 @@
     color var(--dur-1) var(--ease-swift),
     transform var(--dur-1) var(--ease-swift);
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):hover {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ):hover {
   color: var(--text-primary);
 }
 .comparisonTracks {
@@ -183,18 +204,53 @@
   font-size: 10px;
   padding-bottom: 5px;
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):hover,
-.comparisonApp button:where(:not(.workspacePane__tab)):focus-visible,
-.comparisonApp button:where(:not(.workspacePane__tab))[aria-selected="true"],
-.comparisonApp button:where(:not(.workspacePane__tab))[aria-pressed="true"] {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ):hover,
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ):focus-visible,
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  )[aria-selected="true"],
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  )[aria-pressed="true"] {
   color: var(--text-primary);
   background: var(--surface-3);
 }
-.comparisonApp button:where(:not(.workspacePane__tab)):disabled {
+.comparisonApp
+  button:where(
+    :not(.workspacePane__tab):not(.lmStage__swapBtn):not(.lmStage__srBtn):not(
+        .lmBand__srBtn
+      ):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+        .curveCorrectionOverlay__drawerBtn
+      ):not(.curveCorrectionOverlay__hudBtn):not(.curveCorrectionOverlay__apply)
+  ):disabled {
   opacity: 0.4;
   cursor: default;
 }
-.comparisonApp select,
+.comparisonApp select:where(:not(.curveCorrectionOverlay__select)),
 .comparisonApp input[type="number"] {
   color: var(--text-primary);
   background: var(--surface-0);
@@ -724,12 +780,6 @@
 .comparisonMonitorPanel .liveMonitoringBar {
   flex-direction: column;
   align-items: stretch;
-}
-.comparisonMonitorPanel .liveMonitoringBar__core {
-  flex-wrap: wrap;
-}
-.comparisonMonitorPanel .liveMonitoringBar__bands {
-  flex-wrap: wrap;
 }
 .comparisonMonitorPanel .liveMonitoringBar__label {
   display: none;

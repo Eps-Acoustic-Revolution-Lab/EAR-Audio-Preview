@@ -308,7 +308,7 @@ try {
       })()`);
     });
     assert.equal(designCheck.bodyBg, "rgb(10, 11, 10)", "Outer shell must use dark obsidian #0a0b0a");
-    assert.equal(designCheck.rootBg, "rgb(17, 18, 18)", "Workbench #root must keep Night Field #111212");
+    assert.equal(designCheck.rootBg, "rgb(7, 8, 8)", "Workbench #root must use matte obsidian #070808");
     assert.equal(designCheck.overflowDesktop, false, "Desktop viewport must have no horizontal overflow");
     for (const f of designCheck.fields) {
       assert.equal(f.widths, "1,2,3,4");

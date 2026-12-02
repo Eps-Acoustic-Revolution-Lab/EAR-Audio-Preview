@@ -11,148 +11,187 @@
 }
 
 .curveCorrectionOverlay[hidden] {
-  display: none !important;
+  display: none;
 }
 
 .curveCorrectionOverlay__backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  background: var(--backdrop-dim);
+  background: var(--backdrop-scrim);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-swift);
   pointer-events: auto;
 }
 
+.curveCorrectionOverlay--open .curveCorrectionOverlay__backdrop {
+  opacity: 1;
+}
+
+/* Full-canvas FabFilter-style studio viewport: EQ graph IS the entire dialog */
 .curveCorrectionOverlay__dialog {
   position: relative;
-  width: min(92vw, 720px);
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  padding: 1.25rem 1.5rem;
-  background: var(--surface-2);
-  border: 1px solid var(--edge-line);
+  z-index: 1;
+  width: min(860px, 94vw);
+  height: min(520px, 84vh);
+  background: #060807;
+  border: 1px solid var(--edge-hi);
   border-radius: var(--r-3);
-  box-shadow: var(--shadow-modal);
-  pointer-events: auto;
   overflow: hidden;
+  box-shadow: var(--shadow-dialog);
+  pointer-events: auto;
   opacity: 0;
-  transform: scale(0.96);
+  transform: translateY(6px) scale(0.985);
   transition:
-    opacity 150ms ease,
-    transform 150ms ease;
+    opacity var(--dur-2) var(--ease-swift),
+    transform var(--dur-2) var(--ease-swift);
 }
 
 .curveCorrectionOverlay--open .curveCorrectionOverlay__dialog {
   opacity: 1;
-  transform: scale(1);
+  transform: none;
 }
 
-.curveCorrectionOverlay__header {
+.curveCorrectionOverlay__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── Floating Top HUD (zero heavy stacked header blocks) ────────────────── */
+.curveCorrectionOverlay__hudTop {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.curveCorrectionOverlay__presetDock {
+  position: relative;
+  width: min(326px, 54vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.curveCorrectionOverlay__presetPill {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.curveCorrectionOverlay__title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.curveCorrectionOverlay__close {
-  width: 2rem;
-  height: 2rem;
-  border: none;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px 0 10px;
   border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 1.25rem;
-  cursor: pointer;
+  border: 1px solid #2e3832;
+  background: rgba(9, 12, 10, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
 }
 
-.curveCorrectionOverlay__body {
-  overflow-y: auto;
-  min-height: 0;
+.curveCorrectionOverlay__presetPill:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
-.curveCorrectionOverlay__combobox {
-  position: relative;
-  margin-bottom: 0.35rem;
+.curveCorrectionOverlay__pillIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-strong);
+  flex-shrink: 0;
+}
+
+.curveCorrectionOverlay__svgIcon {
+  display: block;
+  flex-shrink: 0;
 }
 
 .curveCorrectionOverlay__search {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.875rem;
-  line-height: 1.4;
-  background: var(--surface-0);
-  border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
-  box-shadow: var(--well-inset);
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
   color: var(--text-primary);
-}
-
-.curveCorrectionOverlay__search:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  outline: none !important;
 }
 
 .curveCorrectionOverlay__search::placeholder {
   color: var(--text-faint);
+  font-weight: 400;
 }
 
-.curveCorrectionOverlay__importRow {
-  margin: 0 0 0.75rem;
-  text-align: right;
-}
-
-.curveCorrectionOverlay__import {
-  display: inline-block;
-  width: auto;
+.curveCorrectionOverlay__drawerBtn {
+  width: 24px !important;
+  height: 24px;
+  padding: 0 !important;
   margin: 0;
-  padding: 0;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
   background: transparent;
-  color: var(--accent-strong);
-  font-size: 0.8125rem;
-  font-family: inherit;
-  line-height: 1.4;
+  color: var(--text-secondary);
   cursor: pointer;
-  text-align: inherit;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift);
 }
 
-.curveCorrectionOverlay__import:hover {
-  background: transparent;
+.curveCorrectionOverlay__drawerBtn:hover {
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
 }
 
-.curveCorrectionOverlay__import:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+.curveCorrectionOverlay__drawerBtn--open .curveCorrectionOverlay__svgIcon {
+  transform: rotate(180deg);
+}
+
+/* ── FabFilter-style Floating Preset Library Drawer ─────────────────────── */
+.curveCorrectionOverlay__presetDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
 }
 
 .curveCorrectionOverlay__list {
-  position: absolute;
-  z-index: 3;
-  left: 0;
-  right: 0;
-  top: calc(100% + 0.25rem);
-  max-height: 8rem;
-  overflow-y: auto;
-  margin: 0;
-  padding: 0;
   list-style: none;
-  border: 1px solid var(--edge-line);
+  margin: 0;
+  padding: 4px;
+  max-height: 210px;
+  overflow-y: auto;
   border-radius: var(--r-2);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-popover);
+  border: 1px solid #2b352f;
+  background: rgba(9, 12, 10, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
 }
 
-.curveCorrectionOverlay__list.curveCorrectionOverlay__list--collapsed {
+.curveCorrectionOverlay__list--collapsed {
   display: none;
 }
 
@@ -160,56 +199,243 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.35rem 0.5rem;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--r-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
   cursor: pointer;
-  font-size: 0.875rem;
+  transition:
+    background-color var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift);
+}
+
+.curveCorrectionOverlay__listItem:hover {
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--text-primary);
 }
 
-.curveCorrectionOverlay__listItem:hover,
 .curveCorrectionOverlay__listItem--active {
-  background: rgba(42, 42, 46, 0.8); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--surface-3) 80%, transparent);
+  background: #0d100f;
+  color: #f3f7f5;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .curveCorrectionOverlay__badge {
-  flex-shrink: 0;
-  padding: 0.1rem 0.35rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
   border-radius: var(--r-1);
-  color: var(--text-primary);
-  background: var(--surface-3);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  color: var(--accent-strong);
 }
 
-.curveCorrectionOverlay__canvas {
-  display: block;
-  width: 100%;
-  height: 200px;
-  margin: 0.5rem 0;
-  border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
-  background: #0f0f0f;
-  cursor: crosshair;
-}
-
-.curveCorrectionOverlay__actions {
+/* Floating AutoEq variant/target card beneath the preset pill */
+.curveCorrectionOverlay__autoEqCard {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--edge-line);
+  background: rgba(9, 10, 10, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.62);
+  pointer-events: auto;
+}
+
+.curveCorrectionOverlay__autoEqCard[hidden] {
+  display: none !important;
+}
+
+.curveCorrectionOverlay__autoEqFields {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.curveCorrectionOverlay__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.curveCorrectionOverlay__fieldLabel {
+  font-family: var(--font-ui);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.curveCorrectionOverlay__select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background-color: #090b0a;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.curveCorrectionOverlay__autoEqFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.curveCorrectionOverlay__previewTag {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.06em;
+  color: var(--accent-strong);
+}
+
+.curveCorrectionOverlay__apply {
+  padding: 0.32rem 0.78rem !important;
+  font-size: var(--text-xs) !important;
+}
+
+/* ── Right Floating Action Pills ────────────────────────────────────────── */
+.curveCorrectionOverlay__toolDock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.curveCorrectionOverlay__hudBtn {
+  pointer-events: auto;
+  width: auto !important;
+  height: 32px;
+  padding: 0 10px !important;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: var(--r-2);
+  border: 1px solid #2c3530;
+  background: rgba(9, 12, 10, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
+}
+
+.curveCorrectionOverlay__hudBtn:hover:not(:disabled) {
+  background: rgba(18, 23, 20, 0.94);
+  border-color: #424f47;
+  color: var(--text-primary);
+}
+
+.curveCorrectionOverlay__hudBtn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.curveCorrectionOverlay__hudBtn--primary:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  color: #f0f7f3;
+}
+
+.curveCorrectionOverlay__hudBtn--primary:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  box-shadow: var(--accent-ring);
+}
+
+.curveCorrectionOverlay__hudBtn--icon {
+  width: 32px !important;
+  padding: 0 !important;
+}
+
+/* ── Floating Bottom Micro-HUD ──────────────────────────────────────────── */
+.curveCorrectionOverlay__hudBottom {
+  position: absolute;
+  left: 16px;
+  right: 46px;
+  bottom: 10px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
 }
 
 .curveCorrectionOverlay__status {
-  margin: 0.35rem 0 0;
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-  min-height: 1.2em;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: var(--r-1);
+  border: 1px solid #26312b;
+  background: rgba(8, 11, 9, 0.86);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--accent-strong);
+  max-width: 55%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.curveCorrectionOverlay__status:empty {
+  display: none;
 }
 
 .curveCorrectionOverlay__status--error {
+  border-color: rgba(204, 108, 102, 0.55);
   color: var(--signal-red);
+}
+
+.curveCorrectionOverlay__telemetry {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--r-1);
+  background: rgba(8, 11, 9, 0.72);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--text-faint);
+  letter-spacing: 0.03em;
+}
+
+@media (max-width: 660px) {
+  .curveCorrectionOverlay__hudTop {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .curveCorrectionOverlay__presetDock {
+    width: 100%;
+  }
+
+  .curveCorrectionOverlay__toolDock {
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .curveCorrectionOverlay__backdrop,
+  .curveCorrectionOverlay__dialog {
+    transition: none;
+  }
 }

@@ -2,6 +2,12 @@ import Component from "../../component";
 import { EventType } from "../../events";
 import type { EqFilterBand } from "../../../shared/headphoneEq";
 import {
+  fillDotMatrixBackdrop,
+  fillDotMatrixClipped,
+  getOscilloscopeTheme,
+} from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
+import {
   bandColorAlpha,
   bandColorForIndex,
   dbGridLines,
@@ -11,18 +17,47 @@ import {
   freqToPlotX,
   gainToPlotY,
   getBandFrequencyResponseDb,
-  PLOT_PAD_B,
-  PLOT_PAD_L,
-  PLOT_PAD_R,
-  PLOT_PAD_T,
   plotXToFreq,
   plotYToGain,
 } from "../../utils/eqCanvasMath";
+
+const FULL_PAD_L = 18;
+const FULL_PAD_R = 40;
+const FULL_PAD_T = 56;
+const FULL_PAD_B = 54;
+const MORPH_DURATION_MS = 230;
+const MIN_Q = 0.1;
+const MAX_Q = 18;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function formatTooltipFreq(hz: number): string {
+  if (hz >= 1000) {
+    return `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz`;
+  }
+  return `${Math.round(hz)} Hz`;
+}
+
+function formatTooltipGain(db: number): string {
+  const sign = db > 0.05 ? "+" : "";
+  return `${sign}${db.toFixed(1)} dB`;
+}
 
 export default class ParametricEqEditorComponent extends Component {
   private _canvas: HTMLCanvasElement;
   private _ctx: CanvasRenderingContext2D;
   private _filters: EqFilterBand[] = [];
+  private _previewFilters: EqFilterBand[] | null = null;
+  private _morphFromFilters: EqFilterBand[] | null = null;
+  private _morphStartMs = 0;
+  private _morphT = 1;
+  private _morphRaf = 0;
   private _sampleRate = 48000;
   private _dragIndex = -1;
   private _hoverIndex = -1;
@@ -34,7 +69,8 @@ export default class ParametricEqEditorComponent extends Component {
     onChange: (filters: EqFilterBand[]) => void,
   ) {
     super();
-    this._sampleRate = sampleRate;
+    this._sampleRate =
+      Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
     this._onChange = onChange;
     const canvas = document.querySelector(canvasSelector) as HTMLCanvasElement;
     if (!canvas) {
@@ -50,22 +86,104 @@ export default class ParametricEqEditorComponent extends Component {
     this._addEventlistener(canvas, EventType.MOUSE_DOWN, (e: MouseEvent) =>
       this._onPointerDown(e),
     );
-    this._addEventlistener(canvas, EventType.MOUSE_MOVE, (e: MouseEvent) =>
+    this._addEventlistener(window, EventType.MOUSE_MOVE, (e: MouseEvent) =>
       this._onPointerMove(e),
     );
     this._addEventlistener(window, EventType.MOUSE_UP, () =>
       this._onPointerUp(),
     );
     this._addEventlistener(canvas, EventType.MOUSE_LEAVE, () => {
-      if (this._dragIndex < 0) {
+      if (this._dragIndex < 0 && this._hoverIndex >= 0) {
         this._hoverIndex = -1;
+        this._canvas.style.cursor = "default";
         this._draw();
       }
     });
+    const onWheel = (e: WheelEvent) => this._onWheel(e);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    this._register({
+      dispose: () => canvas.removeEventListener("wheel", onWheel),
+    });
+
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => this._draw());
+      ro.observe(canvas);
+      this._register({ dispose: () => ro.disconnect() });
+    }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => this._draw());
+    this._register({ dispose: () => this._stopMorph() });
+  }
+
+  private _stopMorph(): void {
+    if (this._morphRaf !== 0) {
+      cancelAnimationFrame(this._morphRaf);
+      this._morphRaf = 0;
+    }
+    this._morphFromFilters = null;
+    this._morphT = 1;
   }
 
   public setFilters(filters: EqFilterBand[]): void {
+    this._stopMorph();
     this._filters = structuredClone(filters);
+    if (this._dragIndex >= this._filters.length) {
+      this._dragIndex = -1;
+    }
+    if (this._hoverIndex >= this._filters.length) {
+      this._hoverIndex = -1;
+    }
+    this._draw();
+  }
+
+  /**
+   * Smoothly morphs the rendered EQ transfer curve from the current filters
+   * to the next set of filters (respecting prefers-reduced-motion).
+   */
+  public transitionToFilters(filters: EqFilterBand[]): void {
+    const next = structuredClone(filters);
+    if (
+      prefersReducedMotion() ||
+      this._canvas.clientWidth <= 0 ||
+      this._canvas.clientHeight <= 0
+    ) {
+      this.setFilters(next);
+      return;
+    }
+    const prev = structuredClone(this._filters);
+    this._stopMorph();
+    this._dragIndex = -1;
+    this._hoverIndex = -1;
+    this._morphFromFilters = prev;
+    this._filters = next;
+    this._morphStartMs = performance.now();
+    this._morphT = 0;
+
+    const tick = (nowMs: number) => {
+      const raw = Math.min(
+        1,
+        Math.max(0, (nowMs - this._morphStartMs) / MORPH_DURATION_MS),
+      );
+      // Cubic ease-out
+      this._morphT = 1 - Math.pow(1 - raw, 3);
+      this._draw();
+      if (raw < 1) {
+        this._morphRaf = requestAnimationFrame(tick);
+      } else {
+        this._morphRaf = 0;
+        this._morphFromFilters = null;
+        this._morphT = 1;
+        this._draw();
+      }
+    };
+    this._morphRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * Renders a dashed ghost preview curve over the live EQ canvas while the
+   * user browses presets in the FabFilter-style library drawer.
+   */
+  public setPreviewFilters(filters: EqFilterBand[] | null): void {
+    this._previewFilters = filters ? structuredClone(filters) : null;
     this._draw();
   }
 
@@ -74,12 +192,12 @@ export default class ParametricEqEditorComponent extends Component {
   }
 
   private _maxHz(): number {
-    return Math.min(this._sampleRate / 2, 20000);
+    return Math.max(this._minHz() * 2, Math.min(this._sampleRate / 2, 20000));
   }
 
   private _plotMetrics(w: number, h: number) {
-    const plotW = Math.max(1, w - PLOT_PAD_L - PLOT_PAD_R);
-    const plotH = Math.max(1, h - PLOT_PAD_T - PLOT_PAD_B);
+    const plotW = Math.max(1, w - FULL_PAD_L - FULL_PAD_R);
+    const plotH = Math.max(1, h - FULL_PAD_T - FULL_PAD_B);
     return { plotW, plotH };
   }
 
@@ -88,8 +206,8 @@ export default class ParametricEqEditorComponent extends Component {
     const h = this._canvas.clientHeight;
     const { plotW, plotH } = this._plotMetrics(w, h);
     return {
-      px: x - PLOT_PAD_L,
-      py: y - PLOT_PAD_T,
+      px: x - FULL_PAD_L,
+      py: y - FULL_PAD_T,
       plotW,
       plotH,
       w,
@@ -116,7 +234,7 @@ export default class ParametricEqEditorComponent extends Component {
       }
       const hx = freqToPlotX(f.frequency, plotW, minHz, maxHz);
       const hy = gainToPlotY(f.gainDb, plotH, DEFAULT_DISPLAY_RANGE);
-      if (Math.hypot(px - hx, py - hy) < 10) {
+      if (Math.hypot(px - hx, py - hy) < 12) {
         return i;
       }
     }
@@ -124,21 +242,33 @@ export default class ParametricEqEditorComponent extends Component {
   }
 
   private _onPointerDown(e: MouseEvent): void {
+    if (e.button !== 0) {
+      return;
+    }
     const r = this._rect();
     const { px, py, plotW, plotH } = this._clientToPlot(
       e.clientX - r.left,
       e.clientY - r.top,
     );
     this._dragIndex = this._hitHandle(px, py, plotW, plotH);
+    if (this._dragIndex >= 0) {
+      this._canvas.style.cursor = "grabbing";
+      this._draw();
+    }
   }
 
   private _onPointerMove(e: MouseEvent): void {
-    const r = this._rect();
-    const cx = e.clientX - r.left;
-    const cy = e.clientY - r.top;
-    const { px, py, plotW, plotH } = this._clientToPlot(cx, cy);
-
     if (this._dragIndex >= 0) {
+      if (this._dragIndex >= this._filters.length) {
+        this._dragIndex = -1;
+        this._canvas.style.cursor = "default";
+        return;
+      }
+      const r = this._rect();
+      const { px, py, plotW, plotH } = this._clientToPlot(
+        e.clientX - r.left,
+        e.clientY - r.top,
+      );
       const minHz = this._minHz();
       const maxHz = this._maxHz();
       const band = this._filters[this._dragIndex];
@@ -158,15 +288,54 @@ export default class ParametricEqEditorComponent extends Component {
       return;
     }
 
+    if (e.target !== this._canvas) {
+      if (this._hoverIndex >= 0) {
+        this._hoverIndex = -1;
+        this._canvas.style.cursor = "default";
+        this._draw();
+      }
+      return;
+    }
+
+    const r = this._rect();
+    const { px, py, plotW, plotH } = this._clientToPlot(
+      e.clientX - r.left,
+      e.clientY - r.top,
+    );
     const nextHover = this._hitHandle(px, py, plotW, plotH);
     if (nextHover !== this._hoverIndex) {
       this._hoverIndex = nextHover;
+      this._canvas.style.cursor = nextHover >= 0 ? "grab" : "default";
       this._draw();
     }
   }
 
   private _onPointerUp(): void {
-    this._dragIndex = -1;
+    if (this._dragIndex >= 0) {
+      this._dragIndex = -1;
+      this._canvas.style.cursor = this._hoverIndex >= 0 ? "grab" : "default";
+      this._draw();
+    }
+  }
+
+  private _onWheel(e: WheelEvent): void {
+    if (e.deltaY === 0) {
+      return;
+    }
+    const idx = this._dragIndex >= 0 ? this._dragIndex : this._hoverIndex;
+    if (idx < 0 || idx >= this._filters.length) {
+      return;
+    }
+    e.preventDefault();
+    const band = this._filters[idx];
+    const baseQ = Number.isFinite(band.q) && band.q > 0 ? band.q : 1;
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    band.q = Math.max(
+      MIN_Q,
+      Math.min(MAX_Q, Number((baseQ * factor).toFixed(2))),
+    );
+    this._onChange(structuredClone(this._filters));
+    this._draw();
   }
 
   private _drawGridAndAxes(
@@ -176,14 +345,16 @@ export default class ParametricEqEditorComponent extends Component {
   ): void {
     const minHz = this._minHz();
     const maxHz = this._maxHz();
-    const ox = PLOT_PAD_L;
-    const oy = PLOT_PAD_T;
+    const ox = FULL_PAD_L;
+    const oy = FULL_PAD_T;
 
+    const theme = getOscilloscopeTheme();
     ctx.save();
     ctx.translate(ox, oy);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.strokeStyle = theme.gridLine;
     ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
     for (const hz of FREQ_TICKS) {
       if (hz < minHz || hz > maxHz) {
         continue;
@@ -198,18 +369,20 @@ export default class ParametricEqEditorComponent extends Component {
     const dbLines = dbGridLines(DEFAULT_DISPLAY_RANGE);
     for (const db of dbLines) {
       const y = Math.floor(gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE)) + 0.5;
-      ctx.strokeStyle =
-        db === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)";
+      ctx.setLineDash(db === 0 ? [] : [2, 4]);
+      ctx.strokeStyle = db === 0 ? theme.zeroLine : theme.gridLine;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(plotW, y);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
 
     ctx.restore();
 
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
-    ctx.font = "10px var(--vscode-font-family, sans-serif)";
+    ctx.fillStyle = theme.axisText;
+    ctx.font =
+      '10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (const hz of FREQ_TICKS) {
@@ -217,10 +390,10 @@ export default class ParametricEqEditorComponent extends Component {
         continue;
       }
       const x = ox + freqToPlotX(hz, plotW, minHz, maxHz);
-      if (x < ox || x > ox + plotW) {
+      if (x < ox + 8 || x > ox + plotW - 6) {
         continue;
       }
-      ctx.fillText(formatFreqAxisLabel(hz), x, oy + plotH + 4);
+      ctx.fillText(formatFreqAxisLabel(hz), x, oy + plotH + 6);
     }
 
     ctx.textAlign = "left";
@@ -231,13 +404,102 @@ export default class ParametricEqEditorComponent extends Component {
       }
       const y = oy + gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE);
       const label = db > 0 ? `+${db}` : `${db}`;
-      ctx.fillStyle =
-        db === 0 ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.4)";
-      ctx.fillText(label, ox + plotW + 4, y);
+      ctx.fillStyle = db === 0 ? theme.axisTextBright : theme.axisText;
+      ctx.fillText(label, ox + plotW + 6, y);
+    }
+  }
+
+  private _sumDbAt(freq: number, filters: readonly EqFilterBand[]): number {
+    let total = 0;
+    for (let i = 0; i < filters.length; i++) {
+      if (filters[i].enabled) {
+        total += getBandFrequencyResponseDb(freq, filters[i]);
+      }
+    }
+    return total;
+  }
+
+  private _drawPreviewCurve(
+    ctx: CanvasRenderingContext2D,
+    plotW: number,
+    plotH: number,
+  ): void {
+    const preview = this._previewFilters;
+    if (!preview || !preview.length) {
+      return;
+    }
+    const minHz = this._minHz();
+    const maxHz = this._maxHz();
+    const y0 = gainToPlotY(0, plotH, DEFAULT_DISPLAY_RANGE);
+    const hasPath2D = typeof Path2D !== "undefined";
+    const strokePath = hasPath2D ? new Path2D() : null;
+
+    ctx.save();
+    ctx.beginPath();
+    let started = false;
+    for (let x = 0; x <= plotW; x += 2) {
+      const freq = plotXToFreq(x, plotW, minHz, maxHz);
+      const total = this._sumDbAt(freq, preview);
+      const y = gainToPlotY(total, plotH, DEFAULT_DISPLAY_RANGE);
+      if (!started) {
+        strokePath?.moveTo(x, y);
+        ctx.moveTo(x, y0);
+        ctx.lineTo(x, y);
+        started = true;
+      } else {
+        strokePath?.lineTo(x, y);
+        ctx.lineTo(x, y);
+      }
+    }
+    const theme = getOscilloscopeTheme();
+    if (started) {
+      ctx.lineTo(plotW, y0);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${theme.accentGlowRgb}, 0.08)`;
+      ctx.fill();
     }
 
-    ctx.strokeStyle = "rgba(255,255,255,0.12)";
-    ctx.strokeRect(ox + 0.5, oy + 0.5, plotW - 1, plotH - 1);
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = `rgba(${theme.accentGlowRgb}, 0.85)`;
+    ctx.lineWidth = 1.75;
+    if (strokePath) {
+      ctx.stroke(strokePath);
+    } else {
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Subtle hollow square ghost handles for the candidate preset
+    for (let i = 0; i < preview.length; i++) {
+      const band = preview[i];
+      if (!band.enabled) {
+        continue;
+      }
+      const hx = Math.round(freqToPlotX(band.frequency, plotW, minHz, maxHz));
+      const hy = Math.round(
+        gainToPlotY(band.gainDb, plotH, DEFAULT_DISPLAY_RANGE),
+      );
+      ctx.strokeStyle = `rgba(${theme.accentGlowRgb}, 0.72)`;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(hx - 3.5, hy - 3.5, 7, 7);
+    }
+
+    // Floating PREVIEW chip on top-right of plot area (solid plate — never raw over dots)
+    const tagText = "CURVE PREVIEW";
+    ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+    const tagW = 92;
+    const tx = Math.max(8, plotW - tagW - 8);
+    const ty = 6;
+    ctx.fillStyle = theme.labelPlateBg;
+    ctx.fillRect(tx, ty, tagW, 18);
+    ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.62)`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(tx + 0.5, ty + 0.5, tagW - 1, 17);
+    ctx.fillStyle = theme.traceGreenBright;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tagText, tx + tagW / 2, ty + 9.5);
+    ctx.restore();
   }
 
   private _drawBandCurves(
@@ -248,72 +510,112 @@ export default class ParametricEqEditorComponent extends Component {
     const minHz = this._minHz();
     const maxHz = this._maxHz();
     const y0 = gainToPlotY(0, plotH, DEFAULT_DISPLAY_RANGE);
-    const bandPaths: Path2D[] = [];
-    const enabledIdx: number[] = [];
+    const hasPath2D = typeof Path2D !== "undefined";
+    const activeIdx = this._dragIndex >= 0 ? this._dragIndex : this._hoverIndex;
 
+    // Individual band contours (restrained low-saturation studio mineral colors)
     for (let i = 0; i < this._filters.length; i++) {
       const band = this._filters[i];
-      const path = new Path2D();
+      if (!band.enabled) {
+        continue;
+      }
+      const isFocus = i === activeIdx;
+      const alpha = isFocus ? 0.82 : 0.24;
+      const path = hasPath2D ? new Path2D() : null;
+      ctx.beginPath();
       let started = false;
-      for (let x = 0; x <= plotW; x++) {
+      for (let x = 0; x <= plotW; x += 2) {
         const freq = plotXToFreq(x, plotW, minHz, maxHz);
         const gainDb = getBandFrequencyResponseDb(freq, band);
         const y = gainToPlotY(gainDb, plotH, DEFAULT_DISPLAY_RANGE);
         if (!started) {
-          path.moveTo(x, y);
+          path?.moveTo(x, y);
+          ctx.moveTo(x, y0);
+          ctx.lineTo(x, y);
           started = true;
         } else {
-          path.lineTo(x, y);
+          path?.lineTo(x, y);
+          ctx.lineTo(x, y);
         }
       }
-      bandPaths.push(path);
-      if (band.enabled) {
-        enabledIdx.push(i);
-      }
-    }
-
-    for (let i = 0; i < this._filters.length; i++) {
-      const isHover = i === this._hoverIndex;
-      const alpha = isHover ? 0.85 : 0.28;
-      if (isHover && this._filters[i].enabled) {
-        const fill = new Path2D(bandPaths[i]);
-        fill.lineTo(plotW, y0);
-        fill.lineTo(0, y0);
-        fill.closePath();
+      if (isFocus && started) {
+        ctx.lineTo(plotW, y0);
+        ctx.closePath();
         const grad = ctx.createLinearGradient(0, 0, 0, plotH);
-        grad.addColorStop(0, bandColorAlpha(i, 0.35));
+        grad.addColorStop(0, bandColorAlpha(i, 0.24));
         grad.addColorStop(
           Math.max(0, Math.min(1, y0 / plotH)),
-          "rgba(0,0,0,0)",
+          "rgba(0, 0, 0, 0)",
         );
-        grad.addColorStop(1, bandColorAlpha(i, 0.35));
+        grad.addColorStop(1, bandColorAlpha(i, 0.24));
         ctx.fillStyle = grad;
-        ctx.fill(fill);
+        ctx.fill();
       }
       ctx.strokeStyle = bandColorAlpha(i, alpha);
-      ctx.lineWidth = isHover ? 2 : 1.25;
-      ctx.stroke(bandPaths[i]);
+      ctx.lineWidth = isFocus ? 1.8 : 1.1;
+      if (path) {
+        ctx.stroke(path);
+      } else {
+        ctx.stroke();
+      }
     }
 
-    const sumPath = new Path2D();
+    // Combined EQ curve (theme-unified mineral-emerald trace + quantized pixel-dot fill)
+    const fromFilters = this._morphFromFilters;
+    const morphT = this._morphT;
+    const sumPath = hasPath2D ? new Path2D() : null;
+    ctx.beginPath();
     let started = false;
-    for (let x = 0; x <= plotW; x++) {
+    for (let x = 0; x <= plotW; x += 1) {
       const freq = plotXToFreq(x, plotW, minHz, maxHz);
-      let total = 0;
-      for (const i of enabledIdx) {
-        total += getBandFrequencyResponseDb(freq, this._filters[i]);
-      }
+      const targetDb = this._sumDbAt(freq, this._filters);
+      const total =
+        fromFilters && morphT < 1
+          ? this._sumDbAt(freq, fromFilters) * (1 - morphT) + targetDb * morphT
+          : targetDb;
       const y = gainToPlotY(total, plotH, DEFAULT_DISPLAY_RANGE);
       if (!started) {
-        sumPath.moveTo(x, y);
+        sumPath?.moveTo(x, y);
+        ctx.moveTo(x, y0);
+        ctx.lineTo(x, y);
         started = true;
       } else {
-        sumPath.lineTo(x, y);
+        sumPath?.lineTo(x, y);
+        ctx.lineTo(x, y);
       }
     }
-    ctx.strokeStyle = "rgba(0, 195, 255, 0.9)";
-    ctx.lineWidth = 2;
-    ctx.stroke(sumPath);
+    const theme = getOscilloscopeTheme();
+    if (started) {
+      ctx.lineTo(plotW, y0);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${theme.accentRgb}, 0.14)`;
+      ctx.fill();
+      fillDotMatrixClipped(
+        ctx,
+        0,
+        0,
+        plotW,
+        plotH,
+        1,
+        theme.hatchGreen,
+        4,
+        1.5,
+      );
+    }
+
+    // Subtle themed halo + crisp studio trace
+    if (sumPath) {
+      ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.24)`;
+      ctx.lineWidth = 5;
+      ctx.stroke(sumPath);
+      ctx.strokeStyle = theme.traceGreenBright;
+      ctx.lineWidth = 2.1;
+      ctx.stroke(sumPath);
+    } else {
+      ctx.strokeStyle = theme.traceGreenBright;
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+    }
   }
 
   private _drawHandles(
@@ -321,8 +623,11 @@ export default class ParametricEqEditorComponent extends Component {
     plotW: number,
     plotH: number,
   ): void {
+    const theme = getOscilloscopeTheme();
     const minHz = this._minHz();
     const maxHz = this._maxHz();
+    const activeIdx = this._dragIndex >= 0 ? this._dragIndex : this._hoverIndex;
+
     for (let i = 0; i < this._filters.length; i++) {
       const band = this._filters[i];
       if (!band.enabled) {
@@ -330,14 +635,56 @@ export default class ParametricEqEditorComponent extends Component {
       }
       const x = freqToPlotX(band.frequency, plotW, minHz, maxHz);
       const y = gainToPlotY(band.gainDb, plotH, DEFAULT_DISPLAY_RANGE);
+      const isFocus = i === activeIdx;
       const color = bandColorForIndex(i);
-      ctx.fillStyle = color;
+      const radius = isFocus ? 6.5 : 5;
+
+      // Active outer themed focus ring
+      if (isFocus) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.48)`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // Matte-black node core + themed ring (flat studio aesthetic)
       ctx.beginPath();
-      ctx.arc(x, y, i === this._hoverIndex ? 6 : 5, 0, Math.PI * 2);
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#080909";
       ctx.fill();
-      ctx.strokeStyle = "#111";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = isFocus ? theme.traceGreenBright : color;
+      ctx.lineWidth = isFocus ? 2.2 : 1.8;
       ctx.stroke();
+
+      // Tiny inner pixel dot
+      ctx.fillStyle = isFocus ? theme.traceGreenBright : color;
+      ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+    }
+
+    // Floating FabFilter-style handle readout badge on hover/drag
+    if (activeIdx >= 0 && activeIdx < this._filters.length) {
+      const band = this._filters[activeIdx];
+      if (band.enabled) {
+        const hx = freqToPlotX(band.frequency, plotW, minHz, maxHz);
+        const hy = gainToPlotY(band.gainDb, plotH, DEFAULT_DISPLAY_RANGE);
+        const label = `${formatTooltipFreq(band.frequency)} · ${formatTooltipGain(band.gainDb)} · Q ${band.q.toFixed(1)}`;
+        ctx.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
+        const padX = 8;
+        const boxW = Math.max(124, label.length * 6.1 + padX * 2);
+        const boxH = 22;
+        const bx = Math.max(6, Math.min(plotW - boxW - 6, hx - boxW / 2));
+        const by = hy > 36 ? hy - boxH - 12 : hy + 14;
+        ctx.fillStyle = theme.labelPlateBg;
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeStyle = theme.traceGreen;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+        ctx.fillStyle = theme.axisTextBright;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 0.5);
+      }
     }
   }
 
@@ -347,26 +694,44 @@ export default class ParametricEqEditorComponent extends Component {
     if (w <= 0 || h <= 0) {
       return;
     }
-    const dpr = window.devicePixelRatio || 1;
-    this._canvas.width = Math.round(w * dpr);
-    this._canvas.height = Math.round(h * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.max(1, Math.round(w * dpr));
+    const ph = Math.max(1, Math.round(h * dpr));
+    if (this._canvas.width !== pw || this._canvas.height !== ph) {
+      this._canvas.width = pw;
+      this._canvas.height = ph;
+    }
     const ctx = this._ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = "#0f0f0f";
+    const theme = getOscilloscopeTheme();
+    // Full-bleed matte obsidian instrument surface + quantized pixel-dot grid strictly inside plot area
+    ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     const { plotW, plotH } = this._plotMetrics(w, h);
+    fillDotMatrixBackdrop(
+      ctx,
+      FULL_PAD_L,
+      FULL_PAD_T,
+      plotW,
+      plotH,
+      1,
+      theme.dotGrid,
+    );
     this._drawGridAndAxes(ctx, plotW, plotH);
 
-    if (this._filters.length) {
-      ctx.save();
-      ctx.translate(PLOT_PAD_L, PLOT_PAD_T);
+    ctx.save();
+    ctx.translate(FULL_PAD_L, FULL_PAD_T);
+    if (this._filters.length || this._morphFromFilters?.length) {
       this._drawBandCurves(ctx, plotW, plotH);
       this._drawHandles(ctx, plotW, plotH);
-      ctx.restore();
     }
+    if (this._previewFilters?.length) {
+      this._drawPreviewCurve(ctx, plotW, plotH);
+    }
+    ctx.restore();
   }
 
   public resize(): void {

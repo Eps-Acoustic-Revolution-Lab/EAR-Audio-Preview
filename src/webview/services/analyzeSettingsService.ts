@@ -26,6 +26,11 @@ import {
   clampFrequencyScaleHybridRatio,
   frequencyScaleHybridRatioDefault,
 } from "../../shared/spectrogramFrequencyLayout";
+import {
+  DEFAULT_UI_COLOR_THEME,
+  normalizeUiColorTheme,
+  type UiColorTheme,
+} from "../utils/uiTheme";
 
 export enum WindowSizeIndex {
   W256 = 0,
@@ -1082,6 +1087,23 @@ export default class AnalyzeSettingsService extends Service {
     );
   }
 
+  private _uiColorTheme: UiColorTheme = DEFAULT_UI_COLOR_THEME;
+  public get uiColorTheme(): UiColorTheme {
+    return this._uiColorTheme;
+  }
+  public set uiColorTheme(value: UiColorTheme) {
+    const next = normalizeUiColorTheme(value);
+    if (next === this._uiColorTheme) {
+      return;
+    }
+    this._uiColorTheme = next;
+    this.dispatchEvent(
+      new CustomEvent(EventType.AS_UPDATE_UI_COLOR_THEME, {
+        detail: { value: this._uiColorTheme },
+      }),
+    );
+  }
+
   private _defaultSetting: AnalyzeDefault;
 
   private constructor(
@@ -1333,6 +1355,11 @@ export default class AnalyzeSettingsService extends Service {
       defaultSetting.monitorBandEdgesHz,
       defaultSetting.monitorBandSoloMask,
     );
+    if (defaultSetting.uiColorTheme !== undefined) {
+      setting._uiColorTheme = normalizeUiColorTheme(
+        defaultSetting.uiColorTheme,
+      );
+    }
 
     const nyquist = audioBuffer.sampleRate / 2;
     setting.minFrequency = 0;
@@ -1487,6 +1514,7 @@ export default class AnalyzeSettingsService extends Service {
       liveMonitoringMode: this.requestedLiveMonitoringMode,
       monitorBandEdgesHz: [...this._monitorBandEdgesHz],
       monitorBandSoloMask: this._monitorBandSoloMask,
+      uiColorTheme: this._uiColorTheme,
     };
   }
 

@@ -1,5 +1,12 @@
 import { EventType } from "../../events";
 import Component from "../../component";
+import {
+  fillDotMatrixBackdrop,
+  fillDotMatrixClipped,
+  getOscilloscopeTheme,
+  OSCILLOSCOPE_THEME,
+} from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import type { LivePlayback, LiveComparisonInput } from "./liveAnalysisInput";
 import { traceColor } from "./liveAnalysisInput";
 import type { LiveSettings } from "./liveAnalysisInput";
@@ -32,14 +39,10 @@ const corrTicks = [1, 0.5, 0, -0.5, -1];
 const maxCanvasPx = 4096;
 const meterBarW = 10;
 
-/** Matches --gonioMeter-beam-inphase / live spectrum cyan. */
-const inPhaseStroke = "rgba(120, 230, 255, 0.95)";
-const inPhaseFillTop = "rgba(0, 180, 216, 0.45)";
-const inPhaseFillMid = "rgba(0, 140, 190, 0.25)";
-/** Matches --gonioMeter-beam-oophase anti-phase orange. */
-const antiPhaseStroke = "rgba(255, 152, 0, 0.85)";
-const antiPhaseFillDeep = "rgba(255, 152, 0, 0.42)";
-const antiPhaseFillMid = "rgba(255, 152, 0, 0.22)";
+/** Matches anti-phase calibrated coral. */
+const antiPhaseStroke = "rgba(232, 100, 100, 0.9)";
+const antiPhaseFillDeep = "rgba(232, 100, 100, 0.34)";
+const antiPhaseFillMid = "rgba(232, 100, 100, 0.14)";
 
 function corrFromCanvasY(y: number, padT: number, drawH: number): number {
   const t = (y - padT) / drawH;
@@ -172,6 +175,11 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       };
       this._register({ dispose: _comparison.subscribe(redraw) });
     }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+      if (containerEl.clientWidth > 0) {
+        this._draw();
+      }
+    });
     this._syncRafToState();
   }
 
@@ -226,12 +234,14 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
     const drawH = h - padB - padT;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#0f0f0f";
+    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     if (drawW <= 0 || drawH <= 0) {
       return;
     }
+
+    fillDotMatrixBackdrop(ctx, padL, padT, drawW, drawH, dpr);
 
     const corrToY = (c: number) =>
       padT + ((corrMax - c) / (corrMax - corrMin)) * drawH;
@@ -273,9 +283,9 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       }
     }
 
-    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
     ctx.lineWidth = 1;
-    ctx.setLineDash([2, 4]);
+    ctx.setLineDash([2 * dpr, 4 * dpr]);
     for (const c of corrTicks) {
       const y = corrToY(c);
       ctx.beginPath();
@@ -295,15 +305,15 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
     }
     ctx.setLineDash([]);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.strokeStyle = OSCILLOSCOPE_THEME.zeroLine;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, zeroY);
     ctx.lineTo(padL + drawW, zeroY);
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
-    ctx.font = `${8 * dpr}px monospace`;
+    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.font = `${8.5 * dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
 
     ctx.textAlign = "left";
     for (const c of corrTicks) {
@@ -330,9 +340,16 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       const xAt = (i: number) => freqToCanvasX(logFreqs[i], padL, drawW);
       const yAt = (i: number) => corrToY(clampCorr(rhoValues[i]));
 
+      const theme = getOscilloscopeTheme();
       const inPhaseFill = ctx.createLinearGradient(0, padT, 0, zeroY);
-      inPhaseFill.addColorStop(0, traceColor(color, 0.24, inPhaseFillTop));
-      inPhaseFill.addColorStop(1, traceColor(color, 0.08, inPhaseFillMid));
+      inPhaseFill.addColorStop(
+        0,
+        traceColor(color, 0.24, `rgba(${theme.accentRgb}, 0.34)`),
+      );
+      inPhaseFill.addColorStop(
+        1,
+        traceColor(color, 0.08, `rgba(${theme.accentRgb}, 0.12)`),
+      );
       ctx.fillStyle = inPhaseFill;
       ctx.beginPath();
       ctx.moveTo(xAt(0), zeroY);
@@ -343,6 +360,17 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       ctx.lineTo(xAt(logPoints - 1), zeroY);
       ctx.closePath();
       ctx.fill();
+      fillDotMatrixClipped(
+        ctx,
+        padL,
+        padT,
+        drawW,
+        zeroY - padT,
+        dpr,
+        traceColor(color, 0.3, theme.hatchGreen),
+        4,
+        1.5,
+      );
 
       const antiPhaseFill = ctx.createLinearGradient(0, zeroY, 0, padT + drawH);
       antiPhaseFill.addColorStop(0, traceColor(color, 0.08, antiPhaseFillMid));
@@ -357,6 +385,17 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       ctx.lineTo(xAt(logPoints - 1), zeroY);
       ctx.closePath();
       ctx.fill();
+      fillDotMatrixClipped(
+        ctx,
+        padL,
+        zeroY,
+        drawW,
+        padT + drawH - zeroY,
+        dpr,
+        traceColor(color, 0.26, OSCILLOSCOPE_THEME.hatchCoral),
+        4,
+        1.5,
+      );
 
       ctx.lineWidth = 1.25 * dpr;
       ctx.lineJoin = "round";
@@ -378,7 +417,7 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
           ctx.strokeStyle = traceColor(
             color,
             positive ? 0.95 : 0.65,
-            positive ? inPhaseStroke : antiPhaseStroke,
+            positive ? `rgba(${theme.accentGlowRgb}, 0.95)` : antiPhaseStroke,
           );
           ctx.beginPath();
           ctx.moveTo(sx, sy);
@@ -485,13 +524,14 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       width: number,
       color: string | null = null,
     ) => {
+      const theme = getOscilloscopeTheme();
       const bb = clampCorr(value),
         top = bb >= 0 ? corrToY(bb) : zeroY,
         bottom = bb >= 0 ? zeroY : corrToY(bb);
       ctx.fillStyle = traceColor(
         color,
         0.85,
-        bb >= 0 ? "rgba(0, 180, 216, 0.75)" : antiPhaseStroke,
+        bb >= 0 ? `rgba(${theme.accentRgb}, 0.84)` : antiPhaseStroke,
       );
       ctx.fillRect(x, top, width, bottom - top);
     };

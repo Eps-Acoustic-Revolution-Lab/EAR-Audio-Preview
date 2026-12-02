@@ -301,4 +301,7 @@ export interface AnalyzeDefault {
 
   /** 5-bit bitmask of active bands; 0 or 0b11111 = full bandwidth (no extra filtering). */
   monitorBandSoloMask?: number;
+
+  /** Curated low-saturation UI accent palette ("mono" | "emerald" | "amber" | "slate" | "clay"). */
+  uiColorTheme?: "mono" | "emerald" | "amber" | "slate" | "clay";
 }

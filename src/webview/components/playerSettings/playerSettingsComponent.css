@@ -4,73 +4,134 @@
   margin: 0;
 }
 
-.panelGroup--nested {
-  margin-bottom: 0.75rem;
-}
-
-.panelGroup--nested:last-child {
+.playerSetting__rootGroup {
   margin-bottom: 0;
 }
 
-.panelGroup__title--sub {
-  font-size: 0.8125rem;
-  margin-bottom: 0.5rem;
+/* Keep Playback heading in DOM for a11y & tests without creating an orphan floating eyebrow */
+.playerSetting__srEyebrow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settingTab[data-settings-section="all"] .playerSetting__srEyebrow {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0 0 0.55rem;
+  overflow: visible;
+  clip: auto;
+}
+
+.playerSetting__zones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.playerSetting__zone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.playerSetting__filterVisual {
+  height: 132px;
+  cursor: ew-resize;
+}
+
+.playerSetting__peakVisual {
+  height: 62px;
+  cursor: ew-resize;
+}
+
+.playerSetting__inlineHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.playerSetting__headerToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.playerSetting__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+
+.playerSetting__badge--active {
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  color: var(--accent-strong);
 }
 
 .playerSetting__muted {
-  margin: 0 0 0.5rem;
-  font-size: 0.8125rem;
+  margin: 0.35rem 0 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
   color: var(--text-secondary);
-  line-height: 1.4;
+  line-height: 1.48;
   max-width: 100%;
 }
 
 .playerSetting__monitorEdges {
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
-/* ── FOA monitor panel ─────────────────────────────────────────────────── */
-.playerSetting__foa {
-  padding-top: 0.35rem;
-  border-top: 1px solid var(--edge-line);
+.playerSetting__foa[hidden] {
+  display: none !important;
 }
 
-/* Requested → effective readout. Kept on its own line so a fallback (e.g.
-   Binaural unavailable) is visible without hovering. */
 .playerSetting__foaRoute {
   margin: 0 0 0.6rem;
-  padding: 0.3rem 0.45rem;
+  padding: 0.4rem 0.6rem;
   border-radius: var(--r-1);
-  background: var(--surface-2);
+  background: var(--surface-0);
   border: 1px solid var(--edge-line);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
   font-family: var(--font-mono);
-  font-size: var(--text-xs, 10px);
-  line-height: 1.35;
+  font-size: var(--text-xs);
+  line-height: 1.4;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
 .playerSetting__foaRoute--warn {
-  color: var(--signal-yellow, #d9b84a);
-  border-color: color-mix(
-    in srgb,
-    var(--signal-yellow, #d9b84a) 45%,
-    var(--edge-line)
-  );
+  color: var(--signal-yellow);
+  border-color: color-mix(in srgb, var(--signal-yellow) 45%, var(--edge-line));
 }
 
 .panelRow__control--segmented {
-  gap: 0.25rem;
+  gap: 0.3rem;
   flex-wrap: wrap;
 }
 
 .playerSetting__foa .earEqPill[disabled] {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .playerSetting__foa .panelRow__control--range input[type="range"][disabled] {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }

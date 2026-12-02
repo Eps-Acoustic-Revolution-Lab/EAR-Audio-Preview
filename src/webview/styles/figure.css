@@ -1,14 +1,18 @@
 .canvasBox {
   position: relative;
   padding: 0;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background: var(--surface-0);
-  box-shadow: var(--well-inset);
+  background-color: var(--surface-0);
+  background-image: var(--dot-grid-pattern);
+  background-size: 6px 6px;
+  box-shadow: none;
+  overflow: hidden;
 }
 
 .mainCanvas {
+  display: block;
   top: 0;
   left: 0;
   width: 100%;
@@ -33,11 +37,13 @@
   left: 8px;
   z-index: 4;
   pointer-events: none;
+  padding: 1px 5px;
+  border-radius: var(--r-1);
+  background: rgba(7, 8, 8, 0.92);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   line-height: 1.2;
-  letter-spacing: 0.02em;
-  color: rgba(220, 220, 220, 0.92);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
   white-space: nowrap;
 }

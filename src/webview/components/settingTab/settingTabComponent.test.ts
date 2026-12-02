@@ -89,4 +89,78 @@ describe("settingTabComponent", () => {
       }),
     );
   });
+
+  test("left category rail switches sections and lights status dot when filters are active", () => {
+    const root = document.querySelector(".settingTab") as HTMLElement;
+    const playbackNav = document.querySelector(
+      '.js-settingsNav[data-section="playback"]',
+    ) as HTMLButtonElement;
+    const playbackDot = document.querySelector(
+      ".js-settingsNavDot-playback",
+    ) as HTMLElement;
+
+    // Monitor band crossovers live inside the Transport monitoring stage now
+    expect(
+      document.querySelector('.js-settingsNav[data-section="crossover"]'),
+    ).toBeNull();
+
+    setActiveWorkspacePane("stft");
+    expect(root.dataset.settingsSection).toBe("view");
+
+    playbackNav.click();
+    expect(root.dataset.settingsSection).toBe("playback");
+    expect(playbackNav.classList.contains("settingTab__navItem--active")).toBe(
+      true,
+    );
+
+    const prevHp = analyzeSettingsService.hearingProtectionEnabled;
+    analyzeSettingsService.hearingProtectionEnabled = false;
+    playerSettingService.enableHpf = false;
+    playerSettingService.enableLpf = false;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      false,
+    );
+    playerSettingService.enableHpf = true;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      true,
+    );
+    playerSettingService.enableHpf = false;
+    expect(playbackDot.classList.contains("settingTab__navDot--lit")).toBe(
+      false,
+    );
+    analyzeSettingsService.hearingProtectionEnabled = prevHp;
+  });
+
+  test("Color Theme section switches curated studio palettes live and updates DOM theme", () => {
+    const root = document.querySelector(".settingTab") as HTMLElement;
+    const appearanceNav = document.querySelector(
+      '.js-settingsNav[data-section="appearance"]',
+    ) as HTMLButtonElement;
+    expect(appearanceNav).toBeTruthy();
+
+    appearanceNav.click();
+    expect(root.dataset.settingsSection).toBe("appearance");
+
+    const cards = document.querySelectorAll(".js-themeCard");
+    expect(cards.length).toBe(5);
+
+    const amberCard = document.querySelector(
+      '.js-themeCard[data-theme-id="amber"]',
+    ) as HTMLButtonElement;
+    const badge = document.querySelector(".js-themeActiveBadge") as HTMLElement;
+    amberCard.click();
+    expect(analyzeSettingsService.uiColorTheme).toBe("amber");
+    expect(document.documentElement.dataset.earTheme).toBe("amber");
+    expect(amberCard.getAttribute("aria-checked")).toBe("true");
+    expect(badge.textContent).toBe("WARM PHOSPHOR");
+
+    // Restore mono default
+    (
+      document.querySelector(
+        '.js-themeCard[data-theme-id="mono"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(analyzeSettingsService.uiColorTheme).toBe("mono");
+    expect(document.documentElement.dataset.earTheme).toBe("mono");
+  });
 });

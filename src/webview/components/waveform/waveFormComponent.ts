@@ -1,5 +1,6 @@
 import "../../styles/figure.css";
 import AnalyzeService from "../../services/analyzeService";
+import { getActiveUiTheme } from "../../utils/uiTheme";
 import { AnalyzeSettingsProps } from "../../services/analyzeSettingsService";
 import {
   plotWidthPx,
@@ -75,10 +76,12 @@ export default class WaveFormComponent {
     canvas.height = canvasH;
     canvas.style.width = "100%";
     canvas.style.height = `${height}px`;
-    const context = canvas.getContext("2d", { alpha: false });
+    const context = canvas.getContext("2d");
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.fillStyle = appearance.color ?? "rgb(160,60,200)";
-    context.strokeStyle = appearance.color ?? "rgb(160,60,200)";
+    const theme = getActiveUiTheme();
+    const waveColor = appearance.color ?? theme.accentMid;
+    context.fillStyle = waveColor;
+    context.strokeStyle = waveColor;
     componentRoot.appendChild(canvas);
 
     const axisCanvas = document.createElement("canvas");
@@ -89,8 +92,24 @@ export default class WaveFormComponent {
     axisCanvas.style.height = `${height}px`;
     const axisContext = axisCanvas.getContext("2d");
     axisContext.setTransform(dpr, 0, 0, dpr, 0, 0);
-    axisContext.font = `12px Arial`;
+    axisContext.font =
+      '10.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     componentRoot.appendChild(axisCanvas);
+
+    const drawAxisText = (
+      text: string,
+      x: number,
+      y: number,
+      color: string,
+    ) => {
+      axisContext.save();
+      const tw = Math.ceil(text.length * 6.4) + 6;
+      axisContext.fillStyle = "rgba(7, 8, 8, 0.92)";
+      axisContext.fillRect(Math.floor(x) - 3, Math.floor(y) - 10, tw, 13);
+      axisContext.fillStyle = color;
+      axisContext.fillText(text, x, y);
+      axisContext.restore();
+    };
 
     // draw horizontal axis (time) inside plot area
     const [niceT, digitT] = AnalyzeService.roundToNearestNiceNumber(
@@ -103,18 +122,20 @@ export default class WaveFormComponent {
       const t = t0 + niceT * i;
       const x = padL + (t - settings.minTime) * dx;
 
-      axisContext.fillStyle = appearance.color
-        ? `${appearance.color}b3`
-        : "rgb(245,130,32)";
       if (plotRight * (5 / 100) < x && x < plotRight * (95 / 100)) {
-        axisContext.fillText(`${t.toFixed(digitT)}`, x, 10);
+        drawAxisText(
+          `${t.toFixed(digitT)}`,
+          x + 3,
+          11,
+          appearance.color ? `${appearance.color}dd` : "#d5ebdf",
+        );
       }
 
       axisContext.fillStyle = appearance.color
         ? `${appearance.color}26`
-        : "rgb(180,120,20)";
-      for (let j = 0; j < height; j++) {
-        axisContext.fillRect(x, j, 1, 1);
+        : "rgba(182, 232, 204, 0.18)";
+      for (let j = 0; j < height; j += 6) {
+        axisContext.fillRect(Math.floor(x), j, 1, 2);
       }
     }
 
@@ -131,20 +152,29 @@ export default class WaveFormComponent {
     for (let i = 0; i <= numAAxis; i++) {
       const a = a0 + niceA * i;
       const y = height - (a - settings.minAmplitude) * dy;
+      const isZero = Math.abs(a) < 1e-6;
 
-      axisContext.fillStyle = appearance.color
-        ? `${appearance.color}b3`
-        : "rgb(245,130,32)";
       if (12 < y && y < height) {
-        axisContext.fillText(`${a.toFixed(digitA)}`, 4, y - 2);
+        drawAxisText(
+          `${a.toFixed(digitA)}`,
+          4,
+          y - 2,
+          appearance.color
+            ? `${appearance.color}dd`
+            : isZero
+              ? "#eefcf4"
+              : "#cde4d7",
+        );
       }
 
       axisContext.fillStyle = appearance.color
         ? `${appearance.color}26`
-        : "rgb(180,120,20)";
+        : isZero
+          ? "rgba(228, 243, 234, 0.36)"
+          : "rgba(182, 232, 204, 0.16)";
       if (12 < y && y < height) {
-        for (let j = padL; j < plotRight; j++) {
-          axisContext.fillRect(j, y, 1, 1);
+        for (let j = padL; j < plotRight; j += 6) {
+          axisContext.fillRect(Math.floor(j), Math.floor(y), 2, 1);
         }
       }
     }
@@ -191,7 +221,7 @@ export default class WaveFormComponent {
         }
       }
 
-      context.fillStyle = appearance.color ?? "rgb(160,60,200)";
+      context.fillStyle = waveColor;
       for (let col = 0; col < plotW; col++) {
         const lo = ymin[col];
         const hi = ymax[col];
@@ -219,9 +249,9 @@ export default class WaveFormComponent {
         channelText = "ch" + String(ch + 1);
       }
 
-      axisContext.font = `12px Arial`;
-      axisContext.fillStyle = "rgb(220, 220, 220)";
-      axisContext.fillText(channelText, 33, 10);
+      axisContext.font =
+        '600 10.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+      drawAxisText(channelText, 33, 11, "#e4f3ea");
     }
   }
 }

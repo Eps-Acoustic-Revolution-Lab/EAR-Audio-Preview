@@ -8,6 +8,7 @@ import EqPresetHostClient from "../services/eqPresetHostClient";
 import { AutoEqApiClient } from "../services/autoEqApiClient";
 import { PageRpcClient } from "../services/pageRpcClient";
 import LiveMonitoringBarComponent from "../components/liveMeters/liveMonitoringBarComponent";
+import { createAnalyserEnvelopeSource } from "../utils/liveEnvelopeSource";
 import CurveCorrectionOverlayComponent from "../components/curveCorrection/curveCorrectionOverlayComponent";
 import { createComparisonLiveSettings } from "./comparisonLiveView";
 import type { ComparisonTransport } from "./comparisonTransport";
@@ -19,6 +20,7 @@ import type {
 /** The single-file monitor and EQ editor, connected to the comparison audio bus. */
 export class ComparisonMonitor extends Component {
   private _curve: CurveCorrectionOverlayComponent | null = null;
+  private readonly _monitorBar: LiveMonitoringBarComponent;
   private readonly _settings: AnalyzeSettingsService;
   private readonly _panel: HTMLElement;
   private readonly _trigger: HTMLButtonElement;
@@ -76,14 +78,27 @@ export class ComparisonMonitor extends Component {
       }
       this._curve.open();
     };
-    this._disposables.push(
-      new LiveMonitoringBarComponent(
-        "#comparisonMonitorMount",
-        this._settings,
-        eq,
-        openCurve,
-      ),
+    const envelopeSource = createAnalyserEnvelopeSource(
+      () =>
+        transport.meter && transport.meterRight
+          ? { left: transport.meter, right: transport.meterRight }
+          : null,
+      () => transport.isPlaying,
+      (cb) => {
+        const listener = () => cb();
+        transport.addEventListener("change", listener);
+        return () => transport.removeEventListener("change", listener);
+      },
     );
+    this._monitorBar = new LiveMonitoringBarComponent(
+      "#comparisonMonitorMount",
+      this._settings,
+      eq,
+      openCurve,
+      undefined,
+      envelopeSource,
+    );
+    this._disposables.push(this._monitorBar);
     this._addEventlistener(
       this._settings,
       EventType.AS_UPDATE_LIVE_MONITORING_MODE,
@@ -99,6 +114,11 @@ export class ComparisonMonitor extends Component {
       EventType.AS_UPDATE_MONITOR_BAND_SOLO_MASK,
       () => transport.setBandMask(this._settings.monitorBandSoloMask),
     );
+    this._addEventlistener(
+      this._settings,
+      EventType.AS_UPDATE_MONITOR_BAND_EDGES,
+      () => transport.setBandEdges(this._settings.monitorBandEdgesHz),
+    );
     const syncEq = () => transport.setHeadphoneEq(eq);
     this._addEventlistener(eq, EventType.HE_UPDATE_BYPASSED, syncEq);
     this._addEventlistener(eq, EventType.HE_UPDATE_PROFILE, syncEq);
@@ -111,6 +131,7 @@ export class ComparisonMonitor extends Component {
         this._panel.hidden = false;
         this._trigger.setAttribute("aria-expanded", "true");
         this.position();
+        this._monitorBar.setActive(true);
         this._panel.querySelector<HTMLButtonElement>(".js-lm-lr")?.focus();
       }
     });
@@ -160,6 +181,7 @@ export class ComparisonMonitor extends Component {
 
   private close(restoreFocus = true): void {
     this._open = false;
+    this._monitorBar.setActive(false);
     delete this.root.dataset.monitorOpen;
     this._panel.hidden = true;
     this._trigger.setAttribute("aria-expanded", "false");

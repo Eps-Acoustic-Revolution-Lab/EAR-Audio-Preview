@@ -17,6 +17,14 @@ const PANE_SETTINGS_TITLES: Record<WorkspacePaneId, string> = {
   loudness: "Loudness",
 };
 
+const PANE_BADGE_LABELS: Record<WorkspacePaneId, string> = {
+  none: "GLOBAL",
+  stft: "STFT",
+  liveSpec: "LIVE SPEC",
+  edit: "EDIT",
+  loudness: "LOUDNESS",
+};
+
 export default class SettingsOverlayComponent extends Component {
   private _overlay: HTMLElement;
   private _dialog: HTMLElement;
@@ -41,12 +49,18 @@ export default class SettingsOverlayComponent extends Component {
           aria-labelledby="settingsOverlayTitle"
         >
           <header class="settingsOverlay__header">
-            <h2 id="settingsOverlayTitle" class="settingsOverlay__title">Settings</h2>
-            <button
-              type="button"
-              class="settingsOverlay__close js-settingsClose"
-              aria-label="Close settings"
-            >×</button>
+            <div class="settingsOverlay__titleGroup">
+              <span class="settingsOverlay__paneBadge js-settingsPaneBadge">STFT</span>
+              <h2 id="settingsOverlayTitle" class="settingsOverlay__title">Settings</h2>
+            </div>
+            <div class="settingsOverlay__headerActions">
+              <kbd class="settingsOverlay__shortcut" aria-hidden="true">⌘/</kbd>
+              <button
+                type="button"
+                class="settingsOverlay__close js-settingsClose"
+                aria-label="Close settings"
+              >×</button>
+            </div>
           </header>
           <div class="settingsOverlay__body">
             <div id="settingTab"></div>
@@ -69,12 +83,15 @@ export default class SettingsOverlayComponent extends Component {
 
   private _syncTitle(): void {
     const titleEl = document.getElementById("settingsOverlayTitle");
-    if (!titleEl) {
-      return;
-    }
+    const badgeEl = this._overlay.querySelector(".js-settingsPaneBadge");
     const pane = getActiveWorkspacePane();
-    titleEl.textContent =
-      PANE_SETTINGS_TITLES[pane] ?? PANE_SETTINGS_TITLES.none;
+    if (titleEl) {
+      titleEl.textContent =
+        PANE_SETTINGS_TITLES[pane] ?? PANE_SETTINGS_TITLES.none;
+    }
+    if (badgeEl) {
+      badgeEl.textContent = PANE_BADGE_LABELS[pane] ?? PANE_BADGE_LABELS.none;
+    }
   }
 
   private _focusGearButton(): void {
@@ -168,6 +185,8 @@ export default class SettingsOverlayComponent extends Component {
         }
         const focusables = Array.from(
           this._dialog.querySelectorAll<HTMLElement>(focusableSelector),
+        ).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement,
         );
         if (focusables.length === 0) {
           return;

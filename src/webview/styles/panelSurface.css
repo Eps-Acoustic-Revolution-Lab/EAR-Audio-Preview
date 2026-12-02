@@ -1,14 +1,16 @@
-/* Shared panel surface primitives — aligned with keyboard shortcuts overlay */
+/* Shared panel surface primitives — clean matte-black studio layout,
+   two-font legibility (Inter for prose/labels, JetBrains Mono for telemetry) */
 
 .panelSurface__title {
   margin: 0 0 1rem;
-  font-size: 15px;
+  font-family: var(--font-ui);
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .panelGroup {
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
 }
 
 .panelGroup:last-child {
@@ -16,10 +18,11 @@
 }
 
 .panelGroup__title {
-  margin: 0 0 0.75rem;
-  font-size: var(--text-sm);
+  margin: 0 0 0.5rem;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -27,31 +30,155 @@
 .panelGroup__items {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.45rem;
+}
+
+.panelCard {
+  padding: 0.8rem 0.9rem;
+  background: var(--surface-1);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-2);
+}
+
+.panelCard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--surface-border-subtle);
+}
+
+.panelCard__title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+
+.panelCard__sub {
+  margin: 0 0 0.65rem;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.48;
+}
+
+/* Interactive visual diagram bed inside settings cards */
+.panelVisual {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.7rem;
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-2);
+  background-color: var(--surface-0);
+  background-image: var(--dot-grid-pattern);
+  background-size: 6px 6px;
+  overflow: hidden;
+}
+
+.panelVisual__canvas {
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  touch-action: none;
+}
+
+.panelVisual__hint {
+  flex: 0 0 auto;
+  display: block;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.3;
+  color: var(--text-faint);
+  pointer-events: none;
+  background: var(--surface-1);
+  border-top: 1px solid var(--edge-line);
+  padding: 2px 8px;
+}
+
+.panelGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem 0.7rem;
+}
+
+.panelGrid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .panelRow {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.5rem;
-  background: rgba(17, 17, 17, 0.45); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--surface-0) 45%, transparent);
+  padding: 0.48rem 0.65rem;
+  background: var(--surface-0);
+  border: 1px solid var(--surface-border-subtle);
   border-radius: var(--r-2);
+}
+
+.panelRow[hidden] {
+  display: none !important;
+}
+
+.panelRow--dim {
+  opacity: 0.52;
 }
 
 .panelRow--stacked {
   flex-direction: column;
   align-items: stretch;
-  gap: 0.5rem;
+  gap: 0.4rem;
+}
+
+.panelRow--compact {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.panelRow--compact .panelRow__label {
+  flex: none;
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+}
+
+.panelRow--span2 {
+  grid-column: span 2;
+}
+
+.panelRow--inlineToggle {
+  justify-content: space-between;
+}
+
+.panelRow--inlineToggle .panelRow__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.panelRow--inlineToggle .panelRow__control {
+  flex: 0 0 auto;
 }
 
 .panelRow__label {
   flex: 0 0 38%;
   min-width: 7rem;
-  font-size: var(--text-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--text-primary);
-  line-height: 1.4;
+  line-height: 1.38;
 }
 
 .panelRow--stacked .panelRow__label {
@@ -65,65 +192,78 @@
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 0.35rem;
-  font-size: var(--text-md);
+  gap: 0.4rem;
+  font-size: var(--text-sm);
 }
 
 .panelRow__control--range {
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
 .panelRow__control--range input[type="range"] {
-  flex: 1 1 6rem;
+  flex: 1 1 5.5rem;
   min-width: 4rem;
 }
 
-/* Recessed track slider (settings rows) */
 .panelRow input[type="range"] {
   appearance: none;
   -webkit-appearance: none;
-  height: 4px;
+  height: 2px;
   padding: 0;
-  border-radius: var(--r-full);
-  background: var(--surface-0);
-  border: 1px solid var(--edge-line);
-  box-shadow: var(--well-inset);
+  border: none;
+  border-radius: 1px;
+  background: #282d2b;
+  box-shadow: none;
   cursor: pointer;
 }
 
 .panelRow input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  /* center the 12px thumb on the 4px track (webkit tops-aligns by default) */
-  margin-top: -4px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid var(--edge-line);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
+  border-radius: 1px;
+  background: #090b0a;
+  border: 1px solid var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .panelRow input[type="range"]::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid var(--edge-line);
+  width: 8px;
+  height: 14px;
+  border-radius: 1px;
+  background: #090b0a;
+  border: 1px solid var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.panelRow input[type="range"]:disabled::-webkit-slider-thumb {
+  border-color: #3d4441;
+  box-shadow: none;
+}
+
+.panelRow input[type="range"]:disabled::-moz-range-thumb {
+  border-color: #3d4441;
+  box-shadow: none;
 }
 
 .panelRow__value {
   flex-shrink: 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-family: var(--font-mono);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  min-width: 3.5rem;
+  min-width: 3.9rem;
+  padding: 2px 6px;
+  border: 1px solid var(--surface-border-subtle);
+  border-radius: var(--r-1);
+  background: var(--surface-1);
   text-align: right;
 }
 
 .panelRow__control--dual {
-  gap: 0.35rem 0.5rem;
+  gap: 0.35rem;
 }
 
 .panelRow__field {
@@ -131,13 +271,13 @@
   align-items: center;
   flex: 1 1 0;
   min-width: 0;
-  gap: 0.25rem;
+  gap: 0.28rem;
 }
 
 .panelRow__field input[type="number"],
 .panelRow__field input[type="text"] {
   flex: 1 1 auto;
-  min-width: 3.5rem;
+  min-width: 3rem;
   width: 100%;
   max-width: none;
 }
@@ -146,34 +286,48 @@
 .panelRow__sep {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-faint);
 }
 
 .panelRow__hint {
   margin: 0;
+  font-family: var(--font-ui);
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  line-height: 1.4;
+  line-height: 1.48;
 }
 
 .panelRow input[type="number"],
 .panelRow input[type="text"],
 .panelRow select {
-  padding: 0.25em 0.5em;
-  font-size: var(--text-sm);
-  background: var(--surface-0);
+  padding: 0.32em 0.55em;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  background: var(--surface-1);
   border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
-  box-shadow: var(--well-inset);
+  border-radius: var(--r-1);
+  box-shadow: none;
   color: var(--text-primary);
   box-sizing: border-box;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
+}
+
+.panelRow select {
+  width: 100%;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
 }
 
 .panelRow input[type="number"]:focus,
 .panelRow input[type="text"]:focus,
 .panelRow select:focus {
+  outline: none;
   border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
 .panelRow input[type="number"],
@@ -192,7 +346,7 @@
 .panelRow__control > input[type="number"],
 .panelRow__control > input[type="text"] {
   flex: 1 1 auto;
-  min-width: 4rem;
+  min-width: 3.5rem;
   max-width: none;
 }
 
@@ -204,30 +358,63 @@
   margin: 0;
 }
 
+/* Action buttons: explicit width: auto so vscode.css `button { width: 100% }` never stretches them */
 .panelAction {
-  padding: 0.35rem 0.75rem;
+  width: auto;
+  padding: 0.42rem 0.9rem;
+  font-family: var(--font-ui);
   font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
   border-radius: var(--r-2);
-  border: 1px solid var(--edge-line);
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
+  border: 1px solid var(--pill-border);
+  background-color: var(--surface-1);
+  background-image: none;
+  box-shadow: none;
   color: var(--text-primary);
   transition:
-    background var(--dur-1) var(--ease-swift),
-    color var(--dur-1) var(--ease-swift);
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
 }
 
 .panelAction:hover {
-  background: var(--surface-3);
+  background-color: var(--surface-2);
+  border-color: #3d4441;
+}
+
+.panelAction--primary {
+  background-color: #090b0a;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring);
+  color: #f0f7f3;
+}
+
+.panelAction--primary:hover {
+  background-color: #0f1311;
+  border-color: var(--accent-strong);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.52),
+    0 0 12px rgba(var(--accent-rgb), 0.28);
 }
 
 .panelAction:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
 }
 
-@media (max-width: 420px) {
+@media (max-width: 520px) {
+  .panelGrid,
+  .panelGrid--3 {
+    grid-template-columns: 1fr;
+  }
+
+  .panelRow--span2 {
+    grid-column: auto;
+  }
+
   .panelRow {
     flex-direction: column;
     align-items: flex-start;

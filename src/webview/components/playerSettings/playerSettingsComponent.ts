@@ -13,6 +13,10 @@ import {
   type FoaNormalization,
 } from "../../types/foaMonitor";
 import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
+import {
+  FilterResponseVisual,
+  PeakCeilingVisual,
+} from "./playerSettingsVisuals";
 
 export default class PlayerSettingsComponent extends Component {
   private _componentRoot: HTMLElement;
@@ -42,102 +46,58 @@ export default class PlayerSettingsComponent extends Component {
 
     this._componentRoot.innerHTML = `
     <div class="playerSetting">
-      <div class="panelGroup">
-        <h3 class="panelGroup__title">Playback</h3>
-        <div class="panelGroup__items">
-          <div class="panelGroup panelGroup--nested">
-            <h4 class="panelGroup__title panelGroup__title--sub">Filters</h4>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">High-pass</span>
-                <div class="panelRow__control">
-                  <input class="js-playerSetting-enableHpf" type="checkbox">
-                  <span class="panelRow__field"><input class="js-playerSetting-hpfFrequency" type="number" min="10" max="100000" step="10"><span class="panelRow__suffix">Hz</span></span>
+      <div class="panelGroup playerSetting__rootGroup">
+        <h3 class="panelGroup__title playerSetting__srEyebrow">Playback</h3>
+        <div class="playerSetting__zones">
+          <div class="playerSetting__zone" data-player-zone="playback">
+            <section class="panelCard">
+              <header class="panelCard__head">
+                <h4 class="panelCard__title">Playback Filters</h4>
+                <span class="playerSetting__badge js-playerSetting-filterBadge">BYPASS</span>
+              </header>
+              <div class="panelVisual playerSetting__filterVisual">
+                <canvas class="panelVisual__canvas js-playerSetting-filterCanvas" width="520" height="114" aria-label="Interactive high-pass and low-pass filter response"></canvas>
+                <span class="panelVisual__hint">Drag cutoffs · click HPF/LPF tags</span>
+              </div>
+              <div class="panelGrid">
+                <div class="panelRow panelRow--compact">
+                  <div class="playerSetting__inlineHead">
+                    <span class="panelRow__label">High-pass</span>
+                    <input class="js-playerSetting-enableHpf" type="checkbox" aria-label="Enable high-pass filter">
+                  </div>
+                  <div class="panelRow__control">
+                    <span class="panelRow__field"><input class="js-playerSetting-hpfFrequency" type="number" min="10" max="100000" step="10"><span class="panelRow__suffix">Hz</span></span>
+                  </div>
+                </div>
+                <div class="panelRow panelRow--compact">
+                  <div class="playerSetting__inlineHead">
+                    <span class="panelRow__label">Low-pass</span>
+                    <input class="js-playerSetting-enableLpf" type="checkbox" aria-label="Enable low-pass filter">
+                  </div>
+                  <div class="panelRow__control">
+                    <span class="panelRow__field"><input class="js-playerSetting-lpfFrequency" type="number" min="10" max="100000" step="10"><span class="panelRow__suffix">Hz</span></span>
+                  </div>
+                </div>
+                <div class="panelRow panelRow--inlineToggle panelRow--span2">
+                  <span class="panelRow__label">Match spectrogram frequency range</span>
+                  <div class="panelRow__control">
+                    <input class="js-playerSetting-matchFilterFrequencyToSpectrogram" type="checkbox">
+                  </div>
                 </div>
               </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Low-pass</span>
-                <div class="panelRow__control">
-                  <input class="js-playerSetting-enableLpf" type="checkbox">
-                  <span class="panelRow__field"><input class="js-playerSetting-lpfFrequency" type="number" min="10" max="100000" step="10"><span class="panelRow__suffix">Hz</span></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Match spectrogram range</span>
-                <div class="panelRow__control">
-                  <input class="js-playerSetting-matchFilterFrequencyToSpectrogram" type="checkbox">
-                </div>
-              </div>
-            </div>
-          </div>
+            </section>
 
-          <div class="panelGroup panelGroup--nested js-foaMonitorPanel playerSetting__foa" hidden>
-            <h4 class="panelGroup__title panelGroup__title--sub">First-order ambisonics monitor</h4>
-            <p class="playerSetting__muted">
-              Four channels are <strong>not</strong> assumed to be ambisonic — choose a
-              program to listen through it. Channel order and normalization describe
-              the file; FuMa is not supported (ACN/SN3D or ACN/N3D only).
-            </p>
-            <div class="playerSetting__foaRoute js-foaMonitorRoute" aria-live="polite"></div>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">Program</span>
-                <div class="panelRow__control panelRow__control--segmented js-foaMonitorModeGroup" role="group" aria-label="FOA monitor program">
-                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="off" title="Play the four channels unchanged">Off</button>
-                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="binaural" title="Omnitone binaural render for the head pose">Binaural</button>
-                  <button type="button" class="earEqPill js-foaMonitorMode" data-mode="stereo" title="Fixed decode L/R = .5W + .25X ± .25Y">Stereo</button>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Channel order</span>
-                <div class="panelRow__control panelRow__control--segmented js-foaMonitorOrderGroup" role="group" aria-label="FOA channel order">
-                  <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WYZX" title="W, Y, Z, X (ACN order)">WYZX</button>
-                  <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WXYZ" title="W, X, Y, Z (FuMa-like order, SN3D/N3D scaling only)">WXYZ</button>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Normalization</span>
-                <div class="panelRow__control panelRow__control--segmented js-foaMonitorNormGroup" role="group" aria-label="FOA normalization">
-                  <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="SN3D" title="SN3D: direction channels scaled by 1">SN3D</button>
-                  <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="N3D" title="N3D: direction channels divided by √3">N3D</button>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Yaw</span>
-                <div class="panelRow__control panelRow__control--range">
-                  <input class="js-foaMonitorYaw" type="range" min="-180" max="180" step="1">
-                  <span class="panelRow__value js-foaMonitorYawLabel"></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Pitch</span>
-                <div class="panelRow__control panelRow__control--range">
-                  <input class="js-foaMonitorPitch" type="range" min="-87" max="87" step="1">
-                  <span class="panelRow__value js-foaMonitorPitchLabel"></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Head pose</span>
-                <div class="panelRow__control">
-                  <button type="button" class="earEqPill js-foaMonitorResetPose" title="Reset yaw and pitch to 0°">Reset pose</button>
-                  <button type="button" class="earEqPill js-foaMonitorRetry" title="Retry the binaural renderer" hidden>Retry binaural</button>
-                </div>
-              </div>
-              <p class="playerSetting__muted js-foaMonitorHint">
-                Angles only affect Binaural. They are kept (and disabled) in Stereo.
-              </p>
-            </div>
-          </div>
-
-          <div class="panelGroup panelGroup--nested">
-            <h4 class="panelGroup__title panelGroup__title--sub">Hearing protection</h4>
-            <p class="playerSetting__muted">Mutes playback when the level meter peak exceeds the limit. Uses the same dBFS peak readout as the level meter column.</p>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">Enable</span>
-                <div class="panelRow__control">
+            <section class="panelCard">
+              <header class="panelCard__head">
+                <h4 class="panelCard__title">Hearing Protection</h4>
+                <label class="playerSetting__headerToggle">
+                  <span class="playerSetting__badge js-playerSetting-hpBadge">OFF</span>
                   <input class="js-playerSetting-hearingProtectionEnabled" type="checkbox">
-                </div>
+                </label>
+              </header>
+              <p class="panelCard__sub">Mutes playback when the level meter peak exceeds the ceiling threshold.</p>
+              <div class="panelVisual playerSetting__peakVisual">
+                <canvas class="panelVisual__canvas js-playerSetting-peakCanvas" width="520" height="62" aria-label="Interactive hearing protection peak ceiling"></canvas>
               </div>
               <div class="panelRow">
                 <span class="panelRow__label">Peak limit (dBFS)</span>
@@ -146,38 +106,72 @@ export default class PlayerSettingsComponent extends Component {
                   <span class="panelRow__value js-playerSetting-hearingProtectionPeakDbFsLabel"></span>
                 </div>
               </div>
-            </div>
+            </section>
           </div>
 
-          <div class="panelGroup panelGroup--nested">
-            <h4 class="panelGroup__title panelGroup__title--sub">Monitor band edges</h4>
-            <p class="playerSetting__muted">Six ascending crossover frequencies (Hz). Band&nbsp;i listens to [edge<sub>i</sub>, edge<sub>i+1</sub>]. Applies to live playback monitoring only.</p>
-            <div class="panelGroup__items playerSetting__monitorEdges">
-              <div class="panelRow">
-                <span class="panelRow__label">Edge 1</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-0" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
+          <div class="playerSetting__zone js-foaMonitorPanel playerSetting__foa" data-player-zone="foa" hidden>
+            <section class="panelCard">
+              <header class="panelCard__head">
+                <h4 class="panelCard__title">First-Order Ambisonics Monitor</h4>
+                <span class="playerSetting__badge">4CH MANUAL</span>
+              </header>
+              <p class="panelCard__sub">
+                Four channels are <strong>not</strong> assumed to be ambisonic — choose a
+                program to listen through it. Channel order and normalization describe
+                the file; FuMa is not supported (ACN/SN3D or ACN/N3D only).
+              </p>
+              <div class="playerSetting__foaRoute js-foaMonitorRoute" aria-live="polite"></div>
+              <div class="panelGroup__items">
+                <div class="panelRow">
+                  <span class="panelRow__label">Program</span>
+                  <div class="panelRow__control panelRow__control--segmented js-foaMonitorModeGroup" role="group" aria-label="FOA monitor program">
+                    <button type="button" class="earEqPill js-foaMonitorMode" data-mode="off" title="Play the four channels unchanged">Off</button>
+                    <button type="button" class="earEqPill js-foaMonitorMode" data-mode="binaural" title="Omnitone binaural render for the head pose">Binaural</button>
+                    <button type="button" class="earEqPill js-foaMonitorMode" data-mode="stereo" title="Fixed decode L/R = .5W + .25X ± .25Y">Stereo</button>
+                  </div>
+                </div>
+                <div class="panelGrid">
+                  <div class="panelRow panelRow--compact">
+                    <span class="panelRow__label">Channel order</span>
+                    <div class="panelRow__control panelRow__control--segmented js-foaMonitorOrderGroup" role="group" aria-label="FOA channel order">
+                      <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WYZX" title="W, Y, Z, X (ACN order)">WYZX</button>
+                      <button type="button" class="earEqPill js-foaMonitorOrder" data-order="WXYZ" title="W, X, Y, Z (FuMa-like order, SN3D/N3D scaling only)">WXYZ</button>
+                    </div>
+                  </div>
+                  <div class="panelRow panelRow--compact">
+                    <span class="panelRow__label">Normalization</span>
+                    <div class="panelRow__control panelRow__control--segmented js-foaMonitorNormGroup" role="group" aria-label="FOA normalization">
+                      <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="SN3D" title="SN3D: direction channels scaled by 1">SN3D</button>
+                      <button type="button" class="earEqPill js-foaMonitorNorm" data-norm="N3D" title="N3D: direction channels divided by √3">N3D</button>
+                    </div>
+                  </div>
+                  <div class="panelRow panelRow--compact">
+                    <span class="panelRow__label">Yaw</span>
+                    <div class="panelRow__control panelRow__control--range">
+                      <input class="js-foaMonitorYaw" type="range" min="-180" max="180" step="1">
+                      <span class="panelRow__value js-foaMonitorYawLabel"></span>
+                    </div>
+                  </div>
+                  <div class="panelRow panelRow--compact">
+                    <span class="panelRow__label">Pitch</span>
+                    <div class="panelRow__control panelRow__control--range">
+                      <input class="js-foaMonitorPitch" type="range" min="-87" max="87" step="1">
+                      <span class="panelRow__value js-foaMonitorPitchLabel"></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="panelRow">
+                  <span class="panelRow__label">Head pose</span>
+                  <div class="panelRow__control">
+                    <button type="button" class="earEqPill js-foaMonitorResetPose" title="Reset yaw and pitch to 0°">Reset pose</button>
+                    <button type="button" class="earEqPill js-foaMonitorRetry" title="Retry the binaural renderer" hidden>Retry binaural</button>
+                  </div>
+                </div>
+                <p class="playerSetting__muted js-foaMonitorHint">
+                  Angles only affect Binaural. They are kept (and disabled) in Stereo.
+                </p>
               </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Edge 2</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-1" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Edge 3</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-2" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Edge 4</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-3" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Edge 5</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-4" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Upper</span>
-                <div class="panelRow__control"><span class="panelRow__field"><input class="js-monitorBand-edge-5" type="number" min="10" step="1"><span class="panelRow__suffix">Hz</span></span></div>
-              </div>
-            </div>
+            </section>
           </div>
         </div>
       </div>
@@ -186,8 +180,26 @@ export default class PlayerSettingsComponent extends Component {
 
     this.initPlayerSettingUI();
     this.initHearingProtectionUI();
-    this.initMonitorBandEdgesUI();
     this.initFoaMonitorUI();
+
+    const filterCanvas = this._componentRoot.querySelector(
+      ".js-playerSetting-filterCanvas",
+    ) as HTMLCanvasElement | null;
+    if (filterCanvas) {
+      this._register(
+        new FilterResponseVisual(
+          filterCanvas,
+          playerSettingsService,
+          analyzeSettingService,
+        ),
+      );
+    }
+    const peakCanvas = this._componentRoot.querySelector(
+      ".js-playerSetting-peakCanvas",
+    ) as HTMLCanvasElement | null;
+    if (peakCanvas) {
+      this._register(new PeakCeilingVisual(peakCanvas, analyzeSettingService));
+    }
   }
 
   /**
@@ -393,11 +405,22 @@ export default class PlayerSettingsComponent extends Component {
       ".js-playerSetting-hearingProtectionPeakDbFsLabel",
     ) as HTMLElement;
 
+    const hpBadge = this._componentRoot.querySelector(
+      ".js-playerSetting-hpBadge",
+    ) as HTMLElement | null;
+
     const syncPeak = () => {
       const db = as.hearingProtectionPeakDbFs;
       peakLabel.textContent = db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1);
       peakInput.value = String(db);
       peakInput.disabled = !enabledInput.checked;
+      if (hpBadge) {
+        hpBadge.textContent = enabledInput.checked ? "ACTIVE" : "OFF";
+        hpBadge.classList.toggle(
+          "playerSetting__badge--active",
+          enabledInput.checked,
+        );
+      }
     };
 
     enabledInput.checked = as.hearingProtectionEnabled;
@@ -432,6 +455,28 @@ export default class PlayerSettingsComponent extends Component {
 
   private initPlayerSettingUI() {
     const settings = this._playerSettingsService;
+    const filterBadge = this._componentRoot.querySelector(
+      ".js-playerSetting-filterBadge",
+    ) as HTMLElement | null;
+
+    const syncFilterBadge = (): void => {
+      if (!filterBadge) {
+        return;
+      }
+      const active: string[] = [];
+      if (settings.enableHpf) {
+        active.push("HPF");
+      }
+      if (settings.enableLpf) {
+        active.push("LPF");
+      }
+      filterBadge.textContent =
+        active.length > 0 ? active.join(" + ") : "BYPASS";
+      filterBadge.classList.toggle(
+        "playerSetting__badge--active",
+        active.length > 0,
+      );
+    };
 
     // init enable high-pass filter checkbox
     const enableHpfInput = this._componentRoot.querySelector(
@@ -440,12 +485,14 @@ export default class PlayerSettingsComponent extends Component {
     enableHpfInput.checked = settings.enableHpf;
     this._addEventlistener(enableHpfInput, EventType.CHANGE, () => {
       settings.enableHpf = enableHpfInput.checked;
+      syncFilterBadge();
     });
     this._addEventlistener(
       settings,
       EventType.PS_UPDATE_ENABLE_HPF,
       (e: CustomEventInit) => {
         enableHpfInput.checked = e.detail.value;
+        syncFilterBadge();
       },
     );
 
@@ -472,14 +519,17 @@ export default class PlayerSettingsComponent extends Component {
     enableLpfInput.checked = settings.enableLpf;
     this._addEventlistener(enableLpfInput, EventType.CHANGE, () => {
       settings.enableLpf = enableLpfInput.checked;
+      syncFilterBadge();
     });
     this._addEventlistener(
       settings,
       EventType.PS_UPDATE_ENABLE_LPF,
       (e: CustomEventInit) => {
         enableLpfInput.checked = e.detail.value;
+        syncFilterBadge();
       },
     );
+    syncFilterBadge();
 
     // init low-pass filter frequency input
     const lpfFrequencyInput = this._componentRoot.querySelector(
@@ -529,7 +579,10 @@ export default class PlayerSettingsComponent extends Component {
       settings,
       EventType.PS_UPDATE_MATCH_FILTER_FREQUENCY_TO_SPECTROGRAM,
       (e: CustomEventInit) => {
-        matchFilterFrequencyToSpectrogramInput.checked = e.detail.value;
+        const matched = Boolean(e.detail.value);
+        matchFilterFrequencyToSpectrogramInput.checked = matched;
+        hpfFrequencyInput.readOnly = matched;
+        lpfFrequencyInput.readOnly = matched;
       },
     );
 
@@ -542,42 +595,5 @@ export default class PlayerSettingsComponent extends Component {
         settings.lpfFrequency = Number(lpfFrequencyInput.value);
       }
     });
-  }
-
-  private initMonitorBandEdgesUI(): void {
-    const as = this._analyzeSettingService;
-    const inputs = [0, 1, 2, 3, 4, 5].map(
-      (i) =>
-        this._componentRoot.querySelector(
-          `.js-monitorBand-edge-${i}`,
-        ) as HTMLInputElement,
-    );
-
-    const sync = (): void => {
-      const nyquist = Math.max(11, Math.floor(as.sampleRate / 2));
-      const e = as.monitorBandEdgesHz;
-      inputs.forEach((inp, idx) => {
-        inp.min = "10";
-        inp.max = String(nyquist);
-        inp.step = "1";
-        inp.value =
-          typeof e[idx] === "number" && Number.isFinite(e[idx])
-            ? String(Math.round(e[idx] * 1000) / 1000)
-            : "";
-      });
-    };
-
-    sync();
-
-    const push = (): void => {
-      const vals = inputs.map((inp) => Number(inp.value));
-      as.monitorBandEdgesHz = vals;
-      sync();
-    };
-
-    for (const inp of inputs) {
-      this._addEventlistener(inp, EventType.CHANGE, push);
-    }
-    this._addEventlistener(as, EventType.AS_UPDATE_MONITOR_BAND_EDGES, sync);
   }
 }

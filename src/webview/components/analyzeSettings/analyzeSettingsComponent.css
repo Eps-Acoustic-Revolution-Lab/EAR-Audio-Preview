@@ -4,10 +4,35 @@
   margin: 0;
 }
 
+.analyzeSetting__tag {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+
+.analyzeSetting__stftVisual {
+  height: 120px;
+}
+
+.analyzeSetting__liveVisual {
+  height: 76px;
+}
+
+.analyzeSetting__ballisticsVisual {
+  height: 74px;
+}
+
+.analyzeSetting__colorBarStack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
 .analyzeSetting__canvas {
   width: 100%;
   border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   display: block;
 }
 
@@ -16,22 +41,24 @@
 .workspacePaneSection--edit,
 .workspacePaneSection--loudness {
   display: none;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 html[data-workspace-pane="stft"] .workspacePaneSection--stft {
-  display: block;
+  display: flex;
 }
 
 html[data-workspace-pane="liveSpec"] .workspacePaneSection--live {
-  display: block;
+  display: flex;
 }
 
 html[data-workspace-pane="edit"] .workspacePaneSection--edit {
-  display: block;
+  display: flex;
 }
 
 html[data-workspace-pane="loudness"] .workspacePaneSection--loudness {
-  display: block;
+  display: flex;
 }
 
 .workspacePaneSection__editHint {

@@ -79,6 +79,17 @@
 
 .editExport__exportBtn {
   align-self: flex-start;
+  width: auto !important;
+  min-width: 112px;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  background-color: #090b0a;
+  color: #edf5f0;
+}
+
+.editExport__exportBtn:hover {
+  border-color: var(--accent-strong);
+  box-shadow: var(--accent-ring);
 }
 
 .editExport__status {

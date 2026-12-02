@@ -10,9 +10,9 @@
   --color-muted: #8d958d;
   --color-hairline: rgba(232, 236, 230, 0.13);
   --color-hairline-strong: rgba(232, 236, 230, 0.24);
-  --color-detection-green: #4eb882;
-  --color-signal-red: #e55353;
-  --color-night-field: #111212;
+  --color-detection-green: #42cf84;
+  --color-signal-red: #e86464;
+  --color-night-field: #090e0b;
 
   /* Typography */
   --font-serif: "Instrument Serif", Georgia, "Songti SC", serif;
@@ -118,10 +118,10 @@ html.demoPage .demoShell .dotMatrixBackdrop {
   );
 }
 
-/* Scope EAR internal dark tokens strictly to #root */
+/* Scope EAR internal disciplined matte-black tokens strictly to #root */
 #root[data-ear-standalone="true"] {
-  --vscode-editor-background: #111212;
-  --vscode-foreground: #e8e8ec;
+  --vscode-editor-background: #070808;
+  --vscode-foreground: #e4ebe7;
   --vscode-font-size: 13px;
   --vscode-font-weight: 400;
   --vscode-font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont,
@@ -129,12 +129,12 @@ html.demoPage .demoShell .dotMatrixBackdrop {
   --vscode-editor-font-size: 12px;
   --vscode-editor-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular,
     Menlo, monospace;
-  --vscode-focusBorder: #4eb882;
-  --vscode-descriptionForeground: #9a9aa4;
-  --vscode-textLink-foreground: #7bc38a;
-  --vscode-textLink-activeForeground: #a0ddb0;
-  background: var(--color-night-field);
-  color: #e8e8ec;
+  --vscode-focusBorder: #3ca86e;
+  --vscode-descriptionForeground: #8c9690;
+  --vscode-textLink-foreground: #3ca86e;
+  --vscode-textLink-activeForeground: #7cd4a4;
+  background: #070808;
+  color: #e4ebe7;
 }
 
 /* ── Studio Nav ──────────────────────────────────────────────────────────── */

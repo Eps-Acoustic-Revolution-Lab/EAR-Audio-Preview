@@ -22,11 +22,12 @@
 
 .loudnessHost__expandBtn {
   position: absolute;
-  top: 4px;
-  right: 6px;
+  top: 6px;
+  right: 8px;
   z-index: 6;
+  width: auto;
   margin: 0;
-  padding: 0 5px;
+  padding: 0 6px;
   min-width: 24px;
   min-height: 22px;
   line-height: 1;
@@ -83,12 +84,13 @@
 }
 
 .loudnessComponent__summary {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 8px 12px;
+  gap: 6px 10px;
+  padding: 8px 40px 8px 12px;
   border-bottom: 1px solid var(--edge-line);
-  background: var(--surface-2);
+  background-color: var(--surface-1);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--text-primary);
@@ -97,19 +99,25 @@
 .loudnessComponent__metric {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  box-shadow: none;
 }
 
 .loudnessComponent__metricLabel {
   color: var(--text-secondary);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
   font-size: var(--text-micro);
 }
 
 .loudnessComponent__metricValue {
   font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 
 .loudnessComponent__status {
