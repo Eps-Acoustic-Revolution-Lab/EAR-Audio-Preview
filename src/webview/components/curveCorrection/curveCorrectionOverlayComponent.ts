@@ -261,12 +261,14 @@ export default class CurveCorrectionOverlayComponent extends Component {
     this._isOpen = true;
     this._overlay.removeAttribute("hidden");
     this._openRaf = requestAnimationFrame(() => {
-      this._openRaf = 0;
-      if (this._isDisposed || !this._isOpen) {
-        return;
-      }
-      this._overlay.classList.add("curveCorrectionOverlay--open");
-      this._editor?.resize();
+      this._openRaf = requestAnimationFrame(() => {
+        this._openRaf = 0;
+        if (this._isDisposed || !this._isOpen) {
+          return;
+        }
+        this._overlay.classList.add("curveCorrectionOverlay--open");
+        this._editor?.resize();
+      });
     });
     void this._ensureCatalog();
     void this._refreshWorkspacePresets();
@@ -295,7 +297,7 @@ export default class CurveCorrectionOverlayComponent extends Component {
       if (!this._isDisposed && !this._isOpen) {
         this._overlay.setAttribute("hidden", "");
       }
-    }, 150);
+    }, 220);
     if (this._openerEl && this._openerEl.isConnected) {
       this._openerEl.focus();
     }
@@ -614,7 +616,7 @@ export default class CurveCorrectionOverlayComponent extends Component {
       direction,
       originX,
       originY,
-      durationMs: 300,
+      durationMs: 380,
     });
   }
 

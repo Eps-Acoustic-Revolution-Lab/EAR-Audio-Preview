@@ -131,6 +131,36 @@ export class ComparisonHost implements vscode.Disposable {
       if (disposed) {
         return;
       }
+      const validThemes = new Set([
+        "mono",
+        "emerald",
+        "amber",
+        "slate",
+        "clay",
+      ]);
+      const readUiColorTheme = (): string | undefined => {
+        const cfg =
+          typeof vscode.workspace?.getConfiguration === "function"
+            ? vscode.workspace.getConfiguration("EarAudioPreview")
+            : undefined;
+        const cacheEnabled = cfg?.get<boolean>("cacheAnalyzeUi", true) ?? true;
+        if (cacheEnabled) {
+          const cached = this._context.globalState.get<Record<string, unknown>>(
+            "earAudioPreview.analyzeUiCache.v1",
+          );
+          if (
+            typeof cached?.uiColorTheme === "string" &&
+            validThemes.has(cached.uiColorTheme)
+          ) {
+            return cached.uiColorTheme;
+          }
+        }
+        const fallback = cfg?.get<Record<string, unknown>>("analyzeDefault");
+        return typeof fallback?.uiColorTheme === "string" &&
+          validThemes.has(fallback.uiColorTheme)
+          ? fallback.uiColorTheme
+          : undefined;
+      };
       const publish = (initial: boolean) =>
         post({
           type: "compare.files",
@@ -140,6 +170,7 @@ export class ComparisonHost implements vscode.Disposable {
             "earAudioPreview.comparisonOnboardingSeen.v1",
             false,
           ),
+          uiColorTheme: readUiColorTheme(),
           headphoneEq,
           sequenceWorkerUri: webview
             .asWebviewUri(
@@ -272,6 +303,28 @@ export class ComparisonHost implements vscode.Disposable {
                   true,
                 );
                 break;
+              case "compare.setTheme": {
+                if (
+                  typeof message.theme === "string" &&
+                  validThemes.has(message.theme)
+                ) {
+                  const cfg =
+                    typeof vscode.workspace?.getConfiguration === "function"
+                      ? vscode.workspace.getConfiguration("EarAudioPreview")
+                      : undefined;
+                  if (cfg?.get<boolean>("cacheAnalyzeUi", true) ?? true) {
+                    const prev =
+                      this._context.globalState.get<Record<string, unknown>>(
+                        "earAudioPreview.analyzeUiCache.v1",
+                      ) ?? {};
+                    await this._context.globalState.update(
+                      "earAudioPreview.analyzeUiCache.v1",
+                      { ...prev, uiColorTheme: message.theme },
+                    );
+                  }
+                }
+                break;
+              }
               case "compare.ready":
                 if (!ready) {
                   ready = true;

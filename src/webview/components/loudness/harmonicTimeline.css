@@ -1,32 +1,68 @@
 .harmonicTimeline {
-  padding: 8px;
+  padding: 8px 10px;
   flex: 0 0 auto;
-  color: var(--vscode-descriptionForeground);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  max-height: 45%;
+  overflow: auto;
 }
+
 .harmonicTimeline button {
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
-  border: 0;
-  border-radius: 3px;
-  padding: 5px 8px;
+  width: auto;
+  color: var(--text-primary);
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line-strong);
+  border-radius: var(--r-1);
+  padding: 5px 11px;
   margin-right: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
 }
+
+.harmonicTimeline button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.harmonicTimeline button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .harmonicTimeline button:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
   cursor: default;
 }
+
 .harmonicTimeline canvas {
   width: 100%;
   height: 270px;
   display: block;
   margin-top: 8px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  animation: earPaneEnter var(--dur-1) var(--ease-swift) both;
 }
+
 .harmonicTimeline canvas[hidden] {
   display: none;
 }
-.harmonicTimeline {
-  max-height: 45%;
-  overflow: auto;
+
+@media (prefers-reduced-motion: reduce) {
+  .harmonicTimeline button:active:not(:disabled) {
+    transform: none;
+  }
+  .harmonicTimeline canvas {
+    animation: none;
+  }
 }

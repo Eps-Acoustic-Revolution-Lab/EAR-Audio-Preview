@@ -27,3 +27,4 @@ CLAUDE.md
 .cross-gan/
 /AGENTS.md
 /.vscode/
+/local-tests/

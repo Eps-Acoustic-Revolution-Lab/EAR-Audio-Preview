@@ -178,7 +178,7 @@ export function createComparisonLiveSettings(
       minFrequency: 10,
       maxFrequency: sampleRate / 2,
       spectrogramAmplitudeRange: -90,
-      frequencyScale: 1,
+      frequencyScale: 3,
       melFilterNum: 40,
     },
     new AudioBuffer({ numberOfChannels: 1, length: 1, sampleRate }),

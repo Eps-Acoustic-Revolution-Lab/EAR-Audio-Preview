@@ -605,7 +605,7 @@ export default class AnalyzeSettingsService extends Service {
     const frequencyScale = getValueInEnum(
       value,
       FrequencyScale,
-      FrequencyScale.Linear,
+      FrequencyScale.Hybrid,
     );
     this._frequencyScale = frequencyScale;
     this.dispatchEvent(

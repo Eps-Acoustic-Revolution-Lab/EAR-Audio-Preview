@@ -107,8 +107,8 @@
   opacity: 0;
   transform: translateY(8px) scale(0.985);
   transition:
-    opacity var(--dur-2) var(--ease-swift),
-    transform var(--dur-2) var(--ease-swift);
+    opacity var(--dur-2) var(--ease-spring-out),
+    transform var(--dur-2) var(--ease-spring-out);
   background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
 }
@@ -116,6 +116,13 @@
 .transportPopover--open .transportPopover__panel {
   opacity: 1;
   transform: none;
+}
+
+@starting-style {
+  .transportPopover--open .transportPopover__panel {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 
 .transportPopover__header {
@@ -152,15 +159,20 @@
   line-height: 1;
   cursor: pointer;
   transition:
-    background-color var(--dur-1) ease,
-    border-color var(--dur-1) ease,
-    color var(--dur-1) ease;
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
 }
 
 .transportPopover__close:hover {
   background: var(--surface-2);
-  border-color: #3d4441;
+  border-color: var(--accent);
   color: var(--text-primary);
+}
+
+.transportPopover__close:active {
+  transform: scale(0.94);
 }
 
 .transportPopover__body {

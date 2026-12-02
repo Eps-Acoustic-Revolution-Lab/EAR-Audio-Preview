@@ -826,11 +826,11 @@ test("docked transport is hidden by default and revealed on hover/focus", () => 
 
 describe("STFT selection coordinates", () => {
   test.each([
-    [1, {}, { start: 0.002, end: 0.008, minHz: 800, maxHz: 10000 }],
-    [2, {}, { start: 0.002, end: 0.008, minHz: 800, maxHz: 10000 }],
+    [1, {}, { start: 0.002, end: 0.008, minHz: 2550.25, maxHz: 10000 }],
+    [2, {}, { start: 0.002, end: 0.008, minHz: 2550.25, maxHz: 10000 }],
     [2, { ctrlKey: true }, { start: 0.002, end: 0.008 }],
     [2, { metaKey: true }, { start: 0.002, end: 0.008 }],
-    [2, { shiftKey: true }, { minHz: 800, maxHz: 10000 }],
+    [2, { shiftKey: true }, { minHz: 2550.25, maxHz: 10000 }],
   ])(
     "uses canvas bounds at DPR %s with modifiers %j",
     (dpr, modifiers, expected) => {
@@ -963,7 +963,7 @@ test("STFT keeps its canvas on zoom and resize, and reuses previous view analysi
   expect(request.mock.calls[2][0].options).toMatchObject({
     windowType: "hamming",
     bins: 512,
-    frequencyScale: "log",
+    frequencyScale: "hybrid",
   });
 });
 

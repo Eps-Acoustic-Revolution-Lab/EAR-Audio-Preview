@@ -3,8 +3,11 @@ import {
   fillDotMatrixBackdrop,
   fillDotMatrixClipped,
   getOscilloscopeTheme,
-  OSCILLOSCOPE_THEME,
 } from "../../utils/dotMatrixCanvas";
+import {
+  computeOverlapHex,
+  computePairOverlapHex,
+} from "../../utils/compareOverlapColor";
 import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import { aWeightDb } from "../../../shared/aWeighting";
 import { EventType } from "../../events";
@@ -121,6 +124,7 @@ export default class SpectralAnalyzerComponent extends Component {
   private _cqtSrcYs: Float64Array = new Float64Array(0);
   private _resampleOut: Float32Array = new Float32Array(0);
   private _smoothOut: Float32Array = new Float32Array(0);
+  private _overlapDbScratch: Float32Array = new Float32Array(0);
   /** X-positions for curve control points: logFreqs(300) for both FFT and CQT. */
   private _curveFreqs: Float64Array = new Float64Array(0);
   private _fftLogFreqs: Float64Array | null = null;
@@ -613,16 +617,17 @@ export default class SpectralAnalyzerComponent extends Component {
     const drawW = w - padL - padR;
     const drawH = h - padB - padT;
 
+    const theme = getOscilloscopeTheme();
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
+    ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     if (drawW <= 0 || drawH <= 0) {
       return;
     }
 
-    fillDotMatrixBackdrop(ctx, padL, padT, drawW, drawH, dpr);
+    fillDotMatrixBackdrop(ctx, padL, padT, drawW, drawH, dpr, theme.dotGrid);
 
     const axMin = this._axisMin;
     const axMax = this._axisMax;
@@ -631,31 +636,33 @@ export default class SpectralAnalyzerComponent extends Component {
     const dbToY = (db: number) =>
       padT + (1 - (db - dbFloor) / (dbCeil - dbFloor)) * drawH;
 
-    ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([2 * dpr, 4 * dpr]);
-    for (const db of dbTicks) {
-      const y = dbToY(db);
-      ctx.beginPath();
-      ctx.moveTo(padL, y);
-      ctx.lineTo(padL + drawW, y);
-      ctx.stroke();
-    }
-
     const ticks = isCqt
       ? cqtSpectrumFreqTicksForSr(sampleRate, this._axisMin)
       : fftSpectrumFreqTicksForSr(sampleRate);
 
-    for (const f of ticks) {
-      const x = freqToX(f);
-      ctx.beginPath();
-      ctx.moveTo(x, padT);
-      ctx.lineTo(x, padT + drawH);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+    const drawGridLines = () => {
+      ctx.strokeStyle = theme.gridLine;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2 * dpr, 4 * dpr]);
+      for (const db of dbTicks) {
+        const y = dbToY(db);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + drawW, y);
+        ctx.stroke();
+      }
+      for (const f of ticks) {
+        const x = freqToX(f);
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + drawH);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    };
+    drawGridLines();
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = theme.axisText;
     ctx.font = `${8.5 * dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
 
     ctx.textAlign = "right";
@@ -682,7 +689,10 @@ export default class SpectralAnalyzerComponent extends Component {
       return Math.min(dbCeil + 6, Math.max(dbFloor, v));
     };
 
-    const drawSpectrumCurves = (color: string | null = null) => {
+    const drawSpectrumFill = (
+      rmsArr: Float32Array,
+      color: string | null = null,
+    ) => {
       const bottomY = padT + drawH;
       const nPts = this._numPoints;
       const cFreqs = this._curveFreqs;
@@ -690,11 +700,10 @@ export default class SpectralAnalyzerComponent extends Component {
         return;
       }
 
-      const theme = getOscilloscopeTheme();
       const rmsGradient = ctx.createLinearGradient(0, padT, 0, padT + drawH);
       rmsGradient.addColorStop(
         0,
-        traceColor(color, 0.3, `rgba(${theme.accentRgb}, 0.34)`),
+        traceColor(color, 0.28, `rgba(${theme.accentRgb}, 0.34)`),
       );
       rmsGradient.addColorStop(
         1,
@@ -704,7 +713,7 @@ export default class SpectralAnalyzerComponent extends Component {
       ctx.beginPath();
       ctx.moveTo(freqToX(cFreqs[0]), bottomY);
       for (let i = 0; i < nPts; i++) {
-        ctx.lineTo(freqToX(cFreqs[i]), dbToY(clampDb(this._emaRms[i])));
+        ctx.lineTo(freqToX(cFreqs[i]), dbToY(clampDb(rmsArr[i])));
       }
       ctx.lineTo(freqToX(cFreqs[nPts - 1]), bottomY);
       ctx.closePath();
@@ -721,7 +730,65 @@ export default class SpectralAnalyzerComponent extends Component {
         4,
         1.5,
       );
+    };
 
+    const drawSpectrumOverlap = (
+      overlapDb: Float32Array,
+      overlapColor: string,
+    ) => {
+      const bottomY = padT + drawH;
+      const nPts = this._numPoints;
+      const cFreqs = this._curveFreqs;
+      if (nPts < 2 || cFreqs.length < nPts) {
+        return;
+      }
+      let anyAboveFloor = false;
+      for (let i = 0; i < nPts; i++) {
+        if (overlapDb[i] > dbFloor + 0.5) {
+          anyAboveFloor = true;
+          break;
+        }
+      }
+      if (!anyAboveFloor) {
+        return;
+      }
+      ctx.beginPath();
+      ctx.moveTo(freqToX(cFreqs[0]), bottomY);
+      for (let i = 0; i < nPts; i++) {
+        ctx.lineTo(freqToX(cFreqs[i]), dbToY(clampDb(overlapDb[i])));
+      }
+      ctx.lineTo(freqToX(cFreqs[nPts - 1]), bottomY);
+      ctx.closePath();
+      // Punch out stacked individual track fills so overlap renders purely in harmonic complement
+      ctx.fillStyle = theme.canvasBg;
+      ctx.fill();
+      const ovGrad = ctx.createLinearGradient(0, padT, 0, padT + drawH);
+      ovGrad.addColorStop(0, traceColor(overlapColor, 0.36, overlapColor));
+      ovGrad.addColorStop(1, traceColor(overlapColor, 0.08, overlapColor));
+      ctx.fillStyle = ovGrad;
+      ctx.fill();
+      fillDotMatrixClipped(
+        ctx,
+        padL,
+        padT,
+        drawW,
+        drawH,
+        dpr,
+        traceColor(overlapColor, 0.44, overlapColor),
+        4,
+        1.5,
+      );
+    };
+
+    const drawSpectrumStroke = (
+      peakArr: Float32Array,
+      color: string | null = null,
+    ) => {
+      const nPts = this._numPoints;
+      const cFreqs = this._curveFreqs;
+      if (nPts < 2 || cFreqs.length < nPts) {
+        return;
+      }
       ctx.strokeStyle = traceColor(
         color,
         0.95,
@@ -732,7 +799,7 @@ export default class SpectralAnalyzerComponent extends Component {
       ctx.beginPath();
       for (let i = 0; i < nPts; i++) {
         const x = freqToX(cFreqs[i]);
-        const y = dbToY(clampDb(this._emaPeakDisplay[i]));
+        const y = dbToY(clampDb(peakArr[i]));
         if (i === 0) {
           ctx.moveTo(x, y);
         } else {
@@ -740,6 +807,11 @@ export default class SpectralAnalyzerComponent extends Component {
         }
       }
       ctx.stroke();
+    };
+
+    const drawSpectrumCurves = (color: string | null = null) => {
+      drawSpectrumFill(this._emaRms, color);
+      drawSpectrumStroke(this._emaPeakDisplay, color);
     };
 
     const updateSpectrum = (inst: Float32Array) => {
@@ -805,6 +877,12 @@ export default class SpectralAnalyzerComponent extends Component {
           this._comparisonTraces.delete(id);
         }
       }
+      const prepared: Array<{
+        color: string;
+        rms: Float32Array;
+        peak: Float32Array;
+        maxHz: number;
+      }> = [];
       for (const track of snapshot.tracks) {
         let trace = this._comparisonTraces.get(track.id);
         if (!trace || trace.track.revision !== track.revision) {
@@ -827,16 +905,92 @@ export default class SpectralAnalyzerComponent extends Component {
           trace.stamp = snapshot.revision;
         }
         trace.track = track;
-        ctx.save();
+        prepared.push({
+          color: track.color,
+          rms: trace.state._emaRms,
+          peak: trace.state._emaPeakDisplay,
+          maxHz: Math.min(track.sampleRate / 2, axMax),
+        });
+      }
+
+      const clipMaxHz = (maxHz: number): boolean => {
+        const spanW = freqToX(maxHz) - padL;
+        if (spanW <= 0) {
+          return false;
+        }
         ctx.beginPath();
-        ctx.rect(
-          padL,
-          padT,
-          Math.max(0, freqToX(Math.min(track.sampleRate / 2, axMax)) - padL),
-          drawH,
-        );
+        ctx.rect(padL, padT, spanW, drawH);
         ctx.clip();
-        drawSpectrumCurves(track.color);
+        return true;
+      };
+
+      // Pass 1: individual RMS shaded fills
+      for (const item of prepared) {
+        ctx.save();
+        if (clipMaxHz(item.maxHz)) {
+          drawSpectrumFill(item.rms, item.color);
+        }
+        ctx.restore();
+      }
+
+      // Pass 2: color-wheel harmonic overlap shading where track regions intersect
+      const nPts = this._numPoints;
+      if (prepared.length >= 2 && nPts >= 2) {
+        if (this._overlapDbScratch.length !== nPts) {
+          this._overlapDbScratch = new Float32Array(nPts);
+        }
+        const overlapDb = this._overlapDbScratch;
+        for (let a = 0; a < prepared.length; a++) {
+          for (let b = a + 1; b < prepared.length; b++) {
+            const ta = prepared[a];
+            const tb = prepared[b];
+            const sharedMaxHz = Math.min(ta.maxHz, tb.maxHz);
+            if (sharedMaxHz <= axMin) {
+              continue;
+            }
+            for (let i = 0; i < nPts; i++) {
+              overlapDb[i] = Math.min(clampDb(ta.rms[i]), clampDb(tb.rms[i]));
+            }
+            ctx.save();
+            if (clipMaxHz(sharedMaxHz)) {
+              drawSpectrumOverlap(
+                overlapDb,
+                computePairOverlapHex(ta.color, tb.color),
+              );
+            }
+            ctx.restore();
+          }
+        }
+        if (prepared.length >= 3) {
+          const allMaxHz = Math.min(...prepared.map((p) => p.maxHz));
+          if (allMaxHz > axMin) {
+            for (let i = 0; i < nPts; i++) {
+              let minDb = dbCeil + 6;
+              for (const p of prepared) {
+                minDb = Math.min(minDb, clampDb(p.rms[i]));
+              }
+              overlapDb[i] = minDb;
+            }
+            ctx.save();
+            if (clipMaxHz(allMaxHz)) {
+              drawSpectrumOverlap(
+                overlapDb,
+                computeOverlapHex(prepared.map((p) => p.color)),
+              );
+            }
+            ctx.restore();
+          }
+        }
+        // Re-draw calibration grid lines cleanly above overlap fills before peak strokes
+        drawGridLines();
+      }
+
+      // Pass 3: crisp peak outlines on top of all shaded regions
+      for (const item of prepared) {
+        ctx.save();
+        if (clipMaxHz(item.maxHz)) {
+          drawSpectrumStroke(item.peak, item.color);
+        }
         ctx.restore();
       }
     } else if (!this._comparison && analysers) {

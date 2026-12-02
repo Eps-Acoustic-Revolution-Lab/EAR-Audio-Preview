@@ -335,19 +335,51 @@ export default class WaveBandComponent extends Component {
       return;
     }
 
+    let cleanupActiveDrag: (() => void) | null = null;
+    this._register({
+      dispose: () => {
+        cleanupActiveDrag?.();
+        cleanupActiveDrag = null;
+      },
+    });
+
     this._addEventlistener(handle, EventType.MOUSE_DOWN, (e: MouseEvent) => {
       e.preventDefault();
+      cleanupActiveDrag?.();
       const startY = e.clientY;
       const startScale = this._analyzeSettingsService.waveformVerticalScale;
+      let pendingScale: number | null = null;
+      let dragRaf = 0;
+      const flush = () => {
+        dragRaf = 0;
+        if (!this._isDisposed && pendingScale !== null) {
+          this._analyzeSettingsService.waveformVerticalScale = pendingScale;
+          pendingScale = null;
+        }
+      };
       const move = (ev: MouseEvent) => {
         const dy = ev.clientY - startY;
-        this._analyzeSettingsService.waveformVerticalScale = clampWaveformScale(
-          startScale + dy * 0.006,
-        );
+        pendingScale = clampWaveformScale(startScale + dy * 0.006);
+        if (dragRaf === 0) {
+          dragRaf = requestAnimationFrame(flush);
+        }
       };
-      const up = () => {
+      const detach = () => {
         document.removeEventListener("mousemove", move);
         document.removeEventListener("mouseup", up);
+        if (dragRaf !== 0) {
+          cancelAnimationFrame(dragRaf);
+          dragRaf = 0;
+        }
+        cleanupActiveDrag = null;
+      };
+      const up = () => {
+        detach();
+        flush();
+      };
+      cleanupActiveDrag = () => {
+        pendingScale = null;
+        detach();
       };
       document.addEventListener("mousemove", move);
       document.addEventListener("mouseup", up);

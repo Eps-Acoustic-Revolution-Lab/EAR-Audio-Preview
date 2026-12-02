@@ -1641,7 +1641,7 @@ export default class LiveMonitoringBarComponent extends Component {
         analyzeSettingsService.liveMonitoringMode = next;
         triggerPixelMatrixRipple(polarWrapEl, {
           direction: "outward",
-          durationMs: 240,
+          durationMs: 320,
         });
       });
       this._addEventlistener(swapBtn, "pointerenter", () => {
@@ -1673,7 +1673,7 @@ export default class LiveMonitoringBarComponent extends Component {
       analyzeSettingsService.resetMonitorBandSolo();
       triggerPixelMatrixRipple(bandVisualEl, {
         direction: "inward",
-        durationMs: 220,
+        durationMs: 300,
       });
     });
 
@@ -1683,7 +1683,7 @@ export default class LiveMonitoringBarComponent extends Component {
       ];
       triggerPixelMatrixRipple(bandVisualEl, {
         direction: "outward",
-        durationMs: 240,
+        durationMs: 320,
       });
     });
 

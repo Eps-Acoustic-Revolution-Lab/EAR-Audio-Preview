@@ -1,17 +1,54 @@
 import { Disposable } from "../../../dispose";
+import {
+  cancelPixelMatrixRipple,
+  triggerPixelMatrixRipple,
+} from "../../utils/pixelMatrixRipple";
 import { getActiveUiTheme, UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
-const MORPH_DURATION_MS = 210;
-const CELL = 6;
-const SPARK_COUNT = 24;
+/**
+ * Delay before surfacing the full-viewport water-rise percentage overlay.
+ * Fast local loads that complete below this threshold skip the water loader
+ * entirely (preventing flash/flicker) and transition directly with a pixel
+ * ripple.
+ */
+export const LOADER_SHOW_DELAY_MS = 280;
+const EXIT_FADE_MS = 220;
+const LATTICE_PITCH = 10;
+const CELL_SIZE = 7;
+
+function parseRgbTriple(rgb: string): [number, number, number] {
+  const parts = rgb.split(",").map((s) => Number(s.trim()));
+  if (
+    parts.length === 3 &&
+    parts.every((n) => Number.isFinite(n) && n >= 0 && n <= 255)
+  ) {
+    return [parts[0], parts[1], parts[2]];
+  }
+  return [207, 214, 211];
+}
+
+function mixRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number,
+): [number, number, number] {
+  const k = Math.max(0, Math.min(1, t));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
+}
 
 /**
- * Full-viewport pixel-wave water-level loader that rises with audio load
- * progress (0 → 100%) and converges into the bottom-left floating orb
- * (#settingsFab) via a quantized pixel-matrix collapse on completion.
+ * Full-viewport pixel-wave water-level loader for slow/large audio loads.
  *
- * Uses batched polygons + a cached 6×6 destination-in pixel-cell mask
- * (zero per-frame heap allocations) and ResizeObserver-cached geometry.
+ * - Fast loads (< LOADER_SHOW_DELAY_MS) never show the water overlay and go
+ *   straight into a smooth full-viewport pixel-matrix ripple.
+ * - Slow loads smoothly fade in a 1x-CSS-pixel lattice water wave (zero
+ *   destination-in pattern overhead, zero per-frame allocations) and exit
+ *   via an opacity fade + full-viewport pixel-matrix ripple instead of an
+ *   orb collapse mask.
  */
 export class ViewportWaterLoader extends Disposable {
   private _overlay: HTMLElement;
@@ -20,8 +57,10 @@ export class ViewportWaterLoader extends Disposable {
   private _stageEl: HTMLElement | null;
   private _reduceMotion: boolean;
   private _raf = 0;
-  private _morphRaf = 0;
+  private _showDelayTimer = 0;
+  private _exitTimer = 0;
   private _visible = false;
+  private _exiting = false;
   private _targetProgress = 0;
   private _displayProgress = 0;
   private _wavePhase = 0;
@@ -30,13 +69,12 @@ export class ViewportWaterLoader extends Disposable {
   private _lastStageText = "LOADING STREAM";
   private _cachedW = 0;
   private _cachedH = 0;
-  private _colYs = new Int32Array(0);
-  private _maskPattern: CanvasPattern | null | undefined = undefined;
-  private _bodyGradient: CanvasGradient | null = null;
-  private _gradientH = 0;
-  private _gradientThemeId = "";
-  private _arrivedTimer = 0;
-  private _arrivedFab: HTMLElement | null = null;
+  private _crestRows = new Int32Array(0);
+  private _paletteThemeId = "";
+  private _depthStyles: string[] = [];
+  private _crestStyle = "";
+  private _foamStyle = "";
+  private _rippleHost: HTMLElement | null = null;
 
   constructor(overlay: HTMLElement, reduceMotion: boolean) {
     super();
@@ -57,7 +95,7 @@ export class ViewportWaterLoader extends Disposable {
             this._cachedH = Math.floor(cr.height);
           }
         }
-        if (this._visible && this._reduceMotion && this._morphRaf === 0) {
+        if (this._visible && this._reduceMotion) {
           this._drawFrame();
         }
       });
@@ -66,9 +104,8 @@ export class ViewportWaterLoader extends Disposable {
     }
     if (typeof window !== "undefined") {
       const onThemeChange = () => {
-        this._bodyGradient = null;
-        this._gradientThemeId = "";
-        if (this._visible && this._reduceMotion && this._morphRaf === 0) {
+        this._paletteThemeId = "";
+        if (this._visible && this._reduceMotion) {
           this._drawFrame();
         }
       };
@@ -80,25 +117,61 @@ export class ViewportWaterLoader extends Disposable {
     }
   }
 
+  /**
+   * Schedules the water-rise overlay to appear only if loading lasts longer
+   * than `delayMs`. Calling `finishWithRipple()` or `hideAndReset()` before
+   * the timer fires cancels it so fast local loads never flicker.
+   */
+  public scheduleShow(delayMs: number = LOADER_SHOW_DELAY_MS): void {
+    if (
+      this._isDisposed ||
+      (this._visible && !this._exiting) ||
+      this._showDelayTimer !== 0
+    ) {
+      return;
+    }
+    if (this._exiting) {
+      this.hideAndReset(false);
+    }
+    if (delayMs <= 0) {
+      this.show();
+      return;
+    }
+    this._showDelayTimer = window.setTimeout(() => {
+      this._showDelayTimer = 0;
+      if (!this._isDisposed) {
+        this.show();
+      }
+    }, delayMs);
+  }
+
+  public get isVisible(): boolean {
+    return this._visible;
+  }
+
   public show(): void {
     if (this._isDisposed) {
       return;
     }
-    const wasMorphing = this._overlay.classList.contains(
-      "viewportLoader--morphing",
-    );
-    if (this._visible && !wasMorphing) {
+    this._clearShowDelay();
+    this._clearExitTimer();
+    const wasExiting = this._exiting;
+    if (this._visible && !wasExiting) {
       return;
     }
-    this._stopMorphRaf();
-    this._clearFabArrival();
-    if (wasMorphing) {
+    this._exiting = false;
+    if (wasExiting) {
       this._targetProgress = 0;
       this._displayProgress = 0;
     }
-    this._overlay.classList.remove("viewportLoader--morphing");
+    this._overlay.classList.remove("viewportLoader--exiting");
     this._overlay.removeAttribute("hidden");
     this._visible = true;
+    // Start display progress near current target so delayed reveal doesn't
+    // jump from 0% when a slow load already reached 38%.
+    if (this._displayProgress === 0 && this._targetProgress > 0) {
+      this._displayProgress = this._targetProgress;
+    }
     const cw = Math.floor(this._overlay.clientWidth);
     const ch = Math.floor(this._overlay.clientHeight);
     if (cw > 0 && ch > 0) {
@@ -115,12 +188,18 @@ export class ViewportWaterLoader extends Disposable {
         }
         const dt =
           this._lastFrameMs > 0
-            ? Math.min(0.06, Math.max(0, (nowMs - this._lastFrameMs) / 1000))
+            ? Math.min(
+                0.05,
+                Math.max(0.001, (nowMs - this._lastFrameMs) / 1000),
+              )
             : 0.016;
         this._lastFrameMs = nowMs;
-        this._wavePhase = (this._wavePhase + dt * 3.2) % (Math.PI * 200);
+        this._wavePhase = (this._wavePhase + dt * 2.8) % (Math.PI * 200);
+        // Frame-rate-independent exponential smoothing for glitch-free rise
+        const alpha = 1 - Math.exp(-dt * 11);
         this._displayProgress +=
-          (this._targetProgress - this._displayProgress) * Math.min(1, dt * 10);
+          (this._targetProgress - this._displayProgress) * alpha;
+        this._updateDisplayedPct(this._displayProgress);
         this._drawFrame();
         this._raf = requestAnimationFrame(loop);
       };
@@ -129,18 +208,14 @@ export class ViewportWaterLoader extends Disposable {
   }
 
   public setProgress(unit: number): void {
-    if (!Number.isFinite(unit)) {
+    if (this._isDisposed || this._exiting || !Number.isFinite(unit)) {
       return;
     }
     const u = Math.max(0, Math.min(1, unit));
     this._targetProgress = u;
-    if (this._reduceMotion) {
+    if (this._reduceMotion || !this._visible) {
       this._displayProgress = u;
-    }
-    const pctText = `${Math.min(100, Math.max(0, Math.round(u * 100)))}%`;
-    if (this._pctEl && pctText !== this._lastPctText) {
-      this._lastPctText = pctText;
-      this._pctEl.textContent = pctText;
+      this._updateDisplayedPct(u);
     }
     const stageText =
       u >= 1 ? "READY" : u >= 0.38 ? "DECODING AUDIO" : "LOADING STREAM";
@@ -154,98 +229,67 @@ export class ViewportWaterLoader extends Disposable {
   }
 
   /**
-   * Begins the quantized pixel-matrix convergence into #settingsFab.
-   * Pointer events are disabled immediately so onboarding tours or user clicks
-   * are never blocked.
+   * Completes the load and transitions smoothly into the main workspace via
+   * a full-viewport pixel-matrix ripple (both on fast-path loads where the
+   * water overlay never appeared and slow-path loads where it fades out).
    */
-  public beginMorphToFab(fabEl: HTMLElement | null): void {
+  public finishWithRipple(rippleHost: HTMLElement | null): void {
     if (this._isDisposed) {
       return;
     }
+    this._clearShowDelay();
+    this._clearExitTimer();
     this._stopRaf();
-    this._stopMorphRaf();
+
+    const wasVisible = this._visible;
     this._targetProgress = 1;
     this._displayProgress = 1;
-    this.setProgress(1);
-
-    const overlayRect = this._overlay.getBoundingClientRect();
-    const fabRect = fabEl?.getBoundingClientRect();
-    const w = Math.max(1, this._cachedW || overlayRect.width || 640);
-    const h = Math.max(1, this._cachedH || overlayRect.height || 400);
-    let cx = 38;
-    let cy = Math.max(38, h - 38);
-    if (
-      fabRect &&
-      overlayRect &&
-      fabRect.width > 0 &&
-      fabRect.height > 0 &&
-      overlayRect.width > 0 &&
-      overlayRect.height > 0
-    ) {
-      cx = fabRect.left - overlayRect.left + fabRect.width / 2;
-      cy = fabRect.top - overlayRect.top + fabRect.height / 2;
+    this._updateDisplayedPct(1);
+    if (this._stageEl) {
+      this._lastStageText = "READY";
+      this._stageEl.textContent = "READY";
     }
-    this._overlay.style.setProperty("--fab-cx", `${Math.round(cx)}px`);
-    this._overlay.style.setProperty("--fab-cy", `${Math.round(cy)}px`);
-    this._overlay.classList.add("viewportLoader--morphing");
 
-    if (this._reduceMotion) {
-      this._drawFrame();
+    this._rippleHost = rippleHost;
+    if (rippleHost && !this._reduceMotion) {
+      triggerPixelMatrixRipple(rippleHost, {
+        originX: 0.5,
+        originY: 0.5,
+        direction: "outward",
+        durationMs: 650,
+      });
+    }
+
+    if (!wasVisible) {
+      this.hideAndReset(false);
       return;
     }
 
-    if (fabEl) {
-      this._pulseFabArrival(fabEl);
+    this._exiting = true;
+    this._overlay.classList.add("viewportLoader--exiting");
+    if (this._reduceMotion) {
+      this.hideAndReset(false);
+      return;
     }
-
-    const startMs = performance.now();
-    this._drawConvergenceFrame(0, cx, cy, w, h);
-    const step = (nowMs: number) => {
-      if (!this._visible || !this._overlay.isConnected) {
-        this._morphRaf = 0;
-        return;
-      }
-      const p = Math.min(1, Math.max(0, (nowMs - startMs) / MORPH_DURATION_MS));
-      this._drawConvergenceFrame(p, cx, cy, w, h);
-      if (p < 1) {
-        this._morphRaf = requestAnimationFrame(step);
-      } else {
-        this._morphRaf = 0;
-      }
-    };
-    this._morphRaf = requestAnimationFrame(step);
+    this._exitTimer = window.setTimeout(() => {
+      this._exitTimer = 0;
+      this.hideAndReset(false);
+    }, EXIT_FADE_MS);
   }
 
-  private _clearFabArrival(): void {
-    if (this._arrivedTimer !== 0) {
-      window.clearTimeout(this._arrivedTimer);
-      this._arrivedTimer = 0;
-    }
-    this._arrivedFab?.classList.remove("settingsDock__fab--arrived");
-    this._arrivedFab = null;
-  }
-
-  private _pulseFabArrival(fabEl: HTMLElement): void {
-    this._clearFabArrival();
-    this._arrivedFab = fabEl;
-    fabEl.classList.add("settingsDock__fab--arrived");
-    this._arrivedTimer = window.setTimeout(() => {
-      this._arrivedTimer = 0;
-      fabEl.classList.remove("settingsDock__fab--arrived");
-      if (this._arrivedFab === fabEl) {
-        this._arrivedFab = null;
-      }
-    }, 340);
-  }
-
-  public hideAndReset(): void {
+  public hideAndReset(cancelRipple = true): void {
+    this._clearShowDelay();
+    this._clearExitTimer();
     this._stopRaf();
-    this._stopMorphRaf();
-    this._clearFabArrival();
+    if (cancelRipple && this._rippleHost) {
+      cancelPixelMatrixRipple(this._rippleHost);
+      this._rippleHost = null;
+    }
     this._visible = false;
+    this._exiting = false;
     this._targetProgress = 0;
     this._displayProgress = 0;
-    this._overlay.classList.remove("viewportLoader--morphing");
+    this._overlay.classList.remove("viewportLoader--exiting");
     this._overlay.setAttribute("hidden", "");
     this._lastPctText = "0%";
     this._lastStageText = "LOADING STREAM";
@@ -258,8 +302,30 @@ export class ViewportWaterLoader extends Disposable {
   }
 
   public override dispose(): void {
-    this.hideAndReset();
+    this.hideAndReset(true);
     super.dispose();
+  }
+
+  private _updateDisplayedPct(u: number): void {
+    const pctText = `${Math.min(100, Math.max(0, Math.round(u * 100)))}%`;
+    if (this._pctEl && pctText !== this._lastPctText) {
+      this._lastPctText = pctText;
+      this._pctEl.textContent = pctText;
+    }
+  }
+
+  private _clearShowDelay(): void {
+    if (this._showDelayTimer !== 0) {
+      window.clearTimeout(this._showDelayTimer);
+      this._showDelayTimer = 0;
+    }
+  }
+
+  private _clearExitTimer(): void {
+    if (this._exitTimer !== 0) {
+      window.clearTimeout(this._exitTimer);
+      this._exitTimer = 0;
+    }
   }
 
   private _stopRaf(): void {
@@ -269,265 +335,123 @@ export class ViewportWaterLoader extends Disposable {
     }
   }
 
-  private _stopMorphRaf(): void {
-    if (this._morphRaf !== 0) {
-      cancelAnimationFrame(this._morphRaf);
-      this._morphRaf = 0;
-    }
-  }
-
-  private _getCellMaskPattern(
-    ctx: CanvasRenderingContext2D,
-    cell: number,
-  ): CanvasPattern | null {
-    if (this._maskPattern !== undefined) {
-      return this._maskPattern;
-    }
-    if (typeof ctx.createPattern !== "function") {
-      this._maskPattern = null;
-      return null;
-    }
-    const tile = document.createElement("canvas");
-    tile.width = cell;
-    tile.height = cell;
-    const tctx = tile.getContext("2d");
-    if (!tctx) {
-      this._maskPattern = null;
-      return null;
-    }
-    tctx.fillStyle = "#ffffff";
-    tctx.fillRect(0, 0, cell - 2, cell - 2);
-    try {
-      this._maskPattern = ctx.createPattern(tile, "repeat");
-    } catch {
-      this._maskPattern = null;
-    }
-    return this._maskPattern;
-  }
-
-  /**
-   * Builds a staircase-quantized pixel diamond/octagon path snapped to CELL
-   * coordinates so the converging silhouette has crisp pixel steps rather than
-   * a smooth geometric circle.
-   */
-  private _traceQuantizedPixelRing(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    radius: number,
-    counterClockwise = false,
-  ): void {
-    const steps = 32;
-    const snap = (v: number) => Math.round(v / CELL) * CELL;
-    const dir = counterClockwise ? -1 : 1;
-    let started = false;
-    for (let i = 0; i <= steps; i++) {
-      const a = (i / steps) * Math.PI * 2 * dir;
-      // Subtle 4-way diamond quantization for crisp pixel-step corners
-      const px = snap(cx + Math.cos(a) * radius);
-      const py = snap(cy + Math.sin(a) * radius);
-      if (!started) {
-        ctx.moveTo(px, py);
-        started = true;
-      } else {
-        ctx.lineTo(px, py);
-      }
-    }
-    ctx.closePath();
-  }
-
-  /**
-   * Renders a quantized pixel-matrix collapse converging into the #settingsFab
-   * floating orb in 5 batched draw calls + 1 destination-in pixel mask.
-   */
-  private _drawConvergenceFrame(
-    p: number,
-    cx: number,
-    cy: number,
-    w: number,
-    h: number,
-  ): void {
-    if (!this._canvas) {
-      return;
-    }
-    const ctx = this._canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pw = Math.max(1, Math.round(w * dpr));
-    const ph = Math.max(1, Math.round(h * dpr));
-    if (this._canvas.width !== pw || this._canvas.height !== ph) {
-      this._canvas.width = pw;
-      this._canvas.height = ph;
-      this._maskPattern = undefined;
-    }
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    // Cubic ease-in-out collapse toward the bottom-left orb
-    const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-    const maxR =
-      Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy)) + CELL * 2;
-    const minR = 24;
-    const curR = Math.max(minR, maxR * (1 - eased) + minR * eased);
-    const fadeOut = p > 0.8 ? Math.max(0, 1 - (p - 0.8) / 0.2) : 1;
-
+  private _ensurePalette(): void {
     const theme = getActiveUiTheme();
-    // 1. Shrinking dark pixel-matrix field interior (reveals audio canvas behind)
-    ctx.beginPath();
-    this._traceQuantizedPixelRing(ctx, cx, cy, curR, false);
-    ctx.fillStyle = `rgba(12, 14, 13, ${(0.86 * fadeOut).toFixed(3)})`;
-    ctx.fill();
-
-    // 2. Trailing themed pixel ring band
-    const bandInner = Math.max(0, curR - CELL * 5);
-    ctx.beginPath();
-    this._traceQuantizedPixelRing(ctx, cx, cy, curR, false);
-    if (bandInner > 0) {
-      this._traceQuantizedPixelRing(ctx, cx, cy, bandInner, true);
+    if (this._paletteThemeId === theme.id && this._depthStyles.length > 0) {
+      return;
     }
-    ctx.fillStyle = `rgba(${theme.accentRgb}, ${(0.56 * fadeOut).toFixed(3)})`;
-    ctx.fill();
-
-    // 3. Bright leading pixel-step convergence crest
-    const crestInner = Math.max(0, curR - CELL * 2);
-    ctx.beginPath();
-    this._traceQuantizedPixelRing(ctx, cx, cy, curR, false);
-    if (crestInner > 0) {
-      this._traceQuantizedPixelRing(ctx, cx, cy, crestInner, true);
-    }
-    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, ${(0.88 * fadeOut).toFixed(3)})`;
-    ctx.fill();
-
-    // 4. Discrete pixel sparks snapping onto the 6px grid as they pull into the orb
-    ctx.beginPath();
-    for (let i = 0; i < SPARK_COUNT; i++) {
-      const angle = (i / SPARK_COUNT) * Math.PI * 2 + eased * 0.45;
-      const jitter = ((i * 7) % 5) * CELL;
-      const sparkR = Math.max(12, curR + CELL * 2 + jitter * (1 - eased * 0.7));
-      const sx = Math.round((cx + Math.cos(angle) * sparkR) / CELL) * CELL;
-      const sy = Math.round((cy + Math.sin(angle) * sparkR) / CELL) * CELL;
-      ctx.rect(sx, sy, CELL, CELL);
-    }
-    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, ${(0.68 * fadeOut).toFixed(3)})`;
-    ctx.fill();
-
-    // 5. Mask the entire collapse into crisp 4×4px pixel-matrix cells on 6px pitch
-    const pattern = this._getCellMaskPattern(ctx, CELL);
-    if (pattern) {
-      ctx.save();
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
+    this._paletteThemeId = theme.id;
+    const base = parseRgbTriple(theme.accentGlowRgb);
+    const crest = mixRgb(base, [246, 250, 248], 0.52);
+    this._crestStyle = `rgba(${crest[0]}, ${crest[1]}, ${crest[2]}, 0.78)`;
+    this._foamStyle = `rgba(${base[0]}, ${base[1]}, ${base[2]}, 0.48)`;
+    // 5 smooth depth bands from sub-crest to deep floor (pre-allocated strings)
+    const alphas = [0.34, 0.26, 0.2, 0.14, 0.09];
+    this._depthStyles = alphas.map(
+      (a) => `rgba(${base[0]}, ${base[1]}, ${base[2]}, ${a})`,
+    );
   }
 
   private _drawFrame(): void {
-    if (!this._canvas) {
+    const canvas = this._canvas;
+    if (!canvas) {
       return;
     }
-    const ctx = this._canvas.getContext("2d");
+    const w = this._cachedW || Math.floor(this._overlay.clientWidth);
+    const h = this._cachedH || Math.floor(this._overlay.clientHeight);
+    if (w <= 0 || h <= 0) {
+      return;
+    }
+    // 1x CSS pixels: crisp integer lattice with zero destination-in overdraw
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx =
+      canvas.getContext("2d", { alpha: true, desynchronized: true }) ??
+      canvas.getContext("2d");
     if (!ctx) {
       return;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, this._cachedW || 640);
-    const h = Math.max(1, this._cachedH || 400);
-    const pw = Math.round(w * dpr);
-    const ph = Math.round(h * dpr);
-    if (this._canvas.width !== pw || this._canvas.height !== ph) {
-      this._canvas.width = pw;
-      this._canvas.height = ph;
-      this._maskPattern = undefined;
-      this._bodyGradient = null;
-    }
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this._ensurePalette();
     ctx.clearRect(0, 0, w, h);
 
-    const cols = Math.ceil(w / CELL);
-    if (this._colYs.length < cols) {
-      this._colYs = new Int32Array(cols);
+    const cols = Math.ceil(w / LATTICE_PITCH);
+    const rows = Math.ceil(h / LATTICE_PITCH);
+    if (cols <= 0 || rows <= 0) {
+      return;
+    }
+    if (this._crestRows.length < cols) {
+      this._crestRows = new Int32Array(cols);
     }
 
-    const progress = Math.max(0.02, Math.min(1, this._displayProgress));
-    const baseWaterY = h * (1 - progress);
-    const amp =
-      this._reduceMotion || progress >= 0.995 ? 0 : 7 + (1 - progress) * 5;
+    const p = Math.max(0, Math.min(1, this._displayProgress));
+    const baseY = h * (1 - p);
+    // Gentle 3-harmonic wave amplitude that calms smoothly near 0% and 100%
+    const damp = Math.sin(Math.PI * Math.max(0.02, Math.min(0.98, p)));
+    const amp = Math.max(4, Math.min(20, h * 0.024)) * damp;
     const phase = this._wavePhase;
+    const inset = Math.floor((LATTICE_PITCH - CELL_SIZE) * 0.5);
 
     for (let c = 0; c < cols; c++) {
-      const u = (c + 0.5) / Math.max(1, cols);
+      const x = c * LATTICE_PITCH;
       const wave =
-        0.58 * Math.sin(u * Math.PI * 3.2 + phase) +
-        0.28 * Math.sin(u * Math.PI * 6.5 - phase * 1.45) +
-        0.14 * Math.cos(u * Math.PI * 10.0 + phase * 0.9);
-      this._colYs[c] = Math.max(
-        0,
-        Math.min(h, Math.round((baseWaterY + wave * amp) / CELL) * CELL),
+        Math.sin(x * 0.011 + phase) * amp * 0.56 +
+        Math.sin(x * 0.024 - phase * 1.37 + 1.2) * amp * 0.28 +
+        Math.cos(x * 0.006 + phase * 0.65) * amp * 0.16;
+      const y = Math.max(0, Math.min(h, baseY + wave));
+      this._crestRows[c] = Math.min(
+        rows,
+        Math.max(0, Math.floor(y / LATTICE_PITCH)),
       );
     }
 
-    const theme = getActiveUiTheme();
-    // Fill 1: Stepped water body below colY + 2 * CELL with a single vertical gradient
-    if (
-      !this._bodyGradient ||
-      this._gradientH !== h ||
-      this._gradientThemeId !== theme.id
-    ) {
-      this._gradientH = h;
-      this._gradientThemeId = theme.id;
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, `rgba(${theme.accentRgb}, 0.28)`);
-      g.addColorStop(1, `rgba(${theme.accentRgb}, 0.10)`);
-      this._bodyGradient = g;
-    }
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let c = 0; c < cols; c++) {
-      const x = c * CELL;
-      const by = Math.min(h, this._colYs[c] + CELL * 2);
-      ctx.lineTo(x, by);
-      ctx.lineTo(x + CELL, by);
-    }
-    ctx.lineTo(cols * CELL, h);
-    ctx.closePath();
-    ctx.fillStyle = this._bodyGradient;
-    ctx.fill();
-
-    // Fill 2: Batched sub-crest row (colY + CELL)
-    ctx.beginPath();
-    for (let c = 0; c < cols; c++) {
-      const sy = this._colYs[c] + CELL;
-      if (sy < h) {
-        ctx.rect(c * CELL, sy, CELL, CELL);
+    // 1. Body cells batched by depth tier (only 5 fillStyle switches total)
+    const tiers = this._depthStyles.length;
+    for (let tier = 0; tier < tiers; tier++) {
+      ctx.fillStyle = this._depthStyles[tier];
+      const depthStart = 2 + tier * 4;
+      const depthEnd = tier === tiers - 1 ? rows : depthStart + 4;
+      for (let c = 0; c < cols; c++) {
+        const startR = this._crestRows[c] + depthStart;
+        if (startR >= rows) {
+          continue;
+        }
+        const endR = Math.min(rows, this._crestRows[c] + depthEnd);
+        const x = c * LATTICE_PITCH + inset;
+        for (let r = startR; r < endR; r++) {
+          ctx.fillRect(x, r * LATTICE_PITCH + inset, CELL_SIZE, CELL_SIZE);
+        }
       }
     }
-    ctx.fillStyle = `rgba(${theme.accentRgb}, 0.42)`;
-    ctx.fill();
 
-    // Fill 3: Batched luminous wave crest row (colY)
-    ctx.beginPath();
+    // 2. Sub-crest shimmer row (1 row below crest)
+    ctx.fillStyle = this._foamStyle;
     for (let c = 0; c < cols; c++) {
-      const cy = this._colYs[c];
-      if (cy < h) {
-        ctx.rect(c * CELL, cy, CELL, CELL);
+      const r = this._crestRows[c] + 1;
+      if (r >= 0 && r < rows) {
+        ctx.fillRect(
+          c * LATTICE_PITCH + inset,
+          r * LATTICE_PITCH + inset,
+          CELL_SIZE,
+          CELL_SIZE,
+        );
       }
     }
-    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, 0.78)`;
-    ctx.fill();
 
-    // Fill 4: Mask into crisp 6px pixel-matrix cells (4×4 lit pixel, 2px dark seam)
-    const pattern = this._getCellMaskPattern(ctx, CELL);
-    if (pattern) {
-      ctx.save();
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
+    // 3. Luminous leading wave crest pixel row
+    ctx.fillStyle = this._crestStyle;
+    for (let c = 0; c < cols; c++) {
+      const r = this._crestRows[c];
+      if (r >= 0 && r < rows) {
+        ctx.fillRect(
+          c * LATTICE_PITCH + inset,
+          r * LATTICE_PITCH + inset,
+          CELL_SIZE,
+          CELL_SIZE,
+        );
+      }
     }
   }
 }

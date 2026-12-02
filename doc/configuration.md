@@ -78,7 +78,7 @@ The Playback settings sheet shows the FOA Monitor panel only for exactly four de
 | `spectrogramAmplitudeRange` | `number` | `-90` | `[-1000, 0]` | Legacy dB range (superseded by low/high) |
 | `spectrogramAmplitudeLow` | `number` | `-90` | `[-1000, 0]` | Lower dB bound for colormap |
 | `spectrogramAmplitudeHigh` | `number` | `0` | `[-1000, 0]` | Upper dB bound for colormap |
-| `frequencyScale` | `number` | `0` | `[0, 2]` | 0=Linear, 1=Log piecewise, 2=Mel |
+| `frequencyScale` | `number` | `3` | `[0, 3]` | 0=Linear, 1=Log piecewise, 2=Mel, 3=Hybrid |
 | `melFilterNum` | `number` | `40` | `[20, 200]` | Mel filter bank bands |
 | `windowType` | `number` | `0` | `[0, 3]` | 0=Hann, 1=Hamming, 2=Blackman-Harris, 3=Triangular |
 | `fftBackend` | `number` | `0` | — | 0=Ooura (JS), 1=Essentia.js (WASM) |

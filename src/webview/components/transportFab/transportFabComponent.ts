@@ -256,7 +256,7 @@ export default class TransportFabComponent extends Component {
       if (!this._isOpen) {
         this._popover.hidden = true;
       }
-    }, 150);
+    }, 220);
   }
 
   private _restoreFabPosition(): void {
@@ -481,8 +481,11 @@ export default class TransportFabComponent extends Component {
     this._popover.hidden = false;
     this._updatePopoverAnchor();
     this._monitorBar.setActive(true);
+    void this._popoverPanel.offsetHeight;
     requestAnimationFrame(() => {
-      this._popover.classList.add("transportPopover--open");
+      if (this._isOpen) {
+        this._popover.classList.add("transportPopover--open");
+      }
     });
   }
 
@@ -528,6 +531,21 @@ export default class TransportFabComponent extends Component {
       ".js-transportClose",
     ) as HTMLButtonElement;
     this._addEventlistener(closeBtn, EventType.CLICK, () => this.close());
+    this._addEventlistener(document, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !this._isOpen || e.defaultPrevented) {
+        return;
+      }
+      // Leave Escape to any open top-layer modal (Curve Correction, Settings, Shortcuts)
+      if (
+        document.querySelector(
+          ".curveCorrectionOverlay:not([hidden]), #settingsOverlay:not([hidden]), .keyboardShortcutsOverlay:not([hidden])",
+        )
+      ) {
+        return;
+      }
+      e.preventDefault();
+      this.close();
+    });
   }
 
   private _wirePanelPlay(): void {

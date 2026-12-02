@@ -4,17 +4,23 @@
 
 ### Added
 
-- Five curated low-saturation dark studio color themes (`Obsidian Mono` default, `Mineral Emerald`, `Warm Phosphor`, `Glacial Slate`, `Warm Clay`) selectable via a visual picker in Settings and synchronized across all CSS and Canvas/WebGL views.
+- Five curated low-saturation dark studio color themes (`Obsidian Mono` default, `Mineral Emerald`, `Warm Phosphor`, `Glacial Slate`, `Warm Clay`) selectable via a visual picker in Settings and synchronized across single-file and comparison CSS, Canvas, and WebGL views.
 - Live playback radial volume-envelope pulse in the Transport 180° polar dot-matrix stage and live log-frequency spectrum mapping inside the 5-band bandpass crossover pixel matrix.
-- Interactive visual controls in Settings: draggable HPF/LPF Butterworth transfer curve, clickable/draggable Hearing Protection ceiling bar, and unified STFT / Live Spec engine visual previews.
-- Full-viewport rising pixel-wave audio loader with quantized pixel-matrix collapse into the bottom-left floating control orb, plus a reusable `PixelMatrixRipple` transition effect.
+- Interactive visual controls across Settings and Export: draggable HPF/LPF Butterworth transfer curve, clickable/draggable Hearing Protection ceiling bar, unified STFT/Live Spec engine previews, and a shared dot-matrix `RegionTrimVisual` trim bar.
+- Adaptive audio loading transitions: smooth quantized `PixelMatrixRipple` entry for fast local loads, and a rising pixel-wave viewport loader with ripple handoff for longer loads.
 
 ### Changed
 
-- Redesigned the Transport monitoring popover around direct-manipulation text-free polar stereo and bandpass filter instruments with hover-preview status readouts, a dedicated `⇄` channel reverse button, and inline draggable crossover dividers (removing duplicate Monitor Bands from Settings).
+- Redesigned the Transport monitoring popover around direct-manipulation text-free polar stereo and bandpass filter instruments with hover-preview status readouts, a dedicated `⇄` channel reverse button, and inline draggable crossover dividers (removing duplicate Monitor Bands from Settings and numeric crossover walls).
 - Rebuilt Headphone EQ Curve Correction into a full-canvas workspace with a collapsible preset drawer, live dashed ghost curve preview, and scroll-wheel Q adjustment.
-- Upgraded the Level Meter to a 4×4 px fluid pixel-wave display and ensured all canvas/DOM labels sit on clean matte obsidian backing plates rather than directly over dot-matrix grids.
-- Refreshed the extension emblem (`ear_audio.png`) to match the rounded-pixel acoustic pulse aesthetic.
+- Unified the Multi-File Comparison view, sidebar Settings, onboarding tour, overlap-shaded live spectra/phase correlation, and all Polar/Goniometer modes onto the dot-matrix studio aesthetic and unified state-change motion system (`prefers-reduced-motion` aware).
+- Redesigned Single-File and Comparison `Edit & Export` panes into a compact, fixed-proportion left–right visual cockpit (`Filters & Routing` + `Region & Export`) with streamlined two-row WAV format controls.
+- Set default `Frequency Scale` to `Hybrid` across all single-file and comparison views.
+- Upgraded the Level Meter to a 4×4 px fluid pixel-wave display, added Open VSX installation instructions to both READMEs, and refreshed the extension emblem (`ear_audio.png`).
+
+### Fixed
+
+- Kept local test fixtures (`local-tests/`) out of the packaged VSIX and git working tree.
 
 ## [0.7.0] - 2026-11-30
 

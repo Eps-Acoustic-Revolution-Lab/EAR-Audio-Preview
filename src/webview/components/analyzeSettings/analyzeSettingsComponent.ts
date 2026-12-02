@@ -311,21 +311,21 @@ export default class AnalyzeSettingsComponent extends Component {
                 </select>
               </div>
             </div>
-            <div class="panelRow panelRow--compact">
+            <div class="panelRow panelRow--compact js-polarLevelGateRow">
               <span class="panelRow__label">Polar level gate</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarLevelGatePct" type="range" min="0" max="100" step="1">
                 <span class="panelRow__value js-analyzeSetting-livePolarLevelGatePctLabel"></span>
               </div>
             </div>
-            <div class="panelRow panelRow--compact">
+            <div class="panelRow panelRow--compact js-polarSampleGammaRow">
               <span class="panelRow__label">Sample radius γ</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarSampleRadiusGamma" type="range" min="0.5" max="2" step="0.05">
                 <span class="panelRow__value js-analyzeSetting-livePolarSampleRadiusGammaLabel"></span>
               </div>
             </div>
-            <div class="panelRow panelRow--compact panelRow--span2">
+            <div class="panelRow panelRow--compact panelRow--span2 js-polarSampleBrightRow">
               <span class="panelRow__label">Fill brightness</span>
               <div class="panelRow__control panelRow__control--range">
                 <input class="js-analyzeSetting-livePolarSampleFillBrightnessPct" type="range" min="0" max="50" step="1">
@@ -1098,16 +1098,16 @@ export default class AnalyzeSettingsComponent extends Component {
       EventType.AS_UPDATE_FFT_BACKEND,
     ]);
 
-    const melRow = this._componentRoot.querySelector(".js-melFilterRow");
+    const melRow =
+      this._componentRoot.querySelector<HTMLElement>(".js-melFilterRow");
     bindByIndex(
       ".js-seg-frequencyScale",
       ".js-analyzeSetting-frequencyScale",
       [EventType.AS_UPDATE_FREQUENCY_SCALE],
       () => {
-        melRow?.classList.toggle(
-          "panelRow--dim",
-          settings.frequencyScale !== FrequencyScale.Mel,
-        );
+        if (melRow) {
+          melRow.hidden = settings.frequencyScale !== FrequencyScale.Mel;
+        }
       },
     );
 
@@ -1117,16 +1117,16 @@ export default class AnalyzeSettingsComponent extends Component {
       [EventType.AS_UPDATE_LIVE_ANALYSIS_FFT_SIZE],
     );
 
-    const cqtRow = this._componentRoot.querySelector(".js-liveCqtRow");
+    const cqtRow =
+      this._componentRoot.querySelector<HTMLElement>(".js-liveCqtRow");
     bindByValue(
       ".js-seg-liveSpectrumMode",
       ".js-analyzeSetting-liveSpectrumMode",
       [EventType.AS_UPDATE_LIVE_SPECTRUM_MODE],
       () => {
-        cqtRow?.classList.toggle(
-          "panelRow--dim",
-          settings.liveSpectrumMode !== "cqt",
-        );
+        if (cqtRow) {
+          cqtRow.hidden = settings.liveSpectrumMode !== "cqt";
+        }
       },
     );
     bindByValue(".js-seg-liveCqtLfRes", ".js-analyzeSetting-liveCqtLfRes", [
@@ -1137,10 +1137,31 @@ export default class AnalyzeSettingsComponent extends Component {
       ".js-analyzeSetting-liveSpectrumTilt",
       [EventType.AS_UPDATE_LIVE_SPECTRUM_TILT],
     );
+    const polarGateRow = this._componentRoot.querySelector<HTMLElement>(
+      ".js-polarLevelGateRow",
+    );
+    const polarGammaRow = this._componentRoot.querySelector<HTMLElement>(
+      ".js-polarSampleGammaRow",
+    );
+    const polarBrightRow = this._componentRoot.querySelector<HTMLElement>(
+      ".js-polarSampleBrightRow",
+    );
     bindByValue(
       ".js-seg-liveSoundFieldMode",
       ".js-analyzeSetting-liveSoundFieldMode",
       [EventType.AS_UPDATE_LIVE_SOUND_FIELD_MODE],
+      () => {
+        const mode = settings.liveSoundFieldMode;
+        if (polarGateRow) {
+          polarGateRow.hidden = mode !== "polarLevel";
+        }
+        if (polarGammaRow) {
+          polarGammaRow.hidden = mode !== "polarSample";
+        }
+        if (polarBrightRow) {
+          polarBrightRow.hidden = mode !== "polarSample";
+        }
+      },
     );
   }
 

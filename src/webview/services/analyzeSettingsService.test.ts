@@ -210,15 +210,15 @@ describe("analyzeSettingsService", () => {
     expect(inferFftWindowSamplesForTimeRange(300, fs, wVal)).toBe(2048);
   });
   // frequencyScale
-  test("frequencyScale should be Linear if no default value is provided", () => {
+  test("frequencyScale should be Hybrid if no default value is provided", () => {
     const as = AnalyzeSettingsService.fromDefaultSetting(
       defaultSettings,
       audioBuffer,
     );
-    expect(as.frequencyScale).toBe(FrequencyScale.Linear);
+    expect(as.frequencyScale).toBe(FrequencyScale.Hybrid);
   });
   test("frequencyScale should be default value", () => {
-    const frequencyScale = getRandomInt(0, 2);
+    const frequencyScale = getRandomInt(0, 3);
     defaultSettings.frequencyScale = frequencyScale;
     const as = AnalyzeSettingsService.fromDefaultSetting(
       defaultSettings,

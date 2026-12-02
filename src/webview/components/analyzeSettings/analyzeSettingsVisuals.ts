@@ -76,6 +76,26 @@ function evalWindowKernel(type: WindowType, u: number): number {
   }
 }
 
+export interface StftEnginePreviewSource {
+  readonly spectrogramVisible: boolean;
+  readonly highResolutionSpectrogram: boolean;
+  readonly windowType: WindowType;
+  readonly windowSize: number;
+  readonly fftWindowAuto: boolean;
+  readonly inferredAutoWindowSamples: number;
+  readonly windowBadgeText?: string;
+  readonly frequencyScale: FrequencyScale;
+  readonly frequencyScaleHybridRatio: number;
+  readonly melFilterNum: number;
+  readonly melAxisOnly?: boolean;
+  readonly sampleRate: number;
+  readonly minFrequency: number;
+  readonly maxFrequency: number;
+  readonly spectrogramAmplitudeLow: number;
+  readonly spectrogramAmplitudeHigh: number;
+  subscribe?(redraw: () => void): () => void;
+}
+
 /**
  * Unified STFT Engine Visual Preview Canvas:
  *   [Left]   FFT Window Kernel curve + active window size
@@ -84,34 +104,46 @@ function evalWindowKernel(type: WindowType, u: number): number {
  */
 export class StftEngineVisual extends Disposable {
   private _canvas: HTMLCanvasElement;
-  private _settings: AnalyzeSettingsService;
+  private _settings: StftEnginePreviewSource;
 
-  constructor(canvas: HTMLCanvasElement, settings: AnalyzeSettingsService) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    settings: AnalyzeSettingsService | StftEnginePreviewSource,
+  ) {
     super();
     this._canvas = canvas;
     this._settings = settings;
     this._register(registerResizeRedraw(canvas, () => this.draw()));
 
     const redraw = () => this.draw();
-    for (const evt of [
-      EventType.AS_UPDATE_SPECTROGRAM_VISIBLE,
-      EventType.AS_UPDATE_HIGH_RESOLUTION_SPECTROGRAM,
-      EventType.AS_UPDATE_WINDOW_SIZE_INDEX,
-      EventType.AS_UPDATE_FFT_WINDOW_AUTO,
-      EventType.AS_UPDATE_WINDOW_TYPE,
-      EventType.AS_UPDATE_FFT_BACKEND,
-      EventType.AS_UPDATE_FREQUENCY_SCALE,
-      EventType.AS_UPDATE_FREQUENCY_SCALE_HYBRID_RATIO,
-      EventType.AS_UPDATE_MEL_FILTER_NUM,
-      EventType.AS_UPDATE_MIN_FREQUENCY,
-      EventType.AS_UPDATE_MAX_FREQUENCY,
-      EventType.AS_UPDATE_SPECTROGRAM_AMPLITUDE_LOW,
-      EventType.AS_UPDATE_SPECTROGRAM_AMPLITUDE_HIGH,
-    ]) {
-      settings.addEventListener(evt, redraw);
-      this._register({
-        dispose: () => settings.removeEventListener(evt, redraw),
-      });
+    if ("subscribe" in settings && typeof settings.subscribe === "function") {
+      const unsub = settings.subscribe(redraw);
+      this._register({ dispose: unsub });
+    } else if (
+      "addEventListener" in settings &&
+      typeof settings.addEventListener === "function"
+    ) {
+      const svc = settings as AnalyzeSettingsService;
+      for (const evt of [
+        EventType.AS_UPDATE_SPECTROGRAM_VISIBLE,
+        EventType.AS_UPDATE_HIGH_RESOLUTION_SPECTROGRAM,
+        EventType.AS_UPDATE_WINDOW_SIZE_INDEX,
+        EventType.AS_UPDATE_FFT_WINDOW_AUTO,
+        EventType.AS_UPDATE_WINDOW_TYPE,
+        EventType.AS_UPDATE_FFT_BACKEND,
+        EventType.AS_UPDATE_FREQUENCY_SCALE,
+        EventType.AS_UPDATE_FREQUENCY_SCALE_HYBRID_RATIO,
+        EventType.AS_UPDATE_MEL_FILTER_NUM,
+        EventType.AS_UPDATE_MIN_FREQUENCY,
+        EventType.AS_UPDATE_MAX_FREQUENCY,
+        EventType.AS_UPDATE_SPECTROGRAM_AMPLITUDE_LOW,
+        EventType.AS_UPDATE_SPECTROGRAM_AMPLITUDE_HIGH,
+      ]) {
+        svc.addEventListener(evt, redraw);
+        this._register({
+          dispose: () => svc.removeEventListener(evt, redraw),
+        });
+      }
     }
     window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
     this._register({
@@ -220,7 +252,8 @@ export class StftEngineVisual extends Disposable {
       x2,
       col2W,
       "T×F GRID",
-      `${s.fftWindowAuto ? "AUTO " : ""}${winSize}${hiRes ? " · HI" : ""}`,
+      s.windowBadgeText ??
+        `${s.fftWindowAuto ? "AUTO " : ""}${winSize}${hiRes ? " · HI" : ""}`,
     );
 
     const sizeLog = Math.max(
@@ -274,7 +307,7 @@ export class StftEngineVisual extends Disposable {
     const scaleNames = [
       "LINEAR",
       "LOG",
-      `MEL ×${melNum}`,
+      s.melAxisOnly ? "MEL AXIS" : `MEL ×${melNum}`,
       `HYBRID ${(hybridRatio * 100).toFixed(0)}%`,
     ];
     drawSubFrame(
@@ -291,7 +324,7 @@ export class StftEngineVisual extends Disposable {
     const fW = Math.max(1, fR - fL);
     const fH = Math.max(1, fB - fT);
 
-    if (s.frequencyScale === FrequencyScale.Mel) {
+    if (s.frequencyScale === FrequencyScale.Mel && !s.melAxisOnly) {
       // Draw actual Mel triangular filterbank whose triangle density reflects melFilterNum
       const count = Math.max(6, Math.min(36, Math.round(melNum / 3)));
       const hzToMel = (hz: number) => 2595 * Math.log10(1 + hz / 700);
@@ -342,6 +375,10 @@ export class StftEngineVisual extends Disposable {
       const evalScale = (u: number) => {
         if (s.frequencyScale === FrequencyScale.Linear) {
           return u;
+        }
+        if (s.frequencyScale === FrequencyScale.Mel) {
+          const melMax = Math.log10(1 + 24000 / 700);
+          return Math.log10(1 + (u * 24000) / 700) / melMax;
         }
         const logU = Math.log10(1 + u * 99) / 2;
         if (s.frequencyScale === FrequencyScale.Log) {
