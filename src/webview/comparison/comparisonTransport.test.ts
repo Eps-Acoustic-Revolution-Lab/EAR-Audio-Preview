@@ -8,6 +8,7 @@ function harness() {
     gain: { value: number; setTargetAtTime: jest.Mock };
     start: jest.Mock;
     buffer: AudioBuffer | null;
+    disconnect: jest.Mock;
   }> = [];
   function node() {
     const parameter = () => ({
@@ -36,7 +37,7 @@ function harness() {
     sampleRate: 48000,
     destination: {},
     createGain: node,
-    createBiquadFilter: node,
+    createBiquadFilter: jest.fn(node),
     createChannelSplitter: node,
     createChannelMerger: node,
     createAnalyser: node,
@@ -108,6 +109,44 @@ test("pause while context.resume is pending cannot start late sources", async ()
   await play;
   expect(transport.playing).toBe(false);
   expect(h.created.some((n) => n.start.mock.calls.length)).toBe(false);
+  transport.dispose();
+});
+
+test("comparison crossover edits preserve the live chain, source clock and filter cap", async () => {
+  const h = harness();
+  h.add("a");
+  const transport = new ComparisonTransport(
+    h.session,
+    h.context as unknown as AudioContext,
+  );
+  await transport.play();
+  const factory = h.context.createBiquadFilter;
+  factory.mockClear();
+  transport.setBandEdges([20, 60, 240, 900, 5000, 23808]);
+  transport.setBandMask(31);
+  expect(factory).not.toHaveBeenCalled();
+
+  transport.setBandMask(1 << 4);
+  expect(factory).toHaveBeenCalledTimes(4);
+  const filters = factory.mock.results.map(({ value }) => value);
+  for (const audioNode of h.created) {
+    audioNode.disconnect.mockClear();
+  }
+  h.context.currentTime = 1.52;
+  transport.setBandEdges([20, 60, 240, 900, 6750, 23808]);
+
+  expect(factory).toHaveBeenCalledTimes(4);
+  expect(filters.map((filter) => filter.frequency.value)).toEqual([
+    6750, 6750, 23520, 23520,
+  ]);
+  expect(
+    h.created.every((node) => node.disconnect.mock.calls.length === 0),
+  ).toBe(true);
+  expect(h.created.filter((node) => node.start.mock.calls.length)).toHaveLength(
+    1,
+  );
+  expect(transport.playing).toBe(true);
+  expect(transport.position).toBeCloseTo(0.5);
   transport.dispose();
 });
 test("mono center pan is minus 3dB and muting does not remove it from analysis state", async () => {

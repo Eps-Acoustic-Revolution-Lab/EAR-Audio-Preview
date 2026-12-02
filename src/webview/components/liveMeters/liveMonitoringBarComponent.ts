@@ -32,6 +32,14 @@ const MODE_LABELS: Record<LiveMonitoringMode, string> = {
 };
 
 const BAND_SHORT_LABELS = ["SUB", "LOW", "L-MID", "H-MID", "HIGH"] as const;
+const EDGE_LABELS = [
+  "Sub low edge",
+  "Sub to Low crossover",
+  "Low to Low Mid crossover",
+  "Low Mid to High Mid crossover",
+  "High Mid to High crossover",
+  "High upper edge",
+] as const;
 const EDGE_MIN_HZ = 10;
 const EDGE_GAP_RATIO = 1.08;
 const EDGE_MIN_GAP_HZ = 5;
@@ -75,7 +83,7 @@ function edgesMatchDefault(
     return false;
   }
   for (let i = 0; i < edges.length; i++) {
-    if (Math.abs(edges[i] - defaults[i]) > 1) {
+    if (Math.abs(edges[i] - defaults[i]) > 1e-6) {
       return false;
     }
   }
@@ -282,6 +290,12 @@ export default class LiveMonitoringBarComponent extends Component {
             <div class="lmBandDeck__visual js-lm-bandVisual">
               <canvas class="lmBandDeck__canvas js-lm-bandCanvas" width="340" height="108" aria-label="Interactive 5-band solo and draggable crossovers"></canvas>
             </div>
+            <div class="lmBandDeck__edges" role="group" aria-label="Crossover frequencies in Hz">
+              ${EDGE_LABELS.map(
+                (label, i) =>
+                  `<label class="lmBandDeck__edge"><span aria-hidden="true">${i + 1}</span><input class="lmBandDeck__edgeInput js-lm-edge" type="number" step="any" aria-label="${label} (Hz)"></label>`,
+              ).join("")}
+            </div>
             <!-- Accessible semantic band controls synchronized with canvas -->
             <div class="lmBandDeck__srControls" role="group" aria-label="Monitor band solo">${BAND_SHORT_LABELS.map(
               (label, i) =>
@@ -332,6 +346,10 @@ export default class LiveMonitoringBarComponent extends Component {
       };
     const bandButtons = Array.from({ length: monitorBandCount }, (_, i) =>
       root.querySelector<HTMLButtonElement>(`.js-lm-band[data-band="${i}"]`),
+    );
+
+    const edgeInputs = Array.from(
+      root.querySelectorAll<HTMLInputElement>(".js-lm-edge"),
     );
 
     // ── Instrument 1: Polar Pixel-Matrix Stereo Field + Radial Envelope Pulse ─
@@ -781,6 +799,7 @@ export default class LiveMonitoringBarComponent extends Component {
         dispose: () => {
           stopPolarAnim();
           stopEnvLoop();
+          envelopeSource?.reset?.();
           cancelPixelMatrixRipple(polarWrapEl);
         },
       });
@@ -1234,6 +1253,7 @@ export default class LiveMonitoringBarComponent extends Component {
       envActive = active;
       if (!active) {
         stopEnvLoop();
+        envelopeSource?.reset?.();
         stopPolarAnim();
         stopBandAnim();
         envBlend = 0;
@@ -1326,13 +1346,52 @@ export default class LiveMonitoringBarComponent extends Component {
       }
     };
 
+    const edgeBounds = (idx: number, edges: readonly number[]) => {
+      const prev = edges[idx - 1];
+      const next = edges[idx + 1];
+      return {
+        min:
+          idx === 0
+            ? EDGE_MIN_HZ
+            : Math.ceil(
+                Math.max(prev * EDGE_GAP_RATIO, prev + EDGE_MIN_GAP_HZ),
+              ),
+        max:
+          idx === edges.length - 1
+            ? nyquistHz()
+            : Math.floor(
+                Math.min(next / EDGE_GAP_RATIO, next - EDGE_MIN_GAP_HZ),
+              ),
+      };
+    };
+
+    const syncEdges = () => {
+      const edges = analyzeSettingsService.monitorBandEdgesHz;
+      edgeInputs.forEach((input, i) => {
+        const { min, max } = edgeBounds(i, edges);
+        input.min = String(min);
+        input.max = String(max);
+        input.value = String(edges[i]);
+      });
+      resetEdgesBtn.hidden = edgesMatchDefault(
+        edges,
+        analyzeSettingsService.sampleRate,
+      );
+    };
+
+    const setEdge = (idx: number, hz: number) => {
+      const current = analyzeSettingsService.monitorBandEdgesHz;
+      const { min, max } = edgeBounds(idx, current);
+      if (min <= max && Number.isFinite(hz)) {
+        const next = [...current];
+        next[idx] = Math.max(min, Math.min(max, hz));
+        analyzeSettingsService.monitorBandEdgesHz = next;
+      }
+    };
+
     const syncBands = (instant = false) => {
       const mask = analyzeSettingsService.monitorBandSoloMask;
       const bypass = monitorBandSoloBypassActive(mask);
-      const edges = sanitizeMonitorBandEdges(
-        analyzeSettingsService.monitorBandEdgesHz,
-        analyzeSettingsService.sampleRate,
-      );
 
       for (let i = 0; i < monitorBandCount; i++) {
         const btn = bandButtons[i];
@@ -1355,10 +1414,6 @@ export default class LiveMonitoringBarComponent extends Component {
 
       syncBandReadout();
       resetBandsBtn.classList.toggle("lmBandDeck__reset--dim", bypass);
-      resetEdgesBtn.hidden = edgesMatchDefault(
-        edges,
-        analyzeSettingsService.sampleRate,
-      );
     };
 
     if (bandCanvas) {
@@ -1435,39 +1490,6 @@ export default class LiveMonitoringBarComponent extends Component {
         return -1;
       };
 
-      const applyDraggedEdge = (idx: number, x: number, w: number) => {
-        const current = sanitizeMonitorBandEdges(
-          analyzeSettingsService.monitorBandEdgesHz,
-          analyzeSettingsService.sampleRate,
-        );
-        const nyq = nyquistHz();
-        const rawHz = xToFreq(x, w);
-        const prevHz =
-          idx > 0
-            ? Math.max(
-                current[idx - 1] * EDGE_GAP_RATIO,
-                current[idx - 1] + EDGE_MIN_GAP_HZ,
-              )
-            : EDGE_MIN_HZ;
-        const nextHz =
-          idx < current.length - 1
-            ? Math.min(
-                current[idx + 1] / EDGE_GAP_RATIO,
-                current[idx + 1] - EDGE_MIN_GAP_HZ,
-              )
-            : nyq;
-        if (prevHz > nextHz) {
-          return;
-        }
-        const clamped = Math.round(Math.max(prevHz, Math.min(nextHz, rawHz)));
-        const next = [...current];
-        next[idx] = clamped;
-        analyzeSettingsService.monitorBandEdgesHz = sanitizeMonitorBandEdges(
-          next,
-          analyzeSettingsService.sampleRate,
-        );
-      };
-
       this._addEventlistener(bandCanvas, "pointerdown", (e: PointerEvent) => {
         if (e.button !== 0) {
           return;
@@ -1499,7 +1521,7 @@ export default class LiveMonitoringBarComponent extends Component {
       this._addEventlistener(bandCanvas, "pointermove", (e: PointerEvent) => {
         const { x, y, w, h } = getLocal(e);
         if (dragEdgeIdx >= 0) {
-          applyDraggedEdge(dragEdgeIdx, x, w);
+          setEdge(dragEdgeIdx, Math.round(xToFreq(x, w)));
           return;
         }
         const nextEdge = findNearestEdge(x, y, w, h);
@@ -1593,6 +1615,21 @@ export default class LiveMonitoringBarComponent extends Component {
 
     setModeActive(analyzeSettingsService.liveMonitoringMode);
     syncBands(true);
+    syncEdges();
+
+    edgeInputs.forEach((input, i) => {
+      const commitEdge = () => {
+        setEdge(i, input.valueAsNumber);
+        input.value = String(analyzeSettingsService.monitorBandEdgesHz[i]);
+      };
+      this._addEventlistener(input, "change", commitEdge);
+      this._addEventlistener(input, "keydown", (event: KeyboardEvent) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitEdge();
+        }
+      });
+    });
 
     // Reverse button toggles swap ↔ lr cleanly + previews function in top-right readout on hover
     const swapBtn = modeButtonMap.swap;
@@ -1722,7 +1759,10 @@ export default class LiveMonitoringBarComponent extends Component {
     this._addEventlistener(
       analyzeSettingsService,
       EventType.AS_UPDATE_MONITOR_BAND_EDGES,
-      () => syncBands(true),
+      () => {
+        syncEdges();
+        drawBandCanvas();
+      },
     );
     this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
       drawPolarStage();

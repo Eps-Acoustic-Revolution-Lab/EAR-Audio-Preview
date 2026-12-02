@@ -80,6 +80,59 @@ describe("liveEnvelopeSource", () => {
     expect(env?.left).toBeGreaterThan(0.95);
   });
 
+  test("samples RMS and spectrum independently while returning cached values between reads", () => {
+    const now = jest.spyOn(performance, "now");
+    try {
+      let peak = -10;
+      let playing = true;
+      let left = mockAnalyser(0.2, 32768, () => peak);
+      const right = mockAnalyser(0.3, 32768);
+      const readRms = jest.spyOn(right, "getFloatTimeDomainData");
+      const readSpectrum = jest.spyOn(right, "getFloatFrequencyData");
+      const src = createAnalyserEnvelopeSource(
+        () => ({ left, right }),
+        () => playing,
+      );
+
+      now.mockReturnValue(0);
+      expect(src.getEnvelope()?.spectrum?.[0]).toBeGreaterThan(0.9);
+      peak = -100;
+      now.mockReturnValue(17);
+      expect(src.getEnvelope()?.spectrum?.[0]).toBeGreaterThan(0.9);
+      expect(readRms).toHaveBeenCalledTimes(1);
+      expect(readSpectrum).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(34);
+      expect(src.getEnvelope()?.spectrum?.[0]).toBeGreaterThan(0.9);
+      expect(readRms).toHaveBeenCalledTimes(2);
+      expect(readSpectrum).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(51);
+      expect(src.getEnvelope()?.spectrum?.[0]).toBe(0);
+      expect(readRms).toHaveBeenCalledTimes(2);
+      expect(readSpectrum).toHaveBeenCalledTimes(2);
+
+      left = mockAnalyser(0.5, 32768);
+      expect(src.getEnvelope()?.left).toBeGreaterThan(0.95);
+      expect(readSpectrum).toHaveBeenCalledTimes(3);
+      Object.defineProperty(left, "fftSize", { value: 2048 });
+      src.getEnvelope();
+      expect(readSpectrum).toHaveBeenCalledTimes(4);
+
+      playing = false;
+      expect(src.getEnvelope()?.playing).toBe(false);
+      expect(readSpectrum).toHaveBeenCalledTimes(4);
+      playing = true;
+      expect(src.getEnvelope()?.playing).toBe(true);
+      expect(readSpectrum).toHaveBeenCalledTimes(5);
+      src.reset();
+      src.getEnvelope();
+      expect(readSpectrum).toHaveBeenCalledTimes(6);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   test("maps live FFT frequency bins into log-spaced spectrum columns", () => {
     // Inject a loud -10 dB tone around ~1 kHz (bin ~43 at 48kHz / 2048)
     const analyser = mockAnalyser(0.3, 2048, (bin) =>
