@@ -12,7 +12,7 @@ import { getActiveUiTheme, UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
  * ripple.
  */
 export const LOADER_SHOW_DELAY_MS = 280;
-const EXIT_FADE_MS = 180;
+const EXIT_FADE_MS = 220;
 const LATTICE_PITCH = 10;
 const CELL_SIZE = 7;
 
@@ -256,7 +256,7 @@ export class ViewportWaterLoader extends Disposable {
         originX: 0.5,
         originY: 0.5,
         direction: "outward",
-        durationMs: 520,
+        durationMs: 650,
       });
     }
 

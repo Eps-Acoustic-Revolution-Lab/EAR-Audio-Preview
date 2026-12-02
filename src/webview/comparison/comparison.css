@@ -1,6 +1,8 @@
 @import "../styles/earEqTokens.css";
 @import "../styles/earPrimitives.css";
 @import "../styles/panelSurface.css";
+@import "../components/editExport/editExportComponent.css";
+@import "../components/settingTab/settingTabComponent.css";
 .comparisonResidualDialog {
   box-sizing: border-box;
   width: min(600px, calc(100vw - 40px));
@@ -93,13 +95,20 @@
 .comparisonTracks,
 .comparisonTabs,
 .comparisonTransport,
-.comparisonSettings,
-.comparisonExport {
+.comparisonSettings {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   padding: 10px;
+}
+.comparisonExport {
+  padding: 4px 2px 72px;
+}
+.comparisonExport__selectAll,
+.comparisonExport__exportBtn {
+  width: auto !important;
+  flex-shrink: 0;
 }
 .comparisonSettings {
   border-top: 1px solid var(--edge-line);
@@ -149,13 +158,22 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 0 6px 0 16px;
-  background: linear-gradient(90deg, transparent, var(--surface-2) 16px);
+  padding: 0 6px 0 18px;
+  background: linear-gradient(90deg, transparent, var(--surface-2) 18px);
   opacity: 0;
+  transform: translateX(6px);
   pointer-events: none;
   transition:
     opacity var(--dur-1) var(--ease-swift),
     transform var(--dur-1) var(--ease-swift);
+}
+.comparisonTrack__actions [data-action="remove"] {
+  margin-left: 6px;
+}
+.comparisonTrack__actions [data-action="remove"]:hover {
+  border-color: var(--signal-red) !important;
+  color: var(--signal-red) !important;
+  box-shadow: 0 0 0 1px rgba(207, 92, 92, 0.34) !important;
 }
 .comparisonTrack:hover .comparisonTrack__actions,
 .comparisonTrack__name:focus-visible + .comparisonTrack__actions,
@@ -164,7 +182,7 @@
   pointer-events: auto;
   transform: none;
 }
-:where(
+button:where(
     .comparisonApp
       button:not(.workspacePane__tab):not(.lmStage__swapBtn):not(
         .lmStage__srBtn
@@ -174,7 +192,9 @@
         .curveCorrectionOverlay__apply
       ):not(.comparisonThemePicker__card):not(.comparisonTransport__play):not(
         .levelMeter__weightingBtn
-      ):not(.onboardingTour__btn)
+      ):not(.onboardingTour__btn):not(.settingTab__navItem):not(
+        .settingTab__navAllBtn
+      ):not(.themeCard):not(.comparisonMonitorPanel__close)
   ) {
   width: auto;
   background: var(--surface-0);
@@ -188,9 +208,10 @@
     background var(--dur-1) var(--ease-swift),
     color var(--dur-1) var(--ease-swift),
     border-color var(--dur-1) var(--ease-swift),
-    box-shadow var(--dur-1) var(--ease-swift);
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
 }
-:where(
+button:where(
     .comparisonApp
       button:not(.workspacePane__tab):not(.lmStage__swapBtn):not(
         .lmStage__srBtn
@@ -200,11 +221,31 @@
         .curveCorrectionOverlay__apply
       ):not(.comparisonThemePicker__card):not(.comparisonTransport__play):not(
         .levelMeter__weightingBtn
-      ):not(.onboardingTour__btn)
+      ):not(.onboardingTour__btn):not(.settingTab__navItem):not(
+        .settingTab__navAllBtn
+      ):not(.themeCard):not(.comparisonMonitorPanel__close)
   ):hover {
   color: var(--text-primary);
   border-color: var(--accent);
   box-shadow: var(--accent-ring-subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:where(
+      .comparisonApp
+        button:not(.workspacePane__tab):not(.lmStage__swapBtn):not(
+          .lmStage__srBtn
+        ):not(.lmBand__srBtn):not(.lmBandDeck__reset):not(.earSeg__btn):not(
+          .curveCorrectionOverlay__drawerBtn
+        ):not(.curveCorrectionOverlay__hudBtn):not(
+          .curveCorrectionOverlay__apply
+        ):not(.comparisonThemePicker__card):not(.comparisonTransport__play):not(
+          .levelMeter__weightingBtn
+        ):not(.onboardingTour__btn):not(.settingTab__navItem):not(
+          .settingTab__navAllBtn
+        ):not(.themeCard):not(.comparisonMonitorPanel__close)
+    ):active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 .comparisonTracks {
   flex-wrap: nowrap;
@@ -217,12 +258,16 @@
   display: flex;
   justify-content: space-between;
   color: var(--text-faint);
+  font-family: var(--font-mono);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   padding-top: 5px;
 }
 .comparisonFigure__frequencies {
   color: var(--text-faint);
+  font-family: var(--font-mono);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   padding-bottom: 5px;
 }
 :where(
@@ -452,11 +497,11 @@
   border: 1px solid var(--edge-line-strong);
   border-radius: var(--r-2);
   box-shadow: var(--shadow-popover);
-  opacity: 0;
-  transform: translateY(calc(100% - 18px));
+  opacity: 0.34;
+  transform: translateY(calc(100% - 14px));
   transition:
-    opacity var(--dur-2) var(--ease-swift),
-    transform var(--dur-2) var(--ease-swift);
+    opacity var(--dur-2) var(--ease-spring-out),
+    transform var(--dur-2) var(--ease-spring-out);
   background: var(--floating-bg);
   background-image: radial-gradient(
     circle,
@@ -825,27 +870,82 @@
   box-sizing: border-box;
   padding: 12px;
   overflow-y: auto;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-3);
+  border: 1px solid var(--edge-line-strong);
+  border-radius: var(--r-2);
   background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
-  box-shadow:
-    var(--shadow-popover),
-    inset 0 1px 0 var(--edge-hi);
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+  transition:
+    opacity var(--dur-2) var(--ease-spring-out),
+    transform var(--dur-2) var(--ease-spring-out),
+    display var(--dur-2) allow-discrete;
+}
+.comparisonMonitorPanel--open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+@starting-style {
+  .comparisonMonitorPanel--open {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 .comparisonMonitorPanel[hidden] {
   display: none;
+  pointer-events: none;
 }
 .comparisonMonitorPanel header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 10px;
 }
 .comparisonMonitorPanel h2 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.comparisonMonitorPanel .comparisonMonitorPanel__close,
+.comparisonMonitorPanel [data-close-monitor] {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+.comparisonMonitorPanel .comparisonMonitorPanel__close:hover,
+.comparisonMonitorPanel [data-close-monitor]:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .comparisonMonitorPanel .comparisonMonitorPanel__close:active,
+  .comparisonMonitorPanel [data-close-monitor]:active {
+    transform: scale(0.94);
+  }
 }
 .comparisonMonitorPanel .liveMonitoringBar {
   flex-direction: column;
@@ -856,9 +956,13 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .comparisonTrack,
+  .comparisonTrack__actions,
   .comparisonTrack__active span,
   .comparisonTrack__icon path,
-  .comparisonFigure {
+  .comparisonFigure,
+  .comparisonTransport,
+  .comparisonTransport::after,
+  .comparisonMonitorPanel {
     transition: none;
   }
 }
@@ -1074,6 +1178,7 @@
   padding: 3px 6px;
   font-family: var(--font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
@@ -1105,56 +1210,255 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-/* Compare Settings studio theme picker */
-.comparisonThemePicker {
-  position: relative;
-  overflow: hidden;
+/* Compare Settings sidebar workspace (matches Single-File SettingTab) */
+.comparisonApp .settingsOverlay .comparisonSettings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--edge-line);
+  border-radius: 0;
+  background: var(--surface-0);
 }
-.comparisonThemePicker__grid {
+.comparisonApp .settingsOverlay .comparisonSettings button {
+  width: auto;
+  margin-left: auto;
+}
+.comparisonAdvancedSettings {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.compareSettings {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 6px;
+  grid-template-columns: 180px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 auto;
 }
-.comparisonThemePicker__card {
+.compareSettings__nav {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 10px;
+  border-right: 1px solid var(--edge-line);
+  background: var(--surface-0);
+}
+.compareSettings__main {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.compareSettings[data-compare-section="stft"]
+  .compareSettings__section:not([data-section-panel="stft"]),
+.compareSettings[data-compare-section="view"]
+  .compareSettings__section:not([data-section-panel="view"]),
+.compareSettings[data-compare-section="appearance"]
+  .compareSettings__section:not([data-section-panel="appearance"]) {
+  display: none;
+}
+.compareSettings__section {
+  animation: earSettingsSectionEnter var(--dur-1) var(--ease-swift) both;
+}
+.compareSettings__headToggles {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
+  gap: 6px;
+}
+.compareSettings__togglePill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
-  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
   cursor: pointer;
-  text-align: left;
+  user-select: none;
   transition:
     border-color var(--dur-1) var(--ease-swift),
     box-shadow var(--dur-1) var(--ease-swift),
     color var(--dur-1) var(--ease-swift);
 }
-.comparisonThemePicker__card:hover {
-  color: var(--text-primary);
-  border-color: var(--edge-line-strong);
+.compareSettings__togglePill input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
-.comparisonThemePicker__card[aria-pressed="true"] {
-  color: var(--text-primary);
+.compareSettings__toggleDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  border: 1px solid var(--edge-line-strong);
+  background: transparent;
+}
+.compareSettings__togglePill:has(input:checked) {
+  color: var(--accent-strong);
   border-color: var(--accent);
   box-shadow: var(--accent-ring-subtle);
 }
-.comparisonThemePicker__swatch {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 10px;
-  border-radius: 2px;
-  background: var(--swatch-accent);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--swatch-accent) 55%, transparent);
+.compareSettings__togglePill:has(input:checked) .compareSettings__toggleDot {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.72);
 }
-.comparisonThemePicker__label {
+.compareSettings__stftVisual {
+  margin: 0 0 10px;
+}
+.compareSettings__stftBody[hidden],
+.compareSettings__hybridWrap[hidden],
+[data-wave-body][hidden] {
+  display: none !important;
+}
+.compareSettings__stftBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.compareSettings__segGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 12px;
+}
+.compareSettings__segGroup,
+.compareSettings__windowRow {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.compareSettings__fieldLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.compareSettings__srSelect {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+.compareSettings__windowControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.compareSettings__selectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.compareSettings__select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 26px;
+  padding: 0 22px 0 8px;
+  color: var(--text-secondary);
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.compareSettings__chevron {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+  color: var(--text-faint);
+}
+.compareSettings__numGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+.compareSettings__fieldRow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 4px !important;
+}
+.compareSettings__fieldRow .panelRow__field {
+  width: 100%;
+  box-sizing: border-box;
+}
+.compareSettings__colorScale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+.compareSettings__colorScale canvas {
+  flex: 1 1 80px;
+  min-width: 0;
+  width: 100%;
+  height: 12px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+}
+.compareSettings__colorRange {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .compareSettings {
+    grid-template-columns: 1fr;
+  }
+  .compareSettings__nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--edge-line);
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+/* Ensure settings buttons inside Compare Settings never stretch to 100% */
+.compareSettings .settingTab__navItem,
+.compareSettings .settingTab__navAllBtn,
+.compareSettings .themeCard {
+  width: 100%;
+}
+.compareSettings .earSeg__btn {
+  width: auto;
+}
+/* Subtle pane settle animation for Compare deck children */
+.comparisonDeck > * {
+  animation: earPaneEnter var(--dur-1) var(--ease-swift) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .compareSettings__section,
+  .comparisonDeck > * {
+    animation: none;
+  }
 }
 .comparisonLoudnessSummary {
   overflow: hidden;

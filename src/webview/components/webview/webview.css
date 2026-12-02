@@ -81,6 +81,15 @@ body > #root {
   cursor: default;
   z-index: 2;
   overflow: visible;
+  transition:
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.settingsDock__fab:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 /* ── Full-viewport pixel-wave water-level loader (slow-load only) + ripple host */
@@ -102,7 +111,13 @@ body > #root {
   background: rgba(7, 8, 8, 0.92);
   pointer-events: auto;
   opacity: 1;
-  transition: opacity 180ms var(--ease-swift);
+  transition: opacity var(--dur-2) var(--ease-swift);
+}
+
+@starting-style {
+  .viewportLoader {
+    opacity: 0;
+  }
 }
 
 .viewportLoader[hidden] {
@@ -182,6 +197,7 @@ body > #root {
   height: 52px;
   pointer-events: none;
   z-index: 0;
+  transition: opacity var(--dur-1) var(--ease-swift);
 }
 
 .settingsDock__fabRingSvg--hidden {

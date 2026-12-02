@@ -232,7 +232,7 @@ export default class KeyboardShortcutsOverlayComponent extends Component {
     this._hideTimer = setTimeout(() => {
       this._hideTimer = undefined;
       this._overlay.setAttribute("hidden", "");
-    }, 150);
+    }, 220);
   }
 
   override dispose() {

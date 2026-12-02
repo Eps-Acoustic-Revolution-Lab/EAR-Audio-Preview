@@ -8,6 +8,7 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  transition: display var(--dur-1) allow-discrete;
 }
 
 .settingsOverlay[hidden] {
@@ -20,7 +21,7 @@
   background: var(--backdrop-dim);
   pointer-events: auto;
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-2) var(--ease-swift);
 }
 
 .settingsOverlay--open .settingsOverlay__backdrop {
@@ -36,7 +37,7 @@
   max-height: 86vh;
   background: rgba(10, 11, 11, 0.94);
   backdrop-filter: blur(14px);
-  border: 1px solid #262b29;
+  border: 1px solid var(--edge-line-strong);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-modal);
   pointer-events: auto;
@@ -47,8 +48,8 @@
   opacity: 0;
   transform: translateY(6px) scale(0.985);
   transition:
-    opacity 150ms var(--ease-swift),
-    transform 150ms var(--ease-swift);
+    opacity var(--dur-2) var(--ease-spring-out),
+    transform var(--dur-2) var(--ease-spring-out);
 }
 
 .settingsOverlay--animating.settingsOverlay--open .settingsOverlay__dialog {

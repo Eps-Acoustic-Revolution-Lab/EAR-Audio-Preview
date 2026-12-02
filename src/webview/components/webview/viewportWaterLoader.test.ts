@@ -105,7 +105,7 @@ describe("ViewportWaterLoader", () => {
       expect(overlay.classList.contains("viewportLoader--exiting")).toBe(true);
       expect(rippleHost.querySelector(".earPixelRipple")).not.toBeNull();
 
-      jest.advanceTimersByTime(220);
+      jest.advanceTimersByTime(240);
       expect(overlay.hasAttribute("hidden")).toBe(true);
       expect(overlay.classList.contains("viewportLoader--exiting")).toBe(false);
       loader.dispose();

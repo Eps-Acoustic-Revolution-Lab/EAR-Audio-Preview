@@ -56,6 +56,10 @@ import {
   PIXEL_ICON_SLIDERS,
   pixelIconSvg,
 } from "../utils/pixelIcons";
+import {
+  FilterResponseVisual,
+  type FilterResponseController,
+} from "../components/playerSettings/playerSettingsVisuals";
 import { ComparisonTransport } from "./comparisonTransport";
 import { ComparisonAnalysisClient } from "./analysisClient";
 import {
@@ -146,6 +150,7 @@ export class ComparisonApp {
   private _settingsRevision = 0;
   private _visualRevision = 0;
   private _liveView: ComparisonLiveView | null = null;
+  private _exportFilterVisual: FilterResponseVisual | null = null;
   private _comparisonSettings: ComparisonSettings;
   private _shortcuts: KeyboardShortcutsOverlayComponent;
   private _settingsOverlay: SettingsOverlayComponent;
@@ -252,6 +257,7 @@ export class ComparisonApp {
       .join(
         "",
       )}</div><button data-add class="workspaceChrome__settingsBtn" aria-label="Add audio" title="Add audio">${pixelIconSvg(PIXEL_ICON_PLUS, "workspaceChrome__settingsIcon", 14)}</button><button class="workspaceChrome__settingsBtn js-openSettings" aria-label="Pane settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">${pixelIconSvg(PIXEL_ICON_SLIDERS, "workspaceChrome__settingsIcon", 15)}</button></nav><div class="comparisonSettings"><label>Window <input data-window type="number" min="10" max="320" step="10" value="80">ms</label><label>Hop <input data-hop type="number" min="5" max="200" step="5" value="20">ms</label><label>Spectrum weighting <select data-weight><option value="none">None</option><option value="a">A-weighted</option></select></label><label>Tilt <input data-tilt type="number" min="-12" max="12" step="0.5" value="0">dB/oct</label><button data-reset>Reset view</button></div></header><div class="comparisonStatus" role="status" aria-live="polite" data-status>Loading audio…</div><section class="comparisonWave" data-waves></section><main class="comparisonDeck" data-deck></main><div class="comparisonTransport"><button class="comparisonTransport__play" data-play data-playing="false" aria-label="Play comparison">${pixelIconSvg(PIXEL_ICON_PLAY, "comparisonTransport__playIcon", 12)}<span>Play</span></button><input class="comparisonTransport__slider" data-seek aria-label="Global playback position" type="range" min="0" max="0" step="0.001" value="0" style="--ear-slider-pct: 0%"><label class="comparisonTime"><input data-time-input type="number" min="0" max="0" step="0.01" value="0.00" aria-label="Playback time in seconds"><span data-time>/ 0.00 s</span></label><label class="comparisonLoop"><input type="checkbox" data-loop><span class="comparisonLoop__dot" aria-hidden="true"></span><span>Loop</span></label><label class="comparisonVolume"><span class="comparisonVolume__label">Vol</span><input class="comparisonTransport__slider" data-volume title="Double-click to reset to 100%" aria-label="Master volume" type="range" min="0" max="120" value="100" style="--ear-slider-pct: 83.3%"></label><button class="workspaceChrome__settingsBtn comparisonTransport__monitorBtn" data-open-monitor aria-label="Open monitor" aria-haspopup="dialog" aria-expanded="false" title="Monitor">Monitor</button><span class="comparisonMeter"><span class="comparisonMeter__bars" aria-hidden="true"><i data-meter-left></i><i data-meter-right></i></span><span data-meter>−∞ dBFS</span></span></div><div id="comparisonSettingsOverlayMount"></div>`;
+    this.bindMenu(this.element("[data-waves]"), false);
     this._alignment = new ComparisonAlignment(
       this._root,
       this.session,
@@ -921,6 +927,8 @@ export class ComparisonApp {
     this._stft.beginRender();
     this._liveView?.dispose();
     this._liveView = null;
+    this._exportFilterVisual?.dispose();
+    this._exportFilterVisual = null;
     const root = this.element("[data-deck]");
     const structure = JSON.stringify([
       this.session.stftLayout,
@@ -1253,66 +1261,218 @@ export class ComparisonApp {
   }
   private renderExport(root: HTMLElement): void {
     const controls = document.createElement("div");
-    controls.className = "comparisonExport";
-    controls.innerHTML = `<label>Start <input data-start type="number" min="0" step="0.001" value="${this.session.selection.start}"></label><label>End <input data-end type="number" min="0" step="0.001" value="${this.session.selection.end}"></label><button data-select-all>Select all</button><label>Channels <select data-channels><option value="as_is">Stereo mix</option><option value="mono_mix">Mono mix</option><option value="mono_left">Left only</option><option value="mono_right">Right only</option></select></label><label><input data-sync type="checkbox">Sync playback filters</label><label>HPF <input data-export-hpf type="number" min="0" value="0">Hz</label><label>LPF <input data-export-lpf type="number" min="0" value="0">Hz</label><button data-export>Export mix WAV…</button>`;
-    controls.querySelector<HTMLSelectElement>("[data-channels]").value =
-      this._exportSettings.channelMode;
-    controls.querySelector<HTMLInputElement>("[data-sync]").checked =
-      this._exportSettings.sync;
-    controls.querySelector<HTMLInputElement>("[data-export-hpf]").value =
-      String(this._exportSettings.hpf);
-    controls.querySelector<HTMLInputElement>("[data-export-lpf]").value =
-      String(this._exportSettings.lpf);
+    controls.className = "comparisonExport editExport__deck";
+    controls.innerHTML = `
+      <section class="panelCard editExport__card editExport__card--filters">
+        <div class="panelCard__head">
+          <h3 class="panelCard__title">Filters &amp; Routing</h3>
+          <label class="editExport__syncPill" title="Follow playback HPF/LPF settings">
+            <input data-sync type="checkbox">
+            <span class="editExport__syncDot" aria-hidden="true"></span>
+            <span>Sync Playback</span>
+          </label>
+        </div>
+        <div class="panelVisual editExport__filterVisual">
+          <canvas class="panelVisual__canvas js-compareExport-filterCanvas" width="520" height="114"></canvas>
+          <span class="panelVisual__hint">Drag cutoff handles · click HPF / LPF chips to toggle</span>
+        </div>
+        <div class="editExport__filterNums">
+          <label class="editExport__filterField">
+            <span>HPF</span>
+            <span class="panelRow__field"><input data-export-hpf type="number" min="0" step="10" value="0"><span class="panelRow__suffix">Hz</span></span>
+          </label>
+          <label class="editExport__filterField">
+            <span>LPF</span>
+            <span class="panelRow__field"><input data-export-lpf type="number" min="0" step="10" value="0"><span class="panelRow__suffix">Hz</span></span>
+          </label>
+        </div>
+        <div class="editExport__subRow">
+          <span class="editExport__subLabel">Channels</span>
+          <div class="earSeg" role="group" aria-label="Export channels">
+            <button type="button" class="earSeg__btn" data-ch-pill="as_is" aria-pressed="false">Stereo mix</button>
+            <button type="button" class="earSeg__btn" data-ch-pill="mono_mix" aria-pressed="false">Mono mix</button>
+            <button type="button" class="earSeg__btn" data-ch-pill="mono_left" aria-pressed="false">L only</button>
+            <button type="button" class="earSeg__btn" data-ch-pill="mono_right" aria-pressed="false">R only</button>
+          </div>
+          <select class="compareSettings__srSelect" data-channels tabindex="-1" aria-label="Channels">
+            <option value="as_is">Stereo mix</option>
+            <option value="mono_mix">Mono mix</option>
+            <option value="mono_left">Left only</option>
+            <option value="mono_right">Right only</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="panelCard editExport__card editExport__card--region">
+        <div class="panelCard__head">
+          <h3 class="panelCard__title">Region</h3>
+          <button type="button" class="earEqPill comparisonExport__selectAll" data-select-all>Select all</button>
+        </div>
+        <div class="editExport__rangeRow">
+          <span class="panelRow__field"><input data-start type="number" min="0" step="0.001" value="${this.session.selection.start}" aria-label="Start"><span class="panelRow__suffix">s</span></span>
+          <span class="editExport__rangeSep" aria-hidden="true">–</span>
+          <span class="panelRow__field"><input data-end type="number" min="0" step="0.001" value="${this.session.selection.end}" aria-label="End"><span class="panelRow__suffix">s</span></span>
+        </div>
+      </section>
+
+      <section class="panelCard editExport__card editExport__card--export">
+        <div class="panelCard__head">
+          <h3 class="panelCard__title">Export Mix WAV</h3>
+          <button type="button" class="panelAction editExport__exportBtn comparisonExport__exportBtn" data-export>Export mix WAV…</button>
+        </div>
+        <div class="comparisonExport__formatSlot"></div>
+      </section>
+    `;
+
+    const chSelect =
+      controls.querySelector<HTMLSelectElement>("[data-channels]")!;
+    const syncInput = controls.querySelector<HTMLInputElement>("[data-sync]")!;
+    const hpfInput =
+      controls.querySelector<HTMLInputElement>("[data-export-hpf]")!;
+    const lpfInput =
+      controls.querySelector<HTMLInputElement>("[data-export-lpf]")!;
+    const chPills = Array.from(
+      controls.querySelectorAll<HTMLButtonElement>("[data-ch-pill]"),
+    );
+
+    chSelect.value = this._exportSettings.channelMode;
+    syncInput.checked = this._exportSettings.sync;
+    hpfInput.value = String(this._exportSettings.hpf);
+    lpfInput.value = String(this._exportSettings.lpf);
+
+    const syncUi = () => {
+      for (const btn of chPills) {
+        btn.setAttribute(
+          "aria-pressed",
+          btn.dataset.chPill === chSelect.value ? "true" : "false",
+        );
+      }
+      hpfInput.disabled = syncInput.checked;
+      lpfInput.disabled = syncInput.checked;
+      this._exportFilterVisual?.draw();
+    };
+
+    for (const btn of chPills) {
+      btn.onclick = () => {
+        chSelect.value = btn.dataset.chPill ?? "as_is";
+        chSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    }
+
     for (const key of ["channels", "sync", "export-hpf", "export-lpf"]) {
-      controls.querySelector<HTMLInputElement>(`[data-${key}]`).onchange =
+      controls.querySelector<HTMLInputElement>(`[data-${key}]`)!.onchange =
         () => {
           this._exportSettings = {
-            channelMode: controls.querySelector<HTMLSelectElement>(
-              "[data-channels]",
-            ).value as ExportChannelMode,
-            sync: controls.querySelector<HTMLInputElement>("[data-sync]")
-              .checked,
-            hpf:
-              Number(
-                controls.querySelector<HTMLInputElement>("[data-export-hpf]")
-                  .value,
-              ) || 0,
-            lpf:
-              Number(
-                controls.querySelector<HTMLInputElement>("[data-export-lpf]")
-                  .value,
-              ) || 0,
+            channelMode: chSelect.value as ExportChannelMode,
+            sync: syncInput.checked,
+            hpf: Number(hpfInput.value) || 0,
+            lpf: Number(lpfInput.value) || 0,
           };
+          syncUi();
         };
     }
-    controls.prepend(this._format.element);
+
+    controls
+      .querySelector(".comparisonExport__formatSlot")
+      ?.append(this._format.element);
     root.append(controls);
-    for (const key of ["start", "end"]) {
-      controls.querySelector<HTMLInputElement>(`[data-${key}]`).onchange = () =>
-        this.session.setSelection(
-          Number(
-            controls.querySelector<HTMLInputElement>("[data-start]").value,
-          ),
-          Number(controls.querySelector<HTMLInputElement>("[data-end]").value),
-        );
+
+    const filterCanvas = controls.querySelector<HTMLCanvasElement>(
+      ".js-compareExport-filterCanvas",
+    );
+    if (filterCanvas) {
+      const effectiveRate = () => {
+        const chosen = this._format.value.sampleRate;
+        if (chosen && chosen > 0) {
+          return chosen;
+        }
+        const sourceTracks = this.session.audibleTracks.length
+          ? this.session.audibleTracks
+          : this.session.activeTracks;
+        return Math.max(8000, ...sourceTracks.map((t) => t.buffer.sampleRate));
+      };
+      const controller: FilterResponseController = {
+        getState: () => {
+          const synced = this._exportSettings.sync;
+          const rate = effectiveRate();
+          const maxCut = Math.max(1000, Math.floor(rate * 0.49));
+          const rawHpf = synced
+            ? this.transport.hpfHz
+            : this._exportSettings.hpf;
+          const rawLpf = synced
+            ? this.transport.lpfHz
+            : this._exportSettings.lpf;
+          const hpf = rawHpf > 0 ? Math.min(maxCut, rawHpf) : 0;
+          const lpf = rawLpf > 0 ? Math.min(maxCut, rawLpf) : 0;
+          return {
+            enableHpf: hpf > 0,
+            hpfFrequency: hpf > 0 ? hpf : Math.min(80, maxCut),
+            enableLpf: lpf > 0,
+            lpfFrequency: lpf > 0 ? lpf : Math.min(12000, maxCut),
+            maxFreqHz: maxCut,
+            locked: synced,
+            lockLabel: "SYNCED TO PLAYBACK",
+          };
+        },
+        setHpfFrequency: (hz: number) => {
+          const clamped = Math.min(
+            Math.max(1000, Math.floor(effectiveRate() * 0.49)),
+            hz,
+          );
+          this._exportSettings = { ...this._exportSettings, hpf: clamped };
+          hpfInput.value = String(clamped);
+        },
+        setLpfFrequency: (hz: number) => {
+          const clamped = Math.min(
+            Math.max(1000, Math.floor(effectiveRate() * 0.49)),
+            hz,
+          );
+          this._exportSettings = { ...this._exportSettings, lpf: clamped };
+          lpfInput.value = String(clamped);
+        },
+        toggleHpf: () => {
+          const next = this._exportSettings.hpf > 0 ? 0 : 80;
+          this._exportSettings = { ...this._exportSettings, hpf: next };
+          hpfInput.value = String(next);
+        },
+        toggleLpf: () => {
+          const maxCut = Math.max(1000, Math.floor(effectiveRate() * 0.49));
+          const next =
+            this._exportSettings.lpf > 0 ? 0 : Math.min(10000, maxCut);
+          this._exportSettings = { ...this._exportSettings, lpf: next };
+          lpfInput.value = String(next);
+        },
+        subscribe: (redraw: () => void) => {
+          this._format.element.addEventListener("change", redraw);
+          return () =>
+            this._format.element.removeEventListener("change", redraw);
+        },
+      };
+      this._exportFilterVisual = new FilterResponseVisual(
+        filterCanvas,
+        controller,
+      );
     }
-    controls.querySelector<HTMLButtonElement>("[data-select-all]").onclick =
+
+    for (const key of ["start", "end"]) {
+      controls.querySelector<HTMLInputElement>(`[data-${key}]`)!.onchange =
+        () =>
+          this.session.setSelection(
+            Number(
+              controls.querySelector<HTMLInputElement>("[data-start]")!.value,
+            ),
+            Number(
+              controls.querySelector<HTMLInputElement>("[data-end]")!.value,
+            ),
+          );
+    }
+    controls.querySelector<HTMLButtonElement>("[data-select-all]")!.onclick =
       () => this.session.setSelection(0, this.session.duration);
-    controls.querySelector<HTMLButtonElement>("[data-export]").onclick = () =>
+    controls.querySelector<HTMLButtonElement>("[data-export]")!.onclick = () =>
       void this.exportMix(controls);
-    controls.querySelector<HTMLButtonElement>("[data-export]").disabled =
+    controls.querySelector<HTMLButtonElement>("[data-export]")!.disabled =
       this._busyExport || !this.session.audibleTracks.length;
-    const hint = document.createElement("p");
-    hint.textContent =
-      "Exports active, unmuted sources. Mono is center-panned at −3.01 dB per channel. RMS matching gains are included. Master volume is excluded; headphone EQ is optional.";
-    root.append(hint);
-    // This is the same waveform strip as the overview, not a second implementation.
-    const waves = document.createElement("div");
-    waves.className = "comparisonWave";
-    waves.dataset.editWaves = "true";
-    root.append(waves);
-    this.renderWaves(waves);
-    this.bindMenu(waves, false);
+    syncUi();
     this.updateSelection();
   }
   private async exportMix(controls: HTMLElement): Promise<void> {
@@ -1320,31 +1480,32 @@ export class ComparisonApp {
       return;
     }
     this._busyExport = true;
-    const button = controls.querySelector<HTMLButtonElement>("[data-export]");
+    const scope =
+      controls.closest<HTMLElement>(".comparisonExport") ?? controls;
+    const button = scope.querySelector<HTMLButtonElement>("[data-export]")!;
     button.disabled = true;
     try {
       const tracks = [...this.session.audibleTracks];
       const { start, end } = this.session.selection;
       const format = {
         ...this._format.value,
-        channelMode: controls.querySelector<HTMLSelectElement>(
-          "[data-channels]",
-        ).value as ExportChannelMode,
+        channelMode: scope.querySelector<HTMLSelectElement>("[data-channels]")!
+          .value as ExportChannelMode,
       };
       const rate =
         format.sampleRate ??
         Math.max(...tracks.map((track) => track.buffer.sampleRate));
       const sync =
-        controls.querySelector<HTMLInputElement>("[data-sync]").checked;
+        scope.querySelector<HTMLInputElement>("[data-sync]")!.checked;
       const hpf = sync
         ? this.transport.hpfHz
         : Number(
-            controls.querySelector<HTMLInputElement>("[data-export-hpf]").value,
+            scope.querySelector<HTMLInputElement>("[data-export-hpf]")!.value,
           );
       const lpf = sync
         ? this.transport.lpfHz
         : Number(
-            controls.querySelector<HTMLInputElement>("[data-export-lpf]").value,
+            scope.querySelector<HTMLInputElement>("[data-export-lpf]")!.value,
           );
       this.status("Rendering selected mix…");
       const eq = this._format.applyHeadphoneEq
@@ -2110,6 +2271,8 @@ export class ComparisonApp {
     this._monitor.dispose();
     this._measurementDialog?.remove();
     this._headphoneEq.dispose();
+    this._exportFilterVisual?.dispose();
+    this._exportFilterVisual = null;
     this._liveView?.dispose();
     this._liveView = null;
     this._stft.clear();

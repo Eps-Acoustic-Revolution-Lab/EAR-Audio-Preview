@@ -39,10 +39,6 @@
   --ear-eq-toggle-inactive: #8e9892;
   --ear-eq-toggle-active: #eef4f0;
 
-  --ear-eq-motion-fast: 0.16s;
-  --ear-eq-motion-medium: 0.24s;
-  --ear-eq-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-
   /* WCAG AA+ calibrated foregrounds on #0b0c0c */
   --text-primary: #eaeff0;
   --text-secondary: #a4afa9;
@@ -110,10 +106,14 @@
   --r-4: 4px;
   --r-full: 9999px;
 
-  --dur-1: 120ms;
-  --dur-2: 200ms;
-  --dur-3: 280ms;
+  /* Unified Apple-calibrated motion system */
+  --dur-press: 90ms;
+  --dur-1: 140ms;
+  --dur-2: 220ms;
+  --dur-3: 320ms;
   --ease-swift: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
@@ -337,7 +337,9 @@ button.earEqSegment__option:focus {
 }
 
 .earSeg__btn--active,
-.earSeg__btn--active:hover {
+.earSeg__btn--active:hover,
+.earSeg__btn[aria-pressed="true"],
+.earSeg__btn[aria-pressed="true"]:hover {
   background: #090b0a;
   border-color: var(--accent);
   box-shadow: var(--accent-ring-subtle);
@@ -350,7 +352,8 @@ button.earEqSegment__option:focus {
   opacity: 0.78;
 }
 
-.earSeg__btn--active .earSeg__icon {
+.earSeg__btn--active .earSeg__icon,
+.earSeg__btn[aria-pressed="true"] .earSeg__icon {
   opacity: 1;
   color: var(--accent-strong);
 }
@@ -370,9 +373,26 @@ button.earEqSegment__option:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0ms;
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+  }
+
   .earEqSlidingFocus,
   .workspaceChrome__focus {
     transition: none;
+  }
+}
+
+/* Tactile press micro-response across shared interactive pills & segments */
+@media (prefers-reduced-motion: no-preference) {
+  .earEqPill:active:not(:disabled),
+  .earEqToggle:active:not(:disabled),
+  .earEqSegment__option:active:not(:disabled),
+  .earSeg__btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
 }
 

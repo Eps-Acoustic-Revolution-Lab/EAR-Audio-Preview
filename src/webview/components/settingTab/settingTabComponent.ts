@@ -178,7 +178,7 @@ export default class SettingTab extends Component {
         const stftMount = document.getElementById("stftGraphMount");
         triggerPixelMatrixRipple(stftMount, {
           direction: "outward",
-          durationMs: 280,
+          durationMs: 360,
         });
       });
     }
@@ -261,7 +261,7 @@ export default class SettingTab extends Component {
         syncThemeCards();
         triggerPixelMatrixRipple(themePreviewStage, {
           direction: "outward",
-          durationMs: 260,
+          durationMs: 340,
         });
       });
     }
@@ -298,6 +298,7 @@ export default class SettingTab extends Component {
     if (scroll) {
       scroll.scrollTop = 0;
     }
+    this._syncFooterVisibility();
   }
 
   private _syncForActivePane(resetSection: boolean): void {
@@ -355,7 +356,10 @@ export default class SettingTab extends Component {
     if (!footer) {
       return;
     }
-    if (getActiveWorkspacePane() === "stft") {
+    const showForStft =
+      getActiveWorkspacePane() === "stft" &&
+      (this._activeSection === "view" || this._activeSection === "all");
+    if (showForStft) {
       footer.removeAttribute("hidden");
     } else {
       footer.setAttribute("hidden", "");

@@ -23,6 +23,10 @@ import {
   resolveExportSettings,
 } from "../../services/audioExportService";
 import { WavFormatControls, chooseOverload } from "./wavFormatControls";
+import {
+  FilterResponseVisual,
+  type FilterResponseController,
+} from "../playerSettings/playerSettingsVisuals";
 import EarEqSegmentedControl from "../../utils/earEqSegmentedControl";
 
 function formatTime(sec: number): string {
@@ -106,6 +110,7 @@ export default class EditExportComponent extends Component {
   private _hpfHzInput: HTMLInputElement;
   private _enableLpfInput: HTMLInputElement;
   private _lpfHzInput: HTMLInputElement;
+  private _filterVisual: FilterResponseVisual | null = null;
   private _selectionOverlay: HTMLDivElement | null = null;
   private _selectionBand: HTMLDivElement | null = null;
   private _channelSegment: EarEqSegmentedControl;
@@ -142,98 +147,75 @@ export default class EditExportComponent extends Component {
     root.innerHTML = `
       <div class="editExport">
         <div class="editExport__waveMount js-editExport-waveMount"></div>
-        <div class="editExport__panels">
-          <div class="panelGroup">
-            <h3 class="panelGroup__title">Region</h3>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">Start</span>
-                <div class="panelRow__control">
-                  <span class="panelRow__field"><input class="js-editExport-regionStart" type="text" inputmode="decimal"><span class="panelRow__suffix">s</span></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">End</span>
-                <div class="panelRow__control">
-                  <span class="panelRow__field"><input class="js-editExport-regionEnd" type="text" inputmode="decimal"><span class="panelRow__suffix">s</span></span>
-                  <span class="panelRow__value js-editExport-durationHint"></span>
-                </div>
-              </div>
-              <div class="panelRow panelRow--stacked">
-                <div class="editExport__pillRow">
-                  <button type="button" class="earEqPill js-editExport-setPlayhead">Set to playhead</button>
-                  <button type="button" class="earEqPill js-editExport-selectAll">Select all</button>
-                  <button type="button" class="earEqPill js-editExport-importAnalyzer">From analyzer</button>
-                </div>
-              </div>
+        <div class="editExport__deck">
+          <section class="panelCard editExport__card editExport__card--filters">
+            <div class="panelCard__head">
+              <h3 class="panelCard__title">Filters &amp; Routing</h3>
+              <label class="editExport__syncPill" title="Follow playback HPF/LPF settings">
+                <input class="js-editExport-syncFilters" type="checkbox">
+                <span class="editExport__syncDot" aria-hidden="true"></span>
+                <span>Sync Playback</span>
+              </label>
             </div>
-          </div>
+            <div class="panelVisual editExport__filterVisual">
+              <canvas class="panelVisual__canvas js-editExport-filterCanvas" width="520" height="114"></canvas>
+              <span class="panelVisual__hint">Drag cutoff handles · click HPF / LPF chips to toggle</span>
+            </div>
+            <div class="editExport__filterNums">
+              <label class="editExport__filterField">
+                <input class="js-editExport-enableHpf" type="checkbox" aria-label="Enable high-pass filter">
+                <span>HPF</span>
+                <span class="panelRow__field"><input class="js-editExport-hpfHz" type="number" min="10" step="10"><span class="panelRow__suffix">Hz</span></span>
+              </label>
+              <label class="editExport__filterField">
+                <input class="js-editExport-enableLpf" type="checkbox" aria-label="Enable low-pass filter">
+                <span>LPF</span>
+                <span class="panelRow__field"><input class="js-editExport-lpfHz" type="number" min="10" step="10"><span class="panelRow__suffix">Hz</span></span>
+              </label>
+              <span class="panelRow__hint js-editExport-syncFilterHint" hidden>Synced to playback</span>
+            </div>
+            <div class="editExport__subRow">
+              <span class="editExport__subLabel">Channels</span>
+              <div class="editExport__segmentSlot js-editExport-channelModes"></div>
+            </div>
+          </section>
 
-          <div class="panelGroup">
-            <h3 class="panelGroup__title">Channels</h3>
-            <div class="panelGroup__items">
-              <div class="panelRow panelRow--stacked">
-                <div class="editExport__segmentSlot js-editExport-channelModes"></div>
-              </div>
+          <section class="panelCard editExport__card editExport__card--region">
+            <div class="panelCard__head">
+              <h3 class="panelCard__title">Region &amp; Audition</h3>
+              <span class="panelRow__value js-editExport-durationHint"></span>
             </div>
-          </div>
+            <div class="editExport__rangeRow">
+              <span class="panelRow__field"><input class="js-editExport-regionStart" type="text" inputmode="decimal" aria-label="Region start"><span class="panelRow__suffix">s</span></span>
+              <span class="editExport__rangeSep" aria-hidden="true">–</span>
+              <span class="panelRow__field"><input class="js-editExport-regionEnd" type="text" inputmode="decimal" aria-label="Region end"><span class="panelRow__suffix">s</span></span>
+            </div>
+            <div class="editExport__pillRow">
+              <button type="button" class="earEqPill js-editExport-setPlayhead">Playhead</button>
+              <button type="button" class="earEqPill js-editExport-selectAll">All</button>
+              <button type="button" class="earEqPill js-editExport-importAnalyzer">From View</button>
+            </div>
+            <div class="editExport__subRow">
+              <span class="editExport__subLabel">Audition</span>
+              <div class="editExport__segmentSlot js-editExport-listenModes"></div>
+            </div>
+          </section>
 
-          <div class="panelGroup">
-            <h3 class="panelGroup__title">Filters</h3>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">High-pass</span>
-                <div class="panelRow__control">
-                  <input class="js-editExport-enableHpf" type="checkbox">
-                  <span class="panelRow__field"><input class="js-editExport-hpfHz" type="number" min="10" step="10"><span class="panelRow__suffix">Hz</span></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Low-pass</span>
-                <div class="panelRow__control">
-                  <input class="js-editExport-enableLpf" type="checkbox">
-                  <span class="panelRow__field"><input class="js-editExport-lpfHz" type="number" min="10" step="10"><span class="panelRow__suffix">Hz</span></span>
-                </div>
-              </div>
-              <div class="panelRow">
-                <span class="panelRow__label">Sync playback</span>
-                <div class="panelRow__control">
-                  <input class="js-editExport-syncFilters" type="checkbox">
-                </div>
-              </div>
-              <p class="panelRow__hint js-editExport-syncFilterHint" hidden>Using playback filter settings</p>
+          <section class="panelCard editExport__card editExport__card--export">
+            <div class="panelCard__head">
+              <h3 class="panelCard__title">Export WAV</h3>
+              <div class="editExport__status js-editExport-status" aria-live="polite"></div>
             </div>
-          </div>
-
-          <div class="panelGroup">
-            <h3 class="panelGroup__title">Listen</h3>
-            <div class="panelGroup__items">
-              <div class="panelRow panelRow--stacked">
-                <div class="editExport__segmentSlot js-editExport-listenModes"></div>
-                <p class="panelRow__hint">Dry loops the original selection; Processed loops the channel/filter chain. The headphone EQ export option applies to the saved WAV. Use Transport FAB play/pause.</p>
-              </div>
+            <div class="editExport__formatSlot js-editExport-formatSlot"></div>
+            <div class="editExport__exportBar">
+              <span class="panelRow__field editExport__filenameField">
+                <input class="js-editExport-filename" type="text" aria-label="Export filename">
+                <span class="panelRow__suffix">.wav</span>
+              </span>
+              <div class="editExport__segmentSlot editExport__destSlot js-editExport-destinations"></div>
+              <button type="button" class="panelAction editExport__exportBtn js-editExport-export">Export WAV</button>
             </div>
-          </div>
-
-          <div class="panelGroup">
-            <h3 class="panelGroup__title">Export</h3>
-            <div class="panelGroup__items">
-              <div class="panelRow">
-                <span class="panelRow__label">Filename</span>
-                <div class="panelRow__control">
-                  <span class="panelRow__field"><input class="js-editExport-filename" type="text"><span class="panelRow__suffix">.wav</span></span>
-                </div>
-              </div>
-              <div class="panelRow panelRow--stacked">
-                <div class="editExport__segmentSlot js-editExport-destinations"></div>
-                <p class="panelRow__hint">WAV export. Sample rate and encoding are configurable.</p>
-              </div>
-              <div class="panelRow panelRow--stacked">
-                <button type="button" class="panelAction editExport__exportBtn js-editExport-export">Export WAV</button>
-                <div class="editExport__status js-editExport-status" aria-live="polite"></div>
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     `;
@@ -275,7 +257,61 @@ export default class EditExportComponent extends Component {
     ) as HTMLInputElement;
 
     this._filenameInput.value = defaultExportFilename();
-    this._filenameInput.closest(".panelGroup").prepend(this._format.element);
+    root
+      .querySelector(".js-editExport-formatSlot")
+      ?.append(this._format.element);
+
+    const filterCanvas = root.querySelector<HTMLCanvasElement>(
+      ".js-editExport-filterCanvas",
+    );
+    if (filterCanvas) {
+      const controller: FilterResponseController = {
+        getState: () => {
+          const synced = this._editExportSettings.syncFiltersFromPlayer;
+          return {
+            enableHpf: synced
+              ? this._playerSettings.enableHpf
+              : this._editExportSettings.enableHpf,
+            hpfFrequency: synced
+              ? this._playerSettings.hpfFrequency
+              : this._editExportSettings.hpfHz,
+            enableLpf: synced
+              ? this._playerSettings.enableLpf
+              : this._editExportSettings.enableLpf,
+            lpfFrequency: synced
+              ? this._playerSettings.lpfFrequency
+              : this._editExportSettings.lpfHz,
+            maxFreqHz: Math.max(
+              1000,
+              Math.floor(this._audioBuffer.sampleRate / 2),
+            ),
+            locked: synced,
+            lockLabel: "SYNCED TO PLAYBACK",
+          };
+        },
+        setHpfFrequency: (hz: number) => {
+          this._editExportSettings.hpfHz = hz;
+          this._updateFilterControlsState();
+        },
+        setLpfFrequency: (hz: number) => {
+          this._editExportSettings.lpfHz = hz;
+          this._updateFilterControlsState();
+        },
+        toggleHpf: () => {
+          this._editExportSettings.enableHpf =
+            !this._editExportSettings.enableHpf;
+          this._updateFilterControlsState();
+        },
+        toggleLpf: () => {
+          this._editExportSettings.enableLpf =
+            !this._editExportSettings.enableLpf;
+          this._updateFilterControlsState();
+        },
+      };
+      this._filterVisual = this._register(
+        new FilterResponseVisual(filterCanvas, controller),
+      );
+    }
     const s = this._editExportSettings;
     const sourceChannels = this._audioBuffer.numberOfChannels;
     const channelModeOptions = isMultichannelSource(sourceChannels)
@@ -633,15 +669,19 @@ export default class EditExportComponent extends Component {
 
     this._addEventlistener(this._enableHpfInput, EventType.CHANGE, () => {
       this._editExportSettings.enableHpf = this._enableHpfInput.checked;
+      this._filterVisual?.draw();
     });
     this._addEventlistener(this._hpfHzInput, EventType.CHANGE, () => {
       this._editExportSettings.hpfHz = Number(this._hpfHzInput.value);
+      this._filterVisual?.draw();
     });
     this._addEventlistener(this._enableLpfInput, EventType.CHANGE, () => {
       this._editExportSettings.enableLpf = this._enableLpfInput.checked;
+      this._filterVisual?.draw();
     });
     this._addEventlistener(this._lpfHzInput, EventType.CHANGE, () => {
       this._editExportSettings.lpfHz = Number(this._lpfHzInput.value);
+      this._filterVisual?.draw();
     });
     this._addEventlistener(syncFilters, EventType.CHANGE, () => {
       this._editExportSettings.syncFiltersFromPlayer = syncFilters.checked;
@@ -735,6 +775,7 @@ export default class EditExportComponent extends Component {
     this._hpfHzInput.disabled = synced;
     this._enableLpfInput.disabled = synced;
     this._lpfHzInput.disabled = synced;
+    this._filterVisual?.draw();
   }
 
   private _syncUiFromSettings() {

@@ -7,10 +7,21 @@
   /* Never trap the pointer: every step lets the user try the real UI
      underneath the dim layer; only the step card itself is interactive. */
   pointer-events: none;
+  opacity: 1;
+  transition:
+    opacity var(--dur-2) var(--ease-swift),
+    display var(--dur-2) allow-discrete;
+}
+
+@starting-style {
+  .onboardingTour {
+    opacity: 0;
+  }
 }
 
 .onboardingTour[hidden] {
   display: none;
+  opacity: 0;
 }
 
 /* Spotlight: transparent window over the target; dark dim mask + crisp accent frame. */
@@ -165,6 +176,10 @@
 .onboardingTour__btn:hover {
   color: var(--text-primary);
   border-color: var(--edge-line-strong);
+}
+
+.onboardingTour__btn:active {
+  transform: scale(0.97);
 }
 
 .onboardingTour__btn:focus-visible {

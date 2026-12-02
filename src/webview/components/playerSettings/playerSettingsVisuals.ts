@@ -78,15 +78,79 @@ function registerResizeRedraw(
   return { dispose: () => ro.disconnect() };
 }
 
+export interface FilterResponseState {
+  enableHpf: boolean;
+  hpfFrequency: number;
+  enableLpf: boolean;
+  lpfFrequency: number;
+  maxFreqHz: number;
+  locked?: boolean;
+  lockLabel?: string;
+}
+
+export interface FilterResponseController {
+  getState(): FilterResponseState;
+  setHpfFrequency(hz: number): void;
+  setLpfFrequency(hz: number): void;
+  toggleHpf(): void;
+  toggleLpf(): void;
+  subscribe?(redraw: () => void): () => void;
+}
+
+function createServiceFilterController(
+  settings: PlayerSettingsService,
+  analyzeSettings: AnalyzeSettingsService,
+): FilterResponseController {
+  return {
+    getState: () => ({
+      enableHpf: settings.enableHpf,
+      hpfFrequency: settings.hpfFrequency,
+      enableLpf: settings.enableLpf,
+      lpfFrequency: settings.lpfFrequency,
+      maxFreqHz: Math.max(1000, Math.floor(analyzeSettings.sampleRate / 2)),
+      locked: settings.matchFilterFrequencyToSpectrogram,
+      lockLabel: "LOCKED TO SPECTROGRAM",
+    }),
+    setHpfFrequency: (hz: number) => {
+      settings.hpfFrequency = hz;
+    },
+    setLpfFrequency: (hz: number) => {
+      settings.lpfFrequency = hz;
+    },
+    toggleHpf: () => {
+      settings.enableHpf = !settings.enableHpf;
+    },
+    toggleLpf: () => {
+      settings.enableLpf = !settings.enableLpf;
+    },
+    subscribe: (redraw: () => void) => {
+      const events = [
+        EventType.PS_UPDATE_ENABLE_HPF,
+        EventType.PS_UPDATE_HPF_FREQUENCY,
+        EventType.PS_UPDATE_ENABLE_LPF,
+        EventType.PS_UPDATE_LPF_FREQUENCY,
+        EventType.PS_UPDATE_MATCH_FILTER_FREQUENCY_TO_SPECTROGRAM,
+      ];
+      for (const evt of events) {
+        settings.addEventListener(evt, redraw);
+      }
+      return () => {
+        for (const evt of events) {
+          settings.removeEventListener(evt, redraw);
+        }
+      };
+    },
+  };
+}
+
 /**
  * Interactive log-frequency HPF / LPF transfer curve canvas.
- * Dragging handles updates playerSettingsService cutoff frequencies; clicking
- * the HPF/LPF status chips toggles each filter directly.
+ * Works with either PlayerSettingsService + AnalyzeSettingsService (Settings)
+ * or a lightweight FilterResponseController (Single-File & Compare Edit/Export).
  */
 export class FilterResponseVisual extends Disposable {
   private _canvas: HTMLCanvasElement;
-  private _settings: PlayerSettingsService;
-  private _analyzeSettings: AnalyzeSettingsService;
+  private _controller: FilterResponseController;
   private _dragging: "hpf" | "lpf" | null = null;
   private _padL = 28;
   private _padR = 14;
@@ -95,13 +159,15 @@ export class FilterResponseVisual extends Disposable {
 
   constructor(
     canvas: HTMLCanvasElement,
-    settings: PlayerSettingsService,
-    analyzeSettings: AnalyzeSettingsService,
+    settingsOrController: PlayerSettingsService | FilterResponseController,
+    analyzeSettings?: AnalyzeSettingsService,
   ) {
     super();
     this._canvas = canvas;
-    this._settings = settings;
-    this._analyzeSettings = analyzeSettings;
+    this._controller =
+      "getState" in settingsOrController
+        ? settingsOrController
+        : createServiceFilterController(settingsOrController, analyzeSettings!);
 
     this._register(registerResizeRedraw(canvas, () => this.draw()));
 
@@ -122,17 +188,9 @@ export class FilterResponseVisual extends Disposable {
     });
 
     const redraw = () => this.draw();
-    for (const evt of [
-      EventType.PS_UPDATE_ENABLE_HPF,
-      EventType.PS_UPDATE_HPF_FREQUENCY,
-      EventType.PS_UPDATE_ENABLE_LPF,
-      EventType.PS_UPDATE_LPF_FREQUENCY,
-      EventType.PS_UPDATE_MATCH_FILTER_FREQUENCY_TO_SPECTROGRAM,
-    ]) {
-      settings.addEventListener(evt, redraw);
-      this._register({
-        dispose: () => settings.removeEventListener(evt, redraw),
-      });
+    if (this._controller.subscribe) {
+      const unsub = this._controller.subscribe(redraw);
+      this._register({ dispose: unsub });
     }
     window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
     this._register({
@@ -143,7 +201,7 @@ export class FilterResponseVisual extends Disposable {
   }
 
   private _maxFreq(): number {
-    return Math.max(1000, Math.floor(this._analyzeSettings.sampleRate / 2));
+    return Math.max(1000, Math.floor(this._controller.getState().maxFreqHz));
   }
 
   private _freqToX(freq: number, w: number): number {
@@ -162,34 +220,43 @@ export class FilterResponseVisual extends Disposable {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const w = rect.width || 480;
+    const st = this._controller.getState();
 
     // Top-left HPF chip & top-right LPF chip allow direct click-to-toggle
-    if (y <= 22 && x <= this._padL + 68) {
-      this._settings.enableHpf = !this._settings.enableHpf;
+    // (strictly inside the painted chip rect [2..17], above plotT=18 so narrow
+    // canvases never collide with dragging the cutoff handle on the curve).
+    if (y >= 2 && y <= 17 && x >= this._padL && x <= this._padL + 68) {
+      if (!st.locked) {
+        this._controller.toggleHpf();
+        this.draw();
+      }
       return;
     }
-    if (y <= 22 && x >= w - this._padR - 68) {
-      this._settings.enableLpf = !this._settings.enableLpf;
+    if (y >= 2 && y <= 17 && x >= w - this._padR - 68 && x <= w - this._padR) {
+      if (!st.locked) {
+        this._controller.toggleLpf();
+        this.draw();
+      }
       return;
     }
 
-    if (this._settings.matchFilterFrequencyToSpectrogram) {
+    if (st.locked) {
       return;
     }
 
-    const hpfX = this._freqToX(this._settings.hpfFrequency, w);
-    const lpfX = this._freqToX(this._settings.lpfFrequency, w);
+    const hpfX = this._freqToX(st.hpfFrequency, w);
+    const lpfX = this._freqToX(st.lpfFrequency, w);
     const distH = Math.abs(x - hpfX);
     const distL = Math.abs(x - lpfX);
     if (distH <= distL && distH <= 26) {
       this._dragging = "hpf";
-      if (!this._settings.enableHpf) {
-        this._settings.enableHpf = true;
+      if (!st.enableHpf) {
+        this._controller.toggleHpf();
       }
     } else if (distL <= 26) {
       this._dragging = "lpf";
-      if (!this._settings.enableLpf) {
-        this._settings.enableLpf = true;
+      if (!st.enableLpf) {
+        this._controller.toggleLpf();
       }
     } else {
       return;
@@ -231,10 +298,11 @@ export class FilterResponseVisual extends Disposable {
   private _applyDragX(x: number, w: number): void {
     const hz = this._xToFreq(x, w);
     if (this._dragging === "hpf") {
-      this._settings.hpfFrequency = hz;
+      this._controller.setHpfFrequency(hz);
     } else if (this._dragging === "lpf") {
-      this._settings.lpfFrequency = hz;
+      this._controller.setLpfFrequency(hz);
     }
+    this.draw();
   }
 
   public draw(): void {
@@ -301,10 +369,11 @@ export class FilterResponseVisual extends Disposable {
       ctx.fillText(`${db}`, plotL - 5, y);
     }
 
-    const hpfOn = this._settings.enableHpf;
-    const lpfOn = this._settings.enableLpf;
-    const fH = Math.max(MIN_FREQ_HZ, this._settings.hpfFrequency);
-    const fL = Math.max(MIN_FREQ_HZ, this._settings.lpfFrequency);
+    const st = this._controller.getState();
+    const hpfOn = st.enableHpf;
+    const lpfOn = st.enableLpf;
+    const fH = Math.max(MIN_FREQ_HZ, st.hpfFrequency);
+    const fL = Math.max(MIN_FREQ_HZ, st.lpfFrequency);
 
     // Combined 2nd-order Butterworth magnitude response (used for both curve & handles)
     const evalResponseDb = (f: number): number => {
@@ -421,9 +490,9 @@ export class FilterResponseVisual extends Disposable {
     drawTag(`HPF ${formatHzCompact(fH)}`, plotL, false, hpfOn);
     drawTag(`LPF ${formatHzCompact(fL)}`, plotR, true, lpfOn);
 
-    if (this._settings.matchFilterFrequencyToSpectrogram) {
-      const lockText = "LOCKED TO SPECTROGRAM";
-      const lw = 148;
+    if (st.locked) {
+      const lockText = st.lockLabel ?? "LOCKED TO SPECTROGRAM";
+      const lw = Math.max(148, lockText.length * 6.5 + 16);
       const lx = Math.round((plotL + plotR - lw) / 2);
       const ly = Math.round(zeroY - 21);
       ctx.fillStyle = theme.labelPlateBg;

@@ -13,7 +13,7 @@ import { getActiveUiTheme } from "./uiTheme";
 export interface PixelMatrixRippleOptions {
   /** Ripple travel direction: outward expands from origin, inward converges. */
   direction?: "outward" | "inward";
-  /** Duration in ms (default 440ms). */
+  /** Duration in ms (default 550ms — calibrated 80% glide speed). */
   durationMs?: number;
   /** Optional normalized origin [0..1] in container space (default center). */
   originX?: number;
@@ -182,8 +182,8 @@ export function triggerPixelMatrixRipple(
   const rawDuration = options.durationMs;
   const durationMs =
     typeof rawDuration === "number" && Number.isFinite(rawDuration)
-      ? Math.max(160, Math.min(4000, rawDuration))
-      : 440;
+      ? Math.max(200, Math.min(4800, rawDuration))
+      : 550;
   const rawOx =
     typeof options.originX === "number" && Number.isFinite(options.originX)
       ? options.originX

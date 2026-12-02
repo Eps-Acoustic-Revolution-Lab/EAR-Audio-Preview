@@ -28,6 +28,9 @@ export class ComparisonMonitor extends Component {
   private readonly _presetHost: EqPresetHostClient;
   private readonly _rpc: PageRpcClient;
   private _open = false;
+  private _closeTimer = 0;
+  private _openRaf1 = 0;
+  private _openRaf2 = 0;
 
   constructor(
     private readonly root: HTMLElement,
@@ -59,9 +62,14 @@ export class ComparisonMonitor extends Component {
     this._presetHost = new EqPresetHostClient(this._rpc);
     this._trigger = root.querySelector("[data-open-monitor]");
     const mount = document.createElement("div");
-    mount.innerHTML = `<section class="comparisonMonitorPanel" role="dialog" aria-label="Monitor" hidden><header><h2>Monitor</h2><button type="button" data-close-monitor aria-label="Close monitor">×</button></header><div id="comparisonMonitorMount"></div></section><div id="comparisonCurveMount"></div>`;
+    mount.innerHTML = `<section class="comparisonMonitorPanel" role="dialog" aria-label="Monitor" hidden><header><h2>Monitor</h2><button type="button" class="comparisonMonitorPanel__close" data-close-monitor aria-label="Close monitor">×</button></header><div id="comparisonMonitorMount"></div></section><div id="comparisonCurveMount"></div>`;
     root.append(mount);
-    this._register({ dispose: () => mount.remove() });
+    this._register({
+      dispose: () => {
+        this._cancelTransition();
+        mount.remove();
+      },
+    });
     this._panel = mount.querySelector(".comparisonMonitorPanel");
     const openCurve = () => {
       this.close(false);
@@ -126,12 +134,23 @@ export class ComparisonMonitor extends Component {
       if (this._open) {
         this.close();
       } else {
+        this._cancelTransition();
         this._open = true;
         this.root.dataset.monitorOpen = "true";
         this._panel.hidden = false;
+        this._panel.classList.remove("comparisonMonitorPanel--open");
         this._trigger.setAttribute("aria-expanded", "true");
         this.position();
         this._monitorBar.setActive(true);
+        this._openRaf1 = requestAnimationFrame(() => {
+          this._openRaf1 = 0;
+          this._openRaf2 = requestAnimationFrame(() => {
+            this._openRaf2 = 0;
+            if (this._open) {
+              this._panel.classList.add("comparisonMonitorPanel--open");
+            }
+          });
+        });
         this._panel.querySelector<HTMLButtonElement>(".js-lm-lr")?.focus();
       }
     });
@@ -179,10 +198,27 @@ export class ComparisonMonitor extends Component {
     this._panel.style.maxHeight = `${Math.max(80, window.innerHeight - bottom - 12)}px`;
   }
 
+  private _cancelTransition(): void {
+    if (this._closeTimer !== 0) {
+      window.clearTimeout(this._closeTimer);
+      this._closeTimer = 0;
+    }
+    if (this._openRaf1 !== 0) {
+      cancelAnimationFrame(this._openRaf1);
+      this._openRaf1 = 0;
+    }
+    if (this._openRaf2 !== 0) {
+      cancelAnimationFrame(this._openRaf2);
+      this._openRaf2 = 0;
+    }
+  }
+
   private close(restoreFocus = true): void {
+    this._cancelTransition();
     this._open = false;
     this._monitorBar.setActive(false);
     delete this.root.dataset.monitorOpen;
+    this._panel.classList.remove("comparisonMonitorPanel--open");
     this._panel.hidden = true;
     this._trigger.setAttribute("aria-expanded", "false");
     if (restoreFocus) {

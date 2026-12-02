@@ -274,14 +274,23 @@ export default class OnboardingTourComponent extends Component {
     const dots = this._card.querySelector(
       ".onboardingTour__dots",
     ) as HTMLElement;
-    dots.innerHTML = this._visible
-      .map(
-        (_, i) =>
-          `<span class="onboardingTour__dot${
-            i === this._idx ? " onboardingTour__dot--active" : ""
-          }"></span>`,
-      )
-      .join("");
+    if (dots.childElementCount !== this._visible.length) {
+      dots.innerHTML = this._visible
+        .map(
+          (_, i) =>
+            `<span class="onboardingTour__dot${
+              i === this._idx ? " onboardingTour__dot--active" : ""
+            }"></span>`,
+        )
+        .join("");
+    } else {
+      for (let i = 0; i < dots.children.length; i++) {
+        dots.children[i].classList.toggle(
+          "onboardingTour__dot--active",
+          i === this._idx,
+        );
+      }
+    }
 
     const back = this._root.querySelector(".js-tourBack") as HTMLButtonElement;
     back.style.visibility = this._idx === 0 ? "hidden" : "visible";

@@ -1,46 +1,70 @@
+@keyframes earMenuEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .earContextMenu {
   position: fixed;
   z-index: 2147483647;
   min-width: 176px;
   max-width: calc(100vw - 12px);
   padding: 5px;
-  border: 1px solid var(--hairline, #333);
-  border-radius: var(--r-3);
+  border: 1px solid var(--edge-line-strong);
+  border-radius: var(--r-2);
   color: var(--text-primary, #fff);
-  box-shadow:
-    var(--shadow-popover),
-    inset 0 1px 0 var(--edge-hi);
-  font: 12px var(--vscode-font-family, sans-serif);
+  box-shadow: var(--shadow-popover);
+  font: 12px var(--font-ui, sans-serif);
   text-align: left;
   background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
+  animation: earMenuEnter var(--dur-1) var(--ease-spring-out) both;
 }
+
 .earContextMenu button {
   display: block;
   width: 100%;
   padding: 7px 10px;
   border: 0;
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary, #aaa);
   text-align: left;
   font: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift);
 }
+
 .earContextMenu button:hover,
 .earContextMenu button:focus-visible {
   color: var(--text-primary, #fff);
-  background: var(--surface-4, #343438);
+  background: var(--surface-3, #191c1b);
   outline: none;
 }
+
 .earContextMenu button[aria-checked="true"] {
-  color: var(--text-primary, #fff);
+  color: var(--accent-strong, #fff);
 }
+
 .earContextMenu button:disabled {
   opacity: 0.45;
   cursor: default;
 }
+
 .earContextMenu__separator {
   margin: 4px 6px;
   border-top: 1px solid var(--hairline, #333);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .earContextMenu {
+    animation: none;
+  }
 }

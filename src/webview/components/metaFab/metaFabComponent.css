@@ -30,17 +30,17 @@
   pointer-events: auto;
   overflow: hidden;
   opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(8px) scale(0.985);
   transition:
-    opacity var(--dur-1) var(--ease-swift),
-    transform var(--dur-1) var(--ease-swift);
+    opacity var(--dur-2) var(--ease-spring-out),
+    transform var(--dur-2) var(--ease-spring-out);
   background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
 }
 
 .metaPopover--open .metaPopover__panel {
   opacity: 1;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
 }
 
 .metaPopover__header {

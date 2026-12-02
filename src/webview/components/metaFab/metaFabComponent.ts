@@ -77,7 +77,7 @@ export default class MetaFabComponent extends Component {
       if (!this._isOpen) {
         this._popover.hidden = true;
       }
-    }, 150);
+    }, 220);
   }
 
   private _open(): void {
@@ -87,7 +87,11 @@ export default class MetaFabComponent extends Component {
     this._isOpen = true;
     this._popover.hidden = false;
     requestAnimationFrame(() => {
-      this._popover.classList.add("metaPopover--open");
+      requestAnimationFrame(() => {
+        if (this._isOpen) {
+          this._popover.classList.add("metaPopover--open");
+        }
+      });
     });
     this._fab.setAttribute("aria-expanded", "true");
   }

@@ -283,6 +283,7 @@
   border-radius: 2px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.95);
   /* readout contrast without glow */
   background: var(--floating-bg);

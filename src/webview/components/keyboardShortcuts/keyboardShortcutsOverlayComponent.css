@@ -37,15 +37,20 @@
 
 .keyboardShortcutsOverlay--animating {
   opacity: 0;
-  transform: scale(0.97);
-  transition:
-    opacity 150ms var(--ease-swift),
-    transform 150ms var(--ease-swift);
+  transition: opacity var(--dur-2) var(--ease-swift);
+}
+
+.keyboardShortcutsOverlay--animating .keyboardShortcutsOverlay__dialog {
+  transform: translateY(6px) scale(0.985);
+  transition: transform var(--dur-2) var(--ease-spring-out);
 }
 
 .keyboardShortcutsOverlay--open {
   opacity: 1;
-  transform: scale(1);
+}
+
+.keyboardShortcutsOverlay--open .keyboardShortcutsOverlay__dialog {
+  transform: translateY(0) scale(1);
 }
 
 .keyboardShortcutsOverlay__title {

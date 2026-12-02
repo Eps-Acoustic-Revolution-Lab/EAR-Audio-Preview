@@ -1,11 +1,12 @@
 @import "../../styles/panelSurface.css";
 @import "../../styles/earEqTokens.css";
 
+/* Generous bottom clearance ensures fixed bottom-left FABs never cover Export WAV */
 .editExport {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.5rem 0.65rem 0.75rem;
+  gap: 10px;
+  padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 88px);
   min-height: 0;
   box-sizing: border-box;
 }
@@ -19,8 +20,6 @@
   background: var(--surface-1);
 }
 
-/* Multichannel lanes can exceed the pane; keep the shared selection overlay
-   covering only the lanes and let the mount scroll instead of clipping them. */
 .editExport__waveMount--multichannel {
   max-height: 340px;
   overflow-y: auto;
@@ -44,8 +43,6 @@
   flex: 0 0 auto;
 }
 
-/* Per-lane raw channel tag; time ticks occupy the canvas top axis, so the
-   label sits bottom-right and never covers them. */
 .editExport__laneLabel {
   position: absolute;
   bottom: 2px;
@@ -53,16 +50,153 @@
   z-index: 2;
   padding: 0 4px;
   border-radius: var(--r-1);
-  font-size: 0.6875rem;
+  font-family: var(--font-mono);
+  font-size: 10px;
   color: var(--text-secondary);
-  background: color-mix(in srgb, var(--surface-0) 78%, transparent);
+  background: color-mix(in srgb, var(--surface-0) 84%, transparent);
   pointer-events: none;
 }
 
-.editExport__panels {
+/* Balanced 2-column studio card deck */
+.editExport__deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.editExport__card {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 10px;
+  margin: 0;
+}
+
+.editExport__card--export {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 780px) {
+  .editExport__deck {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.editExport__syncPill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.editExport__syncPill input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.editExport__syncDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  border: 1px solid var(--edge-line-strong);
+  background: transparent;
+  transition:
+    background var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
+}
+
+.editExport__syncPill:hover {
+  color: var(--text-primary);
+  border-color: var(--edge-line-strong);
+}
+
+.editExport__syncPill:has(input:checked) {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.editExport__syncPill:has(input:checked) .editExport__syncDot {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.72);
+}
+
+.editExport__filterVisual {
+  margin: 0;
+}
+
+.editExport__filterNums {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.editExport__filterField {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.editExport__filterField .panelRow__field {
+  width: 96px;
+}
+
+.editExport__subRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.editExport__subLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.editExport__rangeRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editExport__rangeRow .panelRow__field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.editExport__rangeSep {
+  font-family: var(--font-mono);
+  color: var(--text-faint);
 }
 
 .editExport__pillRow {
@@ -77,29 +211,69 @@
   width: 100%;
 }
 
-.editExport__exportBtn {
-  align-self: flex-start;
-  width: auto !important;
-  min-width: 112px;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-  background-color: #090b0a;
-  color: #edf5f0;
+.editExport__exportBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
 }
 
-.editExport__exportBtn:hover {
+.editExport__filenameField {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.editExport__destSlot {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.editExport__exportBtn {
+  width: auto !important;
+  min-width: 120px;
+  height: 30px;
+  padding: 0 14px;
+  margin-left: auto;
+  border: 1px solid var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+  background-color: var(--surface-0);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.editExport__exportBtn:hover:not(:disabled) {
   border-color: var(--accent-strong);
+  color: var(--text-primary);
   box-shadow: var(--accent-ring);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .editExport__syncPill:active,
+  .editExport__exportBtn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 
 .editExport__status {
   min-height: 1.2em;
-  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--text-secondary);
 }
 
 .editExport__status--busy {
-  font-style: italic;
+  color: var(--accent-strong);
 }
 
 .editExport__dragLayer {

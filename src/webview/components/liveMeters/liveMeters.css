@@ -443,6 +443,7 @@ button.workspacePane__tab:focus {
   cursor: ns-resize;
   border-radius: 2px;
   background: transparent;
+  transition: background-color var(--dur-1) var(--ease-swift);
 }
 
 .waveBand__resizeHandle:hover {
@@ -476,6 +477,7 @@ button.workspacePane__tab:focus {
   align-self: stretch;
   cursor: ew-resize;
   background: transparent;
+  transition: background-color var(--dur-1) var(--ease-swift);
 }
 
 .meterColumnResizeHandle:hover {
@@ -1153,7 +1155,28 @@ button.workspacePane__tab:focus {
   touch-action: none;
 }
 
+/* Numeric crossover Hz inputs stay accessible for keyboard/screen-reader precision
+   without cluttering the visual bandpass deck; dragging handles on the canvas is primary. */
 .lmBandDeck__edges {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lmBandDeck__edges:focus-within {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 4px 0 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
   gap: 4px;
@@ -1177,6 +1200,7 @@ button.workspacePane__tab:focus {
   background: var(--surface-0);
   color: var(--text-primary);
   font: inherit;
+  font-variant-numeric: tabular-nums;
   text-align: center;
   appearance: textfield;
 }
@@ -1242,6 +1266,34 @@ button.workspacePane__tab:focus {
 
 #liveMetersRight {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+/* Unified tabular-nums + tactile press on live readouts & chrome actions */
+.spectralAnalyzer__hoverReadout,
+.phaseCorrelationSpectrum__hoverReadout,
+.lmStage__readout,
+.lmBandDeck__readout,
+.spectralDescriptors,
+.eqMonitorStrip__meta,
+.levelMeter__tick span {
+  font-variant-numeric: tabular-nums;
+}
+
+.workspaceChrome__settingsBtn,
+.workspaceChrome__meterToggle,
+.lmBandDeck__reset {
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.workspaceChrome__settingsBtn:active:not(:disabled),
+.workspaceChrome__meterToggle:active:not(:disabled),
+.lmBandDeck__reset:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .spectralDescriptors {
