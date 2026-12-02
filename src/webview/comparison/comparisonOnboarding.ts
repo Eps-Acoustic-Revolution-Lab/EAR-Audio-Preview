@@ -1,6 +1,7 @@
 import OnboardingTourComponent, {
   type OnboardingTourStep,
 } from "../components/onboarding/onboardingTourComponent";
+import { PIXEL_ICON_KEYBOARD, pixelIconSvg } from "../utils/pixelIcons";
 import type { ComparisonSession } from "./comparisonSession";
 
 /** Use the same interactive tour engine as the single-file workspace. */
@@ -20,13 +21,19 @@ export class ComparisonOnboarding {
     root.append(this.mount);
     this.button = document.createElement("button");
     this.button.className = "workspaceChrome__settingsBtn";
-    this.button.textContent = "?";
+    this.button.innerHTML =
+      '<span class="workspaceChrome__helpGlyph" aria-hidden="true">?</span>';
     this.button.setAttribute("aria-label", "Open getting-started guide");
     this.button.title = "Getting started guide";
     const shortcuts = root.querySelector<HTMLButtonElement>(
       '[aria-label="Keyboard shortcuts"]',
     );
-    shortcuts.textContent = "⌨";
+    shortcuts.innerHTML = pixelIconSvg(
+      PIXEL_ICON_KEYBOARD,
+      "workspaceChrome__settingsIcon",
+      15,
+    );
+    shortcuts.title = "Keyboard shortcuts (?)";
     shortcuts.before(this.button);
     const pane = (
       id: string,

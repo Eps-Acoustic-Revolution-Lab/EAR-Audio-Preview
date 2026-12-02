@@ -206,9 +206,19 @@ export default class LevelMeterComponent extends Component {
     this._weighting = value;
     this._stateL.smoothedRms = dbMin;
     this._stateR.smoothedRms = dbMin;
-    this._inner.querySelector<HTMLSelectElement>(
+    const select = this._inner.querySelector<HTMLSelectElement>(
       ".levelMeter__weighting",
-    ).value = value;
+    );
+    if (select) {
+      select.value = value;
+    }
+    for (const btn of this._inner.querySelectorAll<HTMLButtonElement>(
+      ".levelMeter__weightingBtn",
+    )) {
+      const checked = btn.dataset.weighting === value;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
     this._rmsTextL.textContent =
       this._rmsTextR.textContent = `R${value === "Z" ? "" : value} —`;
   }
@@ -242,9 +252,23 @@ export default class LevelMeterComponent extends Component {
     containerEl.innerHTML = `
       <div class="levelMeterComponent" id="levelMeterInner"
         title="Right-click: toggle L–R / M–S columns (when not in Solo M/S). Solo M or S switches to M–S automatically.">
-        <select class="levelMeter__weighting" aria-label="RMS frequency weighting" title="RMS estimate in dBFS; Z is unweighted. A/B/C affect RMS only, not peaks or playback. Not calibrated SPL.">
-          <option value="Z">RMS Z</option><option value="A">RMS A</option><option value="B">RMS B</option><option value="C">RMS C</option>
-        </select>
+        <div
+          class="levelMeter__weightingBar"
+          role="radiogroup"
+          aria-label="RMS frequency weighting"
+          title="RMS estimate in dBFS; Z is unweighted. A/B/C affect RMS only, not peaks or playback. Not calibrated SPL."
+        >
+          <span class="levelMeter__weightingPrefix" aria-hidden="true">RMS</span>
+          <div class="levelMeter__weightingPills">
+            <button type="button" class="levelMeter__weightingBtn" data-weighting="Z" role="radio" aria-checked="true" tabindex="0" title="RMS Z (unweighted)">Z</button>
+            <button type="button" class="levelMeter__weightingBtn" data-weighting="A" role="radio" aria-checked="false" tabindex="-1" title="RMS A-weighted">A</button>
+            <button type="button" class="levelMeter__weightingBtn" data-weighting="B" role="radio" aria-checked="false" tabindex="-1" title="RMS B-weighted">B</button>
+            <button type="button" class="levelMeter__weightingBtn" data-weighting="C" role="radio" aria-checked="false" tabindex="-1" title="RMS C-weighted">C</button>
+          </div>
+          <select class="levelMeter__weighting levelMeter__weighting--sr" tabindex="-1" aria-hidden="true">
+            <option value="Z">RMS Z</option><option value="A">RMS A</option><option value="B">RMS B</option><option value="C">RMS C</option>
+          </select>
+        </div>
         <div class="levelMeter__routeMount" data-foa-route-mount></div>
         <div class="levelMeter__main">
           <div class="levelMeter__channel">
@@ -282,6 +306,46 @@ export default class LevelMeterComponent extends Component {
     this._addEventlistener(weightingSelect, "change", () => {
       this.setWeighting(weightingSelect.value as RmsWeighting);
     });
+    const weightingOrder: readonly RmsWeighting[] = ["Z", "A", "B", "C"];
+    const weightingBtns = Array.from(
+      containerEl.querySelectorAll<HTMLButtonElement>(
+        ".levelMeter__weightingBtn",
+      ),
+    );
+    for (const btn of weightingBtns) {
+      this._addEventlistener(btn, "click", () => {
+        const w = btn.dataset.weighting as RmsWeighting | undefined;
+        if (w) {
+          this.setWeighting(w);
+        }
+      });
+    }
+    const weightingBar = containerEl.querySelector<HTMLElement>(
+      ".levelMeter__weightingBar",
+    );
+    if (weightingBar) {
+      this._addEventlistener(weightingBar, "keydown", (ev: KeyboardEvent) => {
+        const curIdx = weightingOrder.indexOf(this._weighting);
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          nextIdx = (curIdx + 1) % weightingOrder.length;
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          nextIdx =
+            (curIdx - 1 + weightingOrder.length) % weightingOrder.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = weightingOrder.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const next = weightingOrder[nextIdx];
+          this.setWeighting(next);
+          weightingBtns[nextIdx]?.focus();
+        }
+      });
+    }
     // Effective FOA program, when the host owns a monitor. The badge is inert
     // and hidden for SDK/comparison sources that expose no route.
     const routeMount = containerEl.querySelector(

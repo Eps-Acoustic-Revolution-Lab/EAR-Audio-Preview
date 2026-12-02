@@ -53,6 +53,11 @@ export const PIXEL_ICON_PLAY =
 export const PIXEL_ICON_PAUSE =
   '<path d="M10 20H4V4h6v16Zm8-16v16h-6V4h6Zm-4 2v12h2V6h-2ZM6 18h2V6H6v12Z"/>';
 
+export const PIXEL_ICON_PLUS = '<path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7V4Z"/>';
+
+export const PIXEL_ICON_KEYBOARD =
+  '<path d="M21 5H3v14h18V5Zm-2 12H5V7h14v10ZM7 9h2v2H7V9Zm4 0h2v2h-2V9Zm4 0h2v2h-2V9ZM7 13h2v2H7v-2Zm4 0h6v2h-6v-2Z"/>';
+
 export function pixelIconSvg(
   paths: string,
   className = "earPixelIcon",

@@ -117,6 +117,7 @@ export default class WebView extends Component {
   private _loadRingSvg: SVGSVGElement | null = null;
   private _loadRingBar: SVGCircleElement | null = null;
   private _waterLoader: ViewportWaterLoader | null = null;
+  private _viewportRippleHost: HTMLElement | null = null;
   private _decodeProgressRaf = 0;
   private _decodeProgressStartedAt = 0;
   private _loadRingHideRaf = 0;
@@ -307,6 +308,7 @@ export default class WebView extends Component {
           <span class="viewportLoader__stage js-viewportLoaderStage">LOADING STREAM</span>
         </div>
       </div>
+      <div id="viewportRippleHost" class="viewportRippleHost" aria-hidden="true"></div>
       <div id="settingsDock" class="settingsDock">
         <div id="metaPopoverMount"></div>
         <button
@@ -378,6 +380,7 @@ export default class WebView extends Component {
       ".settingsDock__fabRingBar",
     ) as SVGCircleElement | null;
     const loaderEl = document.getElementById("viewportLoader");
+    this._viewportRippleHost = document.getElementById("viewportRippleHost");
     this._waterLoader = loaderEl
       ? new ViewportWaterLoader(loaderEl, this._reduceMotion)
       : null;
@@ -423,7 +426,7 @@ export default class WebView extends Component {
     this._loadRingSvg?.classList.remove("settingsDock__fabRingSvg--hidden");
     this._settingsFab?.setAttribute("aria-busy", "true");
     this._settingsFab?.setAttribute("title", "Loading audio…");
-    this._waterLoader?.show();
+    this._waterLoader?.scheduleShow();
     this._paintLoadRingProgress(this._visualLoadProgress);
   }
 
@@ -543,7 +546,7 @@ export default class WebView extends Component {
     this._settingsFab.disabled = false;
     this._settingsFab.setAttribute("title", "Audio file info");
     this._settingsFab.setAttribute("aria-label", "Audio file info");
-    this._waterLoader?.beginMorphToFab(this._settingsFab);
+    this._waterLoader?.finishWithRipple(this._viewportRippleHost);
     this._loadRingHideRaf = requestAnimationFrame(() => {
       this._loadRingHideRaf = 0;
       this._settingsFab?.classList.remove("settingsDock__fab--loading");
@@ -551,7 +554,6 @@ export default class WebView extends Component {
     this._loadRingHideTimer = window.setTimeout(() => {
       this._loadRingHideTimer = 0;
       this._loadRingSvg?.classList.add("settingsDock__fabRingSvg--hidden");
-      this._waterLoader?.hideAndReset();
       this._visualLoadProgress = 0;
       this._paintLoadRingProgress(0);
       if (this._fabPercentEl) {

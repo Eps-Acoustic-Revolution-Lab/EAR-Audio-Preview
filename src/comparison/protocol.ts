@@ -32,6 +32,7 @@ export type ComparisonRequest =
   | { type: "compare.eq"; message: ComparisonEqRequest }
   | { type: "compare.ready" }
   | { type: "compare.onboardingSeen" }
+  | { type: "compare.setTheme"; theme: string }
   | { type: "compare.add" }
   | { type: "compare.read"; id: string; revision: number; offset: number }
   | { type: "compare.remove"; id: string }
@@ -58,6 +59,7 @@ export type ComparisonResponse =
       files: ComparisonFile[];
       initial: boolean;
       onboardingSeen?: boolean;
+      uiColorTheme?: string;
       workerUri: string;
       sequenceWorkerUri?: string;
       stftWorkerUri?: string;

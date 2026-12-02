@@ -42,6 +42,11 @@ test("weighting is opt-in, changes RMS only and labels the estimate", () => {
   select.value = "A";
   select.dispatchEvent(new Event("change"));
   expect(container.querySelector(".js-meterRmsL")!.textContent).toBe("RA —");
+  expect(
+    container
+      .querySelector('.levelMeter__weightingBtn[data-weighting="A"]')
+      ?.getAttribute("aria-checked"),
+  ).toBe("true");
   tick(300);
   expect(spy).toHaveBeenCalledTimes(2);
   expect(container.querySelector(".js-meterPeakL")!.textContent).toBe(peak);
@@ -49,6 +54,44 @@ test("weighting is opt-in, changes RMS only and labels the estimate", () => {
   expect(container.querySelector(".js-meterRmsR")!.textContent).toBe(
     container.querySelector(".js-meterRmsL")!.textContent,
   );
+  // Clicking the segmented weighting button updates active radio + hidden select
+  container
+    .querySelector<HTMLButtonElement>(
+      '.levelMeter__weightingBtn[data-weighting="C"]',
+    )!
+    .click();
+  expect(select.value).toBe("C");
+  expect(container.querySelector(".js-meterRmsL")!.textContent).toBe("RC —");
+  expect(
+    container
+      .querySelector('.levelMeter__weightingBtn[data-weighting="C"]')
+      ?.getAttribute("aria-checked"),
+  ).toBe("true");
+  // Arrow-key navigation inside the radiogroup moves weighting + roving tabindex
+  const bar = container.querySelector<HTMLElement>(
+    ".levelMeter__weightingBar",
+  )!;
+  bar.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+  );
+  expect(select.value).toBe("Z");
+  expect(
+    container.querySelector<HTMLButtonElement>(
+      '.levelMeter__weightingBtn[data-weighting="Z"]',
+    )!.tabIndex,
+  ).toBe(0);
+  expect(
+    container.querySelector<HTMLButtonElement>(
+      '.levelMeter__weightingBtn[data-weighting="C"]',
+    )!.tabIndex,
+  ).toBe(-1);
+  // Restore A for the subsequent M/S check
+  container
+    .querySelector<HTMLButtonElement>(
+      '.levelMeter__weightingBtn[data-weighting="A"]',
+    )!
+    .click();
+  tick(350);
   container
     .querySelector("#levelMeterInner")!
     .dispatchEvent(new MouseEvent("contextmenu"));

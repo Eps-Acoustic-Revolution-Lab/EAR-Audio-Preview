@@ -1,7 +1,10 @@
-import { ViewportWaterLoader } from "./viewportWaterLoader";
+import {
+  LOADER_SHOW_DELAY_MS,
+  ViewportWaterLoader,
+} from "./viewportWaterLoader";
 
 describe("ViewportWaterLoader", () => {
-  function mountOverlay(): HTMLElement {
+  function mountOverlay(): { overlay: HTMLElement; rippleHost: HTMLElement } {
     document.body.innerHTML = `
       <div id="viewportLoader" class="viewportLoader" hidden>
         <canvas class="viewportLoader__canvas"></canvas>
@@ -10,73 +13,104 @@ describe("ViewportWaterLoader", () => {
           <span class="viewportLoader__stage js-viewportLoaderStage">LOADING STREAM</span>
         </div>
       </div>
-      <button id="settingsFab" type="button"></button>
+      <div id="viewportRippleHost"></div>
     `;
-    return document.getElementById("viewportLoader") as HTMLElement;
+    const overlay = document.getElementById("viewportLoader") as HTMLElement;
+    const rippleHost = document.getElementById(
+      "viewportRippleHost",
+    ) as HTMLElement;
+    Object.defineProperty(rippleHost, "clientWidth", { value: 800 });
+    Object.defineProperty(rippleHost, "clientHeight", { value: 600 });
+    return { overlay, rippleHost };
   }
 
-  test("ignores non-finite progress values and tracks stages cleanly", () => {
-    const overlay = mountOverlay();
-    const loader = new ViewportWaterLoader(overlay, true);
+  test("fast loads skip the water overlay and finish with a pixel ripple", () => {
+    jest.useFakeTimers();
+    try {
+      const { overlay, rippleHost } = mountOverlay();
+      const loader = new ViewportWaterLoader(overlay, false);
 
-    loader.show();
-    expect(overlay.hasAttribute("hidden")).toBe(false);
+      loader.scheduleShow(LOADER_SHOW_DELAY_MS);
+      loader.setProgress(0.45);
+      jest.advanceTimersByTime(LOADER_SHOW_DELAY_MS - 40);
+      // Overlay stays hidden for fast local loads — no flicker
+      expect(overlay.hasAttribute("hidden")).toBe(true);
+      expect(loader.isVisible).toBe(false);
 
-    loader.setProgress(0.25);
-    expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
-      "25%",
-    );
-    expect(overlay.querySelector(".js-viewportLoaderStage")?.textContent).toBe(
-      "LOADING STREAM",
-    );
+      loader.finishWithRipple(rippleHost);
+      expect(overlay.hasAttribute("hidden")).toBe(true);
+      expect(rippleHost.querySelector(".earPixelRipple")).not.toBeNull();
 
-    loader.setProgress(Number.NaN);
-    expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
-      "25%",
-    );
-
-    loader.setProgress(0.62);
-    expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
-      "62%",
-    );
-    expect(overlay.querySelector(".js-viewportLoaderStage")?.textContent).toBe(
-      "DECODING AUDIO",
-    );
-
-    const fab = document.getElementById("settingsFab");
-    loader.beginMorphToFab(fab);
-    expect(overlay.classList.contains("viewportLoader--morphing")).toBe(true);
-    // Reduced-motion mode suppresses the arrival glow pulse
-    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(false);
-    expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
-      "100%",
-    );
-    expect(overlay.querySelector(".js-viewportLoaderStage")?.textContent).toBe(
-      "READY",
-    );
-
-    loader.hideAndReset();
-    expect(overlay.hasAttribute("hidden")).toBe(true);
-    expect(overlay.classList.contains("viewportLoader--morphing")).toBe(false);
-    expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
-      "0%",
-    );
-
-    loader.dispose();
+      // Timer was cancelled so advancing past delay never re-opens the overlay
+      jest.advanceTimersByTime(LOADER_SHOW_DELAY_MS * 2);
+      expect(overlay.hasAttribute("hidden")).toBe(true);
+      loader.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
-  test("pulses arrival ring on settingsFab in motion mode and clears on hideAndReset", () => {
-    const overlay = mountOverlay();
-    const fab = document.getElementById("settingsFab");
-    const loader = new ViewportWaterLoader(overlay, false);
+  test("slow loads reveal after delay, ignore non-finite progress, and exit cleanly via ripple", () => {
+    jest.useFakeTimers();
+    try {
+      const { overlay, rippleHost } = mountOverlay();
+      const loader = new ViewportWaterLoader(overlay, true);
 
-    loader.show();
-    loader.beginMorphToFab(fab);
-    expect(overlay.classList.contains("viewportLoader--morphing")).toBe(true);
-    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(true);
+      loader.scheduleShow(LOADER_SHOW_DELAY_MS);
+      loader.setProgress(0.25);
+      expect(overlay.hasAttribute("hidden")).toBe(true);
 
-    loader.hideAndReset();
-    expect(fab?.classList.contains("settingsDock__fab--arrived")).toBe(false);
-    loader.dispose();
+      jest.advanceTimersByTime(LOADER_SHOW_DELAY_MS + 10);
+      expect(overlay.hasAttribute("hidden")).toBe(false);
+      expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
+        "25%",
+      );
+      expect(
+        overlay.querySelector(".js-viewportLoaderStage")?.textContent,
+      ).toBe("LOADING STREAM");
+
+      loader.setProgress(Number.NaN);
+      expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
+        "25%",
+      );
+
+      loader.setProgress(0.62);
+      expect(overlay.querySelector(".js-viewportLoaderPct")?.textContent).toBe(
+        "62%",
+      );
+      expect(
+        overlay.querySelector(".js-viewportLoaderStage")?.textContent,
+      ).toBe("DECODING AUDIO");
+
+      loader.finishWithRipple(rippleHost);
+      // Reduced-motion hides immediately without spawning a ripple canvas
+      expect(overlay.hasAttribute("hidden")).toBe(true);
+      expect(rippleHost.querySelector(".earPixelRipple")).toBeNull();
+      loader.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("slow loads in motion mode fade out smoothly and fire a pixel ripple", () => {
+    jest.useFakeTimers();
+    try {
+      const { overlay, rippleHost } = mountOverlay();
+      const loader = new ViewportWaterLoader(overlay, false);
+
+      loader.show();
+      expect(overlay.hasAttribute("hidden")).toBe(false);
+
+      loader.finishWithRipple(rippleHost);
+      expect(overlay.classList.contains("viewportLoader--exiting")).toBe(true);
+      expect(rippleHost.querySelector(".earPixelRipple")).not.toBeNull();
+
+      jest.advanceTimersByTime(220);
+      expect(overlay.hasAttribute("hidden")).toBe(true);
+      expect(overlay.classList.contains("viewportLoader--exiting")).toBe(false);
+      loader.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

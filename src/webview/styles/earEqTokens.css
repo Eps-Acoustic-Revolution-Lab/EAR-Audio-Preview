@@ -7,6 +7,7 @@
   --surface-2: #121413;
   --surface-3: #191c1b;
   --surface-4: #232726;
+  --surface-panel: #0e100f;
   --surface-border: #242827;
   --surface-border-subtle: #191c1b;
 
@@ -46,11 +47,13 @@
   --text-primary: #eaeff0;
   --text-secondary: #a4afa9;
   --text-faint: #7c8680;
+  --text-muted: var(--text-faint);
 
   /* Flat hairline edge system — zero glossy top-edge highlights */
   --edge-hi: transparent;
   --edge-lo: transparent;
   --edge-line: #232726;
+  --edge-line-strong: #323836;
   --hairline: rgba(255, 255, 255, 0.08);
 
   /* Dot-matrix texture strictly for non-text instrument wells and scopes */
@@ -61,6 +64,7 @@
     transparent 1px
   );
   --dot-grid-fine-color: rgba(220, 226, 223, 0.055);
+  --dot-grid-subtle: var(--dot-grid-fine-color);
   --dot-grid-fine: radial-gradient(
     circle,
     var(--dot-grid-fine-color) 0.75px,

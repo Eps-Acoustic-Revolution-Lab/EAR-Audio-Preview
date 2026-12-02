@@ -1,44 +1,113 @@
 .comparisonAlignment {
   box-sizing: border-box;
-  width: min(600px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: auto;
-  color: var(--vscode-foreground);
-  background: var(--vscode-editor-background);
-  border: 1px solid var(--vscode-widget-border, #666);
-  border-radius: 8px;
-  padding: 20px;
+  color: var(--text-primary);
+  background: var(--surface-panel);
+  border: 1px solid var(--edge-line-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-popover);
+  padding: 18px 20px;
 }
+
 .comparisonAlignment::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--backdrop-dim);
+  backdrop-filter: blur(4px);
 }
+
 .comparisonAlignment h2 {
-  margin: 0 0 12px;
-  font-size: 18px;
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--edge-line);
 }
+
 .comparisonAlignment p {
-  line-height: 1.5;
-  opacity: 0.8;
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
+
 .comparisonAlignment label {
   display: flex;
   gap: 10px;
   align-items: center;
-  margin: 12px 0;
+  margin: 10px 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
 }
+
 .comparisonAlignment select {
   flex: 1;
   min-width: 0;
+  color: var(--text-primary);
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-2);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
+
+.comparisonAlignment select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
 .comparisonAlignment output {
   display: block;
-  min-height: 4em;
-  padding: 12px 0;
+  min-height: 3.6em;
+  padding: 10px 12px;
+  margin: 10px 0 14px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  font-family: var(--font-mono);
+  font-size: 11px;
   line-height: 1.6;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+
 .comparisonAlignment__actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+}
+
+.comparisonAlignment__actions button {
+  width: auto;
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  background: var(--surface-0);
+  border: 1px solid var(--edge-line-strong);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    background var(--dur-1) var(--ease-swift);
+}
+
+.comparisonAlignment__actions button:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.comparisonAlignment__actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }

@@ -83,7 +83,15 @@ body > #root {
   overflow: visible;
 }
 
-/* ── Full-viewport pixel-wave water-level loader → pixel-matrix orb collapse */
+/* ── Full-viewport pixel-wave water-level loader (slow-load only) + ripple host */
+.viewportRippleHost {
+  position: fixed;
+  inset: 0;
+  z-index: 109;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 .viewportLoader {
   position: fixed;
   inset: 0;
@@ -93,19 +101,17 @@ body > #root {
   justify-content: center;
   background: rgba(7, 8, 8, 0.92);
   pointer-events: auto;
-  --fab-cx: 38px;
-  --fab-cy: calc(100% - 38px);
   opacity: 1;
-  transition: background-color 60ms linear;
+  transition: opacity 180ms var(--ease-swift);
 }
 
 .viewportLoader[hidden] {
   display: none !important;
 }
 
-.viewportLoader--morphing {
+.viewportLoader--exiting {
   pointer-events: none;
-  background: transparent;
+  opacity: 0;
 }
 
 .viewportLoader__canvas {
@@ -127,32 +133,15 @@ body > #root {
   padding: 14px 24px;
   border-radius: var(--r-3);
   border: 1px solid var(--edge-line);
-  background: rgba(8, 9, 9, 0.88);
+  background: rgba(8, 9, 9, 0.92);
   transition:
-    opacity 95ms ease,
-    transform 120ms var(--ease-swift);
+    opacity 140ms ease,
+    transform 160ms var(--ease-swift);
 }
 
-.viewportLoader--morphing .viewportLoader__readout {
+.viewportLoader--exiting .viewportLoader__readout {
   opacity: 0;
-  transform: scale(0.86);
-}
-
-@keyframes earFabPixelArrive {
-  0% {
-    border-color: var(--accent-strong);
-    box-shadow:
-      0 0 0 2px rgba(var(--accent-rgb), 0.72),
-      0 0 18px rgba(var(--accent-rgb), 0.44);
-  }
-  100% {
-    border-color: var(--edge-hi);
-    box-shadow: none;
-  }
-}
-
-.settingsDock__fab--arrived {
-  animation: earFabPixelArrive 320ms var(--ease-swift);
+  transform: scale(0.96);
 }
 
 .viewportLoader__pct {
@@ -177,16 +166,7 @@ body > #root {
   .viewportLoader,
   .viewportLoader__readout {
     transition: opacity 120ms ease;
-    clip-path: none;
     transform: none;
-  }
-
-  .viewportLoader--morphing {
-    opacity: 0;
-  }
-
-  .settingsDock__fab--arrived {
-    animation: none;
   }
 }
 

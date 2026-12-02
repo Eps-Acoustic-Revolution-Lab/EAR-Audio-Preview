@@ -339,10 +339,15 @@ html[data-workspace-pane="loudness"] #graphDeck {
 }
 
 .graphDeck__graph {
+  position: relative;
   flex: 1 1 auto;
   min-height: min(40vh, 560px);
   min-width: 0;
   overflow: visible;
+}
+
+#stftGraphMount {
+  overflow: hidden;
 }
 
 .graphDeck__graph[hidden] {
@@ -1258,16 +1263,103 @@ button.workspacePane__tab:focus {
   padding-top: 4px;
 }
 
-.levelMeter__weighting {
+/* Compact hardware-style pixel segmented RMS weighting bar (replaces native select) */
+.levelMeter__weightingBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   width: 100%;
   min-width: 0;
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-primary);
+  box-sizing: border-box;
+  padding: 2px;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
-  border-radius: 2px;
+  border-radius: var(--r-1);
+  container-type: inline-size;
+}
+
+.levelMeter__weightingPrefix {
+  flex: 0 0 auto;
+  padding: 0 3px 0 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+@container (max-width: 96px) {
+  .levelMeter__weightingPrefix {
+    display: none;
+  }
+}
+
+.levelMeter__weightingPills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.levelMeter__weightingBtn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 1px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    background var(--dur-1) var(--ease-swift);
+}
+
+.levelMeter__weightingBtn:hover {
+  color: var(--text-primary);
+  background: var(--surface-1);
+}
+
+.levelMeter__weightingBtn[aria-checked="true"] {
+  background: var(--surface-1);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.22);
+}
+
+.levelMeter__weightingBtn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.levelMeter__weighting--sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
 }
 
 /* ── Live FOA route badge ─────────────────────────────────────────────────

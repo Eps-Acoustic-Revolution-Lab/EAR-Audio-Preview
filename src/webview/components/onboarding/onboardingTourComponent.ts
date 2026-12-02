@@ -85,7 +85,10 @@ export default class OnboardingTourComponent extends Component {
       <div class="onboardingTour" hidden role="dialog" aria-modal="true" aria-label="Getting started tour">
         <div class="onboardingTour__spotlight"></div>
         <div class="onboardingTour__card">
-          <h3 class="onboardingTour__title"></h3>
+          <div class="onboardingTour__header">
+            <h3 class="onboardingTour__title"></h3>
+            <span class="onboardingTour__stepBadge js-tourStepBadge"></span>
+          </div>
           <p class="onboardingTour__body"></p>
           <div class="onboardingTour__footer">
             <div class="onboardingTour__dots"></div>
@@ -256,6 +259,14 @@ export default class OnboardingTourComponent extends Component {
     (
       this._card.querySelector(".onboardingTour__title") as HTMLElement
     ).textContent = step.title;
+    const badge = this._card.querySelector(
+      ".js-tourStepBadge",
+    ) as HTMLElement | null;
+    if (badge) {
+      const cur = String(this._idx + 1).padStart(2, "0");
+      const tot = String(this._visible.length).padStart(2, "0");
+      badge.textContent = `${cur} / ${tot}`;
+    }
     (
       this._card.querySelector(".onboardingTour__body") as HTMLElement
     ).textContent = step.body;

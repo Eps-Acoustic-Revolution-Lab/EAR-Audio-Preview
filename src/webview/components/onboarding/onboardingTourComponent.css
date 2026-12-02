@@ -1,4 +1,4 @@
-/* Onboarding tour: spotlight + step card (driver.js-style, dependency-free). */
+/* Onboarding tour: restrained obsidian dot-matrix spotlight + step card. */
 
 .onboardingTour {
   position: fixed;
@@ -13,13 +13,15 @@
   display: none;
 }
 
-/* Spotlight: transparent window over the target; the huge shadow dims the
-   rest of the UI. Transitions make step changes glide between anchors. */
+/* Spotlight: transparent window over the target; dark dim mask + crisp accent frame. */
 .onboardingTour__spotlight {
   position: absolute;
-  border-radius: var(--r-2);
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);
-  outline: 1px solid var(--accent, #3f6f5f);
+  border-radius: var(--r-1);
+  box-shadow:
+    0 0 0 9999px rgba(4, 6, 6, 0.72),
+    0 0 0 1px rgba(var(--accent-rgb), 0.36),
+    0 0 14px rgba(var(--accent-rgb), 0.24);
+  outline: 1px solid var(--accent);
   pointer-events: none;
   transition:
     top var(--dur-2) var(--ease-swift),
@@ -30,7 +32,7 @@
 
 .onboardingTour__spotlight--none {
   /* Centered final card: no window, dim everything evenly. */
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);
+  box-shadow: 0 0 0 9999px rgba(4, 6, 6, 0.72);
   width: 0;
   height: 0;
   outline: none;
@@ -38,31 +40,70 @@
 
 .onboardingTour__card {
   position: absolute;
-  width: 320px;
+  width: 336px;
   max-width: calc(100vw - 24px);
-  padding: 14px 16px 12px;
-  border-radius: var(--r-3);
-  border: 1px solid var(--edge-line, #3a3a3d);
-  background: var(--surface-1, #1e1e20);
-  color: var(--vscode-foreground, #ddd);
+  padding: 0;
+  border-radius: var(--r-2);
+  border: 1px solid var(--edge-line-strong);
+  background: var(--surface-panel);
+  color: var(--text-primary);
   box-shadow: var(--shadow-popover);
   pointer-events: auto;
+  overflow: hidden;
   transition:
     top var(--dur-2) var(--ease-swift),
     left var(--dur-2) var(--ease-swift);
 }
 
+.onboardingTour__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface-0);
+  background-image: radial-gradient(
+    circle,
+    var(--dot-grid-subtle) 1px,
+    transparent 1px
+  );
+  background-size: 6px 6px;
+  border-bottom: 1px solid var(--edge-line);
+}
+
 .onboardingTour__title {
-  margin: 0 0 6px;
-  font-size: 13px;
+  margin: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: var(--r-1);
+  background: rgba(7, 8, 8, 0.88);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.onboardingTour__stepBadge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--accent-strong);
 }
 
 .onboardingTour__body {
-  margin: 0 0 12px;
+  margin: 0;
+  padding: 12px 14px 10px;
+  font-family: var(--font-ui);
   font-size: 12px;
-  line-height: 1.5;
-  opacity: 0.85;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
 .onboardingTour__footer {
@@ -70,54 +111,96 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .onboardingTour__dots {
-  /* Own full-width row: long tours (19 dots) must not push the buttons
-     outside the card. */
+  /* Own full-width row: long tours (19+ steps) never push buttons outside the card. */
   flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .onboardingTour__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--edge-line, #55555a);
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--edge-line-strong);
+  transition:
+    width var(--dur-1) var(--ease-swift),
+    background var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift);
 }
 
 .onboardingTour__dot--active {
-  background: var(--accent, #3f6f5f);
+  width: 14px;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.55);
 }
 
 .onboardingTour__btn {
+  width: auto;
   flex-shrink: 0;
-  border: 1px solid var(--edge-line, #3a3a3d);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  padding: 3px 10px;
+  border: 1px solid var(--edge-line);
+  background: var(--surface-0);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 4px 10px;
   border-radius: var(--r-1);
   cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    color var(--dur-1) var(--ease-swift);
 }
 
 .onboardingTour__btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  border-color: var(--edge-line-strong);
 }
 
+.onboardingTour__btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+/* Primary action: flat obsidian body with crisp theme-accent ring (restrained studio style). */
 .onboardingTour__btn--primary {
-  background: var(--accent, #3f6f5f);
-  border-color: var(--accent, #3f6f5f);
-  color: #fff;
+  background: var(--surface-0);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.onboardingTour__btn--primary:hover {
+  border-color: var(--accent-strong);
+  color: var(--text-primary);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.45),
+    0 0 10px rgba(var(--accent-rgb), 0.28);
 }
 
 /* "?" launcher in the workspace chrome (between meter toggle and settings). */
 .workspaceChrome__helpGlyph {
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboardingTour__spotlight,
+  .onboardingTour__card,
+  .onboardingTour__dot {
+    transition: none;
+  }
 }

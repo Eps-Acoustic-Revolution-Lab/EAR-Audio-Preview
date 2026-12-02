@@ -1,11 +1,24 @@
 import { colorStftColumns } from "./stftColor";
 import type { ComparisonSession } from "./comparisonSession";
+import {
+  applyUiColorTheme,
+  getActiveUiTheme,
+  UI_THEMES,
+  UI_THEME_CHANGE_EVENT,
+  type UiColorTheme,
+} from "../utils/uiTheme";
+import { triggerPixelMatrixRipple } from "../utils/pixelMatrixRipple";
 
 /** Comparison controls keep physical window duration common across sample rates. */
 export class ComparisonSettings {
+  private readonly _onExternalThemeChange = () => {
+    this._syncThemeButtons();
+  };
+
   constructor(
     private readonly root: HTMLElement,
     private readonly session: ComparisonSession,
+    private readonly onThemeChange?: (theme: UiColorTheme) => void,
   ) {
     const number = (
       key: string,
@@ -16,10 +29,24 @@ export class ComparisonSettings {
     ) =>
       `<label>${label} <input data-compare-setting="${key}" type="number" min="${min}" max="${max}" step="${step}"></label>`;
     const check = (key: string, label: string) =>
-      `<label><input data-compare-setting="${key}" type="checkbox">${label}</label>`;
+      `<label class="comparisonSettings__check"><input data-compare-setting="${key}" type="checkbox"><span>${label}</span></label>`;
     const select = (key: string, label: string, options: [string, string][]) =>
       `<label>${label} <select data-compare-setting="${key}">${options.map(([value, text]) => `<option value="${value}">${text}</option>`).join("")}</select></label>`;
-    root.innerHTML = `<div class="panelGroup"><h3>Time range</h3>${number("start", "Start (s)", 0, 1e9, 0.001)}${number("end", "End (s)", 0, 1e9, 0.001)}</div>
+    const themeCards = UI_THEMES.map(
+      (t) => `
+        <button
+          type="button"
+          class="comparisonThemePicker__card"
+          data-compare-theme="${t.id}"
+          aria-pressed="false"
+          title="${t.subtitle}"
+        >
+          <span class="comparisonThemePicker__swatch" style="--swatch-accent: ${t.accent}; --swatch-bg: ${t.canvas.bg};" aria-hidden="true"></span>
+          <span class="comparisonThemePicker__label">${t.label}</span>
+        </button>`,
+    ).join("");
+    root.innerHTML = `<div class="panelGroup comparisonThemePicker"><h3>Color Theme</h3><div class="comparisonThemePicker__grid" role="group" aria-label="Color theme">${themeCards}</div></div>
+      <div class="panelGroup"><h3>Time range</h3>${number("start", "Start (s)", 0, 1e9, 0.001)}${number("end", "End (s)", 0, 1e9, 0.001)}</div>
       <div class="panelGroup"><h3>Waveform</h3>${check("waveformVisible", "Visible")}${number("waveformScale", "Height scale", 0.2, 2, 0.05)}${number("minAmplitude", "Minimum amplitude", -10, 10, 0.1)}${number("maxAmplitude", "Maximum amplitude", -10, 10, 0.1)}</div>
       <div class="panelGroup workspacePaneSection workspacePaneSection--stft"><h3>Spectrogram</h3>
       ${check("visible", "Visible")}${check("highResolution", "High resolution")}
@@ -52,6 +79,30 @@ export class ComparisonSettings {
       ${number("dbLow", "Minimum level (dBFS)", -160, 20)}${number("dbHigh", "Maximum level (dBFS)", -159, 40)}
       <label>Color map <canvas data-color-map width="256" height="16" aria-label="STFT color scale"></canvas></label><p data-color-range></p>
       <p>Native-rate FFT · shared absolute dBFS scale. Mel changes the frequency axis; it does not apply a mel filter bank.</p></div>`;
+    root.onclick = (event) => {
+      const btn = (
+        event.target as HTMLElement | null
+      )?.closest<HTMLButtonElement>("[data-compare-theme]");
+      if (!btn) {
+        return;
+      }
+      const next = btn.dataset.compareTheme as UiColorTheme | undefined;
+      if (!next) {
+        return;
+      }
+      applyUiColorTheme(next);
+      this._syncThemeButtons();
+      this.onThemeChange?.(next);
+      const picker = this.root.querySelector<HTMLElement>(
+        ".comparisonThemePicker",
+      );
+      if (picker) {
+        triggerPixelMatrixRipple(picker, {
+          direction: "outward",
+          durationMs: 360,
+        });
+      }
+    };
     root.onchange = (event) => {
       const input = event.target as HTMLInputElement;
       const key = input.dataset.compareSetting;
@@ -123,9 +174,16 @@ export class ComparisonSettings {
       }
       this.sync();
     };
+    if (typeof window !== "undefined") {
+      window.addEventListener(
+        UI_THEME_CHANGE_EVENT,
+        this._onExternalThemeChange,
+      );
+    }
     this.sync();
   }
   sync(): void {
+    this._syncThemeButtons();
     this.drawColorScale();
     const values = {
       ...this.session,
@@ -141,6 +199,17 @@ export class ComparisonSettings {
       } else {
         input.value = String(value);
       }
+    }
+  }
+  private _syncThemeButtons(): void {
+    const active = getActiveUiTheme().id;
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>(
+      "[data-compare-theme]",
+    )) {
+      btn.setAttribute(
+        "aria-pressed",
+        btn.dataset.compareTheme === active ? "true" : "false",
+      );
     }
   }
   private drawColorScale(): void {
@@ -162,5 +231,12 @@ export class ComparisonSettings {
   }
   dispose(): void {
     this.root.onchange = null;
+    this.root.onclick = null;
+    if (typeof window !== "undefined") {
+      window.removeEventListener(
+        UI_THEME_CHANGE_EVENT,
+        this._onExternalThemeChange,
+      );
+    }
   }
 }

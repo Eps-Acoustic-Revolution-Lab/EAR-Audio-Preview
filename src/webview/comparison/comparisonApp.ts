@@ -40,6 +40,22 @@ import {
   type StftLayout,
 } from "./comparisonSession";
 import { themeVariants } from "./trackTheme";
+import {
+  applyUiColorTheme,
+  normalizeUiColorTheme,
+  UI_THEME_CHANGE_EVENT,
+} from "../utils/uiTheme";
+import {
+  fillDotMatrixBackdrop,
+  getOscilloscopeTheme,
+} from "../utils/dotMatrixCanvas";
+import {
+  PIXEL_ICON_PAUSE,
+  PIXEL_ICON_PLAY,
+  PIXEL_ICON_PLUS,
+  PIXEL_ICON_SLIDERS,
+  pixelIconSvg,
+} from "../utils/pixelIcons";
 import { ComparisonTransport } from "./comparisonTransport";
 import { ComparisonAnalysisClient } from "./analysisClient";
 import {
@@ -197,6 +213,12 @@ export class ComparisonApp {
     updateEarEqSlidingFocus(strip, focus, '[aria-selected="true"]');
   }
 
+  private _lastPlayingRendered: boolean | null = null;
+  private readonly _onThemeChange = () => {
+    if (!this._disposed && this.session.pane === "loudness") {
+      this.drawProfiles();
+    }
+  };
   private readonly _onResize = () => {
     this.updateTabFocus();
     if (this._liveView) {
@@ -229,7 +251,7 @@ export class ComparisonApp {
       )
       .join(
         "",
-      )}</div><button data-add class="workspaceChrome__settingsBtn" title="Add audio">+</button><button class="workspaceChrome__settingsBtn js-openSettings" aria-label="Pane settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">⚙</button></nav><div class="comparisonSettings"><label>Window <input data-window type="number" min="10" max="320" step="10" value="80">ms</label><label>Hop <input data-hop type="number" min="5" max="200" step="5" value="20">ms</label><label>Spectrum weighting <select data-weight><option value="none">None</option><option value="a">A-weighted</option></select></label><label>Tilt <input data-tilt type="number" min="-12" max="12" step="0.5" value="0">dB/oct</label><button data-reset>Reset view</button></div></header><div class="comparisonStatus" role="status" aria-live="polite" data-status>Loading audio…</div><section class="comparisonWave" data-waves></section><main class="comparisonDeck" data-deck></main><div class="comparisonTransport"><button data-play aria-label="Play comparison">Play</button><input data-seek aria-label="Global playback position" type="range" min="0" max="0" step="0.001" value="0"><label class="comparisonTime"><input data-time-input type="number" min="0" max="0" step="0.01" value="0.00" aria-label="Playback time in seconds"><span data-time>/ 0.00 s</span></label><label><input type="checkbox" data-loop>Loop</label><label class="comparisonVolume">Volume <input data-volume title="Double-click to reset to 100%" aria-label="Master volume" type="range" min="0" max="120" value="100"></label><button class="workspaceChrome__settingsBtn" data-open-monitor aria-label="Open monitor" aria-haspopup="dialog" aria-expanded="false" title="Monitor">Monitor</button><span class="comparisonMeter"><span class="comparisonMeter__bars" aria-hidden="true"><i data-meter-left></i><i data-meter-right></i></span><span data-meter>−∞ dBFS</span></span></div><div id="comparisonSettingsOverlayMount"></div>`;
+      )}</div><button data-add class="workspaceChrome__settingsBtn" aria-label="Add audio" title="Add audio">${pixelIconSvg(PIXEL_ICON_PLUS, "workspaceChrome__settingsIcon", 14)}</button><button class="workspaceChrome__settingsBtn js-openSettings" aria-label="Pane settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">${pixelIconSvg(PIXEL_ICON_SLIDERS, "workspaceChrome__settingsIcon", 15)}</button></nav><div class="comparisonSettings"><label>Window <input data-window type="number" min="10" max="320" step="10" value="80">ms</label><label>Hop <input data-hop type="number" min="5" max="200" step="5" value="20">ms</label><label>Spectrum weighting <select data-weight><option value="none">None</option><option value="a">A-weighted</option></select></label><label>Tilt <input data-tilt type="number" min="-12" max="12" step="0.5" value="0">dB/oct</label><button data-reset>Reset view</button></div></header><div class="comparisonStatus" role="status" aria-live="polite" data-status>Loading audio…</div><section class="comparisonWave" data-waves></section><main class="comparisonDeck" data-deck></main><div class="comparisonTransport"><button class="comparisonTransport__play" data-play data-playing="false" aria-label="Play comparison">${pixelIconSvg(PIXEL_ICON_PLAY, "comparisonTransport__playIcon", 12)}<span>Play</span></button><input class="comparisonTransport__slider" data-seek aria-label="Global playback position" type="range" min="0" max="0" step="0.001" value="0" style="--ear-slider-pct: 0%"><label class="comparisonTime"><input data-time-input type="number" min="0" max="0" step="0.01" value="0.00" aria-label="Playback time in seconds"><span data-time>/ 0.00 s</span></label><label class="comparisonLoop"><input type="checkbox" data-loop><span class="comparisonLoop__dot" aria-hidden="true"></span><span>Loop</span></label><label class="comparisonVolume"><span class="comparisonVolume__label">Vol</span><input class="comparisonTransport__slider" data-volume title="Double-click to reset to 100%" aria-label="Master volume" type="range" min="0" max="120" value="100" style="--ear-slider-pct: 83.3%"></label><button class="workspaceChrome__settingsBtn comparisonTransport__monitorBtn" data-open-monitor aria-label="Open monitor" aria-haspopup="dialog" aria-expanded="false" title="Monitor">Monitor</button><span class="comparisonMeter"><span class="comparisonMeter__bars" aria-hidden="true"><i data-meter-left></i><i data-meter-right></i></span><span data-meter>−∞ dBFS</span></span></div><div id="comparisonSettingsOverlayMount"></div>`;
     this._alignment = new ComparisonAlignment(
       this._root,
       this.session,
@@ -258,7 +280,11 @@ export class ComparisonApp {
     this._comparisonSettings = new ComparisonSettings(
       advancedSettings,
       this.session,
+      (theme) => this._post({ type: "compare.setTheme", theme }),
     );
+    if (typeof window !== "undefined") {
+      window.addEventListener(UI_THEME_CHANGE_EVENT, this._onThemeChange);
+    }
     const shortcutsMount = document.createElement("div");
     shortcutsMount.id = "comparisonShortcuts";
     this._root.append(shortcutsMount);
@@ -319,14 +345,20 @@ export class ComparisonApp {
       this.togglePlay();
     this.element<HTMLInputElement>("[data-seek]").oninput = (event) =>
       this.transport.seek(Number((event.target as HTMLInputElement).value));
-    this.element<HTMLInputElement>("[data-volume]").oninput = (event) =>
-      this.transport.setVolume(
-        Number((event.target as HTMLInputElement).value) / 100,
+    this.element<HTMLInputElement>("[data-volume]").oninput = (event) => {
+      const target = event.target as HTMLInputElement;
+      const val = Number(target.value);
+      target.style.setProperty(
+        "--ear-slider-pct",
+        `${Math.max(0, Math.min(100, (val / 120) * 100)).toFixed(1)}%`,
       );
+      this.transport.setVolume(val / 100);
+    };
     const volume = this.element<HTMLInputElement>("[data-volume]");
     volume.ondblclick = (event) => {
       event.preventDefault();
       volume.value = "100";
+      volume.style.setProperty("--ear-slider-pct", "83.3%");
       this.transport.setVolume(1);
     };
     const timeInput = this.element<HTMLInputElement>("[data-time-input]");
@@ -562,6 +594,9 @@ export class ComparisonApp {
     this._monitor.receive(message);
     switch (message.type) {
       case "compare.files": {
+        if (message.initial && message.uiColorTheme) {
+          applyUiColorTheme(normalizeUiColorTheme(message.uiColorTheme));
+        }
         this._alignment.client.workerUri = message.workerUri;
         this._loudness.sequenceResources = message;
         if (!this._headphoneEqLoaded && message.headphoneEq) {
@@ -1479,8 +1514,10 @@ export class ComparisonApp {
       "canvas[data-feature]",
     )) {
       const { ctx, width, height } = canvasContext(canvas, 155);
-      ctx.fillStyle = "#151618";
+      const oscTheme = getOscilloscopeTheme();
+      ctx.fillStyle = oscTheme.canvasBg;
       ctx.fillRect(0, 0, width, height);
+      fillDotMatrixBackdrop(ctx, 0, 0, width, height, 1, oscTheme.dotGrid);
       const feature = canvas.dataset.feature;
       const onsetMax = Math.max(
         1,
@@ -1990,14 +2027,27 @@ export class ComparisonApp {
     this.transport.tick();
     const time = this.transport.position;
     const play = this.element<HTMLButtonElement>("[data-play]");
-    play.textContent = this.transport.playing ? "Pause" : "Play";
-    play.setAttribute(
-      "aria-label",
-      this.transport.playing ? "Pause comparison" : "Play comparison",
-    );
+    if (this._lastPlayingRendered !== this.transport.playing) {
+      this._lastPlayingRendered = this.transport.playing;
+      play.dataset.playing = String(this.transport.playing);
+      play.innerHTML = `${pixelIconSvg(
+        this.transport.playing ? PIXEL_ICON_PAUSE : PIXEL_ICON_PLAY,
+        "comparisonTransport__playIcon",
+        12,
+      )}<span>${this.transport.playing ? "Pause" : "Play"}</span>`;
+      play.setAttribute(
+        "aria-label",
+        this.transport.playing ? "Pause comparison" : "Play comparison",
+      );
+    }
     const seek = this.element<HTMLInputElement>("[data-seek]");
     seek.max = String(this.session.duration);
     seek.value = String(time);
+    const seekPct =
+      this.session.duration > 0
+        ? Math.max(0, Math.min(100, (time / this.session.duration) * 100))
+        : 0;
+    seek.style.setProperty("--ear-slider-pct", `${seekPct.toFixed(2)}%`);
     this.element("[data-time]").textContent =
       `/ ${this.session.duration.toFixed(2)} s`;
     const timeInput = this.element<HTMLInputElement>("[data-time-input]");
@@ -2048,6 +2098,9 @@ export class ComparisonApp {
       return;
     }
     this._disposed = true;
+    if (typeof window !== "undefined") {
+      window.removeEventListener(UI_THEME_CHANGE_EVENT, this._onThemeChange);
+    }
     this._alignment.dispose();
     cancelAnimationFrame(this._raf);
     this._analysis?.dispose();
