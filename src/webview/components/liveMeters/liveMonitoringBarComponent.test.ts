@@ -70,9 +70,9 @@ describe("liveMonitoringBarComponent", () => {
       left: 0,
       top: 0,
       width: 340,
-      height: 162,
+      height: 156,
       right: 340,
-      bottom: 162,
+      bottom: 156,
       x: 0,
       y: 0,
       toJSON: () => ({}),
@@ -83,32 +83,109 @@ describe("liveMonitoringBarComponent", () => {
           new MouseEvent("pointerdown", { button: 0, clientX, clientY }),
         );
       };
+      const hoverAt = (clientX: number, clientY: number) => {
+        polar.dispatchEvent(
+          new MouseEvent("pointermove", { clientX, clientY }),
+        );
+      };
+      const readout = document.querySelector(
+        ".js-lm-modeReadout",
+      ) as HTMLElement;
 
-      // Center narrow beam (straight ahead, cx=170, cy=148 → y=60) → Mid
-      clickAt(170, 60);
+      // Hovering Mid beam previews "MID" in top-right status readout
+      hoverAt(170, 56);
+      expect(readout.textContent).toBe("MID");
+      expect(readout.classList.contains("lmStage__readout--preview")).toBe(
+        true,
+      );
+      // Hovering outer wing previews "SIDE"
+      hoverAt(262, 120);
+      expect(readout.textContent).toBe("SIDE");
+      // Leaving restores active status ("STEREO")
+      polar.dispatchEvent(new MouseEvent("pointerleave"));
+      expect(readout.textContent).toBe("STEREO");
+      expect(readout.classList.contains("lmStage__readout--preview")).toBe(
+        false,
+      );
+
+      // Hovering reverse button previews "REVERSE"
+      const swapBtn = document.querySelector(
+        ".js-lm-swap-mode",
+      ) as HTMLButtonElement;
+      swapBtn.dispatchEvent(new MouseEvent("pointerenter"));
+      expect(readout.textContent).toBe("REVERSE");
+      swapBtn.dispatchEvent(new MouseEvent("pointerleave"));
+      expect(readout.textContent).toBe("STEREO");
+
+      // Center narrow beam (straight ahead, cx=170, cy=144 → y=56) → Mid
+      clickAt(170, 56);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("m");
       // Clicking active Mid beam again restores full stereo LR
-      clickAt(170, 60);
+      clickAt(170, 56);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
 
-      // Outer right lateral wing (deg ~ +75°, dx=+85, dy=22 → x=255, y=126) → Side
-      clickAt(255, 126);
+      // Outer right lateral wing (deg ~ +75°, dx=+92, dy=24 → x=262, y=120) → Side
+      clickAt(262, 120);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("s");
 
-      // Left quadrant (deg ~ -38°, dx=-48, dy=62 → x=122, y=86) → Left
-      clickAt(122, 86);
+      // Left quadrant (deg ~ -38°, dx=-48, dy=62 → x=122, y=82) → Left
+      clickAt(122, 82);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("l");
 
-      // Right quadrant (deg ~ +38°, dx=+48, dy=62 → x=218, y=86) → Right
-      clickAt(218, 86);
+      // Right quadrant (deg ~ +38°, dx=+48, dy=62 → x=218, y=82) → Right
+      clickAt(218, 82);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("r");
 
-      // Bottom-center pivot hub (cx=170, cy=148 → y=140) → Stereo LR
-      clickAt(170, 140);
+      // Bottom-center pivot hub (cx=170, cy=144 → y=136) → Stereo LR
+      clickAt(170, 136);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
 
       // Speaker icons are removed in the streamlined polar design
       expect(document.querySelector(".lmStage__speakers")).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  test("hovering bandpass filter previews band name in header readout and restores on leave", () => {
+    analyzeSettingsService.resetMonitorBandSolo();
+    const canvas = document.querySelector(
+      ".js-lm-bandCanvas",
+    ) as HTMLCanvasElement;
+    const readout = document.querySelector(".js-lm-bandReadout") as HTMLElement;
+    const rectSpy = jest
+      .spyOn(canvas, "getBoundingClientRect")
+      .mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 340,
+        height: 108,
+        right: 340,
+        bottom: 108,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    try {
+      const edges = analyzeSettingsService.monitorBandEdgesHz;
+      const nyq = Math.floor(analyzeSettingsService.sampleRate / 2);
+      const lo = Math.log10(10);
+      const hi = Math.log10(nyq);
+      const freqToX = (f: number) =>
+        12 + ((Math.log10(f) - lo) / (hi - lo)) * (340 - 24);
+      const midHz = Math.sqrt(edges[2] * edges[3]);
+      canvas.dispatchEvent(
+        new MouseEvent("pointermove", { clientX: freqToX(midHz), clientY: 54 }),
+      );
+      expect(readout.textContent).toBe("L-MID");
+      expect(readout.classList.contains("lmBandDeck__readout--preview")).toBe(
+        true,
+      );
+      canvas.dispatchEvent(new MouseEvent("pointerleave"));
+      expect(readout.textContent).toBe("FULL");
+      expect(readout.classList.contains("lmBandDeck__readout--preview")).toBe(
+        false,
+      );
     } finally {
       rectSpy.mockRestore();
     }
@@ -130,7 +207,12 @@ describe("liveMonitoringBarComponent", () => {
       {
         getEnvelope: () => {
           reads++;
-          return { left: 0.72, right: 0.45, playing };
+          return {
+            left: 0.72,
+            right: 0.45,
+            playing,
+            spectrum: new Float32Array(48).fill(0.6),
+          };
         },
         subscribePlaying: (cb) => {
           playingCb = cb;

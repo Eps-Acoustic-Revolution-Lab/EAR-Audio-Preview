@@ -950,11 +950,18 @@ button.workspacePane__tab:focus {
   color: var(--accent-strong);
 }
 
+.lmStage[data-active-mode] .lmStage__readout.lmStage__readout--preview,
+.lmBandDeck__readout.lmBandDeck__readout--preview {
+  border-style: dashed;
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+}
+
 .lmStage__polarWrap {
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  height: 162px;
+  height: 156px;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
   background-color: #070808;
@@ -1136,8 +1143,8 @@ button.workspacePane__tab:focus {
 .lmBandDeck__canvas {
   display: block;
   width: 100%;
-  height: 112px;
-  cursor: pointer;
+  height: 108px;
+  cursor: default;
   touch-action: none;
 }
 
