@@ -405,6 +405,18 @@
 .curveCorrectionOverlay__status--error {
   border-color: rgba(204, 108, 102, 0.55);
   color: var(--signal-red);
+  max-height: min(8em, 24vh);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+.curveCorrectionOverlay__status--error:focus-visible {
+  outline: 1px solid var(--signal-red);
+  outline-offset: -2px;
 }
 
 .curveCorrectionOverlay__telemetry {
@@ -418,18 +430,103 @@
   letter-spacing: 0.03em;
 }
 
-@media (max-width: 660px) {
-  .curveCorrectionOverlay__hudTop {
+@media (max-width: 660px), (max-height: 420px) {
+  .curveCorrectionOverlay__dialog {
+    display: flex;
     flex-direction: column;
-    align-items: stretch;
+    height: min(520px, 94vh);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .curveCorrectionOverlay__canvas {
+    --cc-plot-top: 14px;
+    --cc-plot-bottom: 24px;
+    position: static;
+    height: 0;
+    flex: 1 0 104px;
+  }
+
+  .curveCorrectionOverlay__hudTop {
+    position: relative;
+    inset: auto;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding: 6px 10px;
   }
 
   .curveCorrectionOverlay__presetDock {
-    width: 100%;
+    display: contents;
   }
 
   .curveCorrectionOverlay__toolDock {
+    grid-column: 2;
+    grid-row: 1;
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .curveCorrectionOverlay__presetDrawer {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .curveCorrectionOverlay__list,
+  .curveCorrectionOverlay__autoEqCard {
+    margin-top: 6px;
+  }
+
+  .curveCorrectionOverlay__autoEqFields {
+    flex-direction: row;
+  }
+
+  .curveCorrectionOverlay__field {
+    flex: 1;
+  }
+
+  .curveCorrectionOverlay__hudBottom {
+    position: static;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 0 10px 6px;
+  }
+
+  .curveCorrectionOverlay__status {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .curveCorrectionOverlay__status--error {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 660px) {
+  .curveCorrectionOverlay__hudTop {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .curveCorrectionOverlay__toolDock {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 4px;
+  }
+
+  .curveCorrectionOverlay__presetDrawer {
+    grid-row: 3;
+  }
+}
+
+@media (max-width: 380px) and (max-height: 300px) {
+  .curveCorrectionOverlay__bandSummary {
+    display: none;
+  }
+
+  .curveCorrectionOverlay__telemetry {
+    line-height: 1.25;
   }
 }
 

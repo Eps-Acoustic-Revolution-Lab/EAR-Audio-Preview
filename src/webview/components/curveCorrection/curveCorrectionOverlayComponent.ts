@@ -123,8 +123,6 @@ export default class CurveCorrectionOverlayComponent extends Component {
       <div class="curveCorrectionOverlay curveCorrectionOverlay--animating" hidden role="dialog" aria-modal="true" aria-label="Curve correction">
         <div class="curveCorrectionOverlay__backdrop js-cc-backdrop"></div>
         <div class="curveCorrectionOverlay__dialog">
-          <canvas class="curveCorrectionOverlay__canvas js-cc-canvas" width="840" height="500" aria-label="Parametric EQ editor"></canvas>
-
           <div class="curveCorrectionOverlay__hudTop">
             <div class="curveCorrectionOverlay__presetDock">
               <div class="curveCorrectionOverlay__presetPill">
@@ -176,9 +174,11 @@ export default class CurveCorrectionOverlayComponent extends Component {
             </div>
           </div>
 
+          <canvas class="curveCorrectionOverlay__canvas js-cc-canvas" width="840" height="500" aria-label="Parametric EQ editor"></canvas>
+
           <div class="curveCorrectionOverlay__hudBottom">
-            <p class="curveCorrectionOverlay__status js-cc-status"></p>
-            <span class="curveCorrectionOverlay__telemetry js-cc-telemetry">Drag handles · Wheel adjusts Q</span>
+            <p class="curveCorrectionOverlay__status js-cc-status" role="status"></p>
+            <span class="curveCorrectionOverlay__telemetry"><span class="curveCorrectionOverlay__bandSummary js-cc-band-summary"></span><span class="js-cc-telemetry">Drag handles · Wheel adjusts Q</span></span>
           </div>
         </div>
       </div>`;
@@ -752,18 +752,27 @@ export default class CurveCorrectionOverlayComponent extends Component {
 
   private _updateTelemetry(): void {
     const el = this._overlay.querySelector(".js-cc-telemetry");
-    if (!el) {
+    const summary = this._overlay.querySelector(".js-cc-band-summary");
+    if (!el || !summary) {
       return;
     }
     const p = this._settings.profile;
-    if (!p) {
-      el.textContent = "Drag handles · Wheel adjusts Q";
-      return;
+    const hint = p
+      ? "Drag handles · Wheel Q"
+      : "Drag handles · Wheel adjusts Q";
+    if (el.textContent !== hint) {
+      el.textContent = hint;
     }
-    const activeBands = p.filters.filter((f) => f.enabled).length;
-    const preamp =
-      p.preampDb > 0 ? `+${p.preampDb.toFixed(1)}` : p.preampDb.toFixed(1);
-    el.textContent = `${activeBands} BANDS · PREAMP ${preamp} dB · Drag handles · Wheel Q`;
+    let bandSummary = "";
+    if (p) {
+      const activeBands = p.filters.filter((f) => f.enabled).length;
+      const preamp =
+        p.preampDb > 0 ? `+${p.preampDb.toFixed(1)}` : p.preampDb.toFixed(1);
+      bandSummary = `${activeBands} BANDS · PREAMP ${preamp} dB · `;
+    }
+    if (summary.textContent !== bandSummary) {
+      summary.textContent = bandSummary;
+    }
   }
 
   private _setStatus(msg: string, isError = false): void {
@@ -773,6 +782,12 @@ export default class CurveCorrectionOverlayComponent extends Component {
     const el = this._overlay.querySelector(".js-cc-status") as HTMLElement;
     el.textContent = msg;
     el.classList.toggle("curveCorrectionOverlay__status--error", isError);
+    if (isError) {
+      el.tabIndex = 0;
+      el.scrollTop = 0;
+    } else {
+      el.removeAttribute("tabindex");
+    }
   }
 
   private async _ensureCatalog(): Promise<void> {
