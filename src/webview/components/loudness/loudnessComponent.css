@@ -91,8 +91,6 @@
   padding: 8px 40px 8px 12px;
   border-bottom: 1px solid var(--edge-line);
   background-color: var(--surface-1);
-  background-image: var(--dot-grid-pattern);
-  background-size: 6px 6px;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--text-primary);

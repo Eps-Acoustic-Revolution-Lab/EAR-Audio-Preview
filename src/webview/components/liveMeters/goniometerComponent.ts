@@ -2,8 +2,10 @@ import { EventType } from "../../events";
 import Component from "../../component";
 import {
   fillDotMatrixBackdrop,
+  getOscilloscopeTheme,
   OSCILLOSCOPE_THEME,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import type {
   LivePlayback,
   LiveComparisonInput,
@@ -252,6 +254,9 @@ export default class GoniometerComponent extends Component {
       };
       this._register({ dispose: _comparison.subscribe(redraw) });
     }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+      this._drawFrame(!!this._comparison);
+    });
     this._syncRaf();
   }
 
@@ -380,14 +385,15 @@ export default class GoniometerComponent extends Component {
     const inAlpha = polarSampleFillAlpha(0.9, fillBrightnessPct);
     const outAlpha = polarSampleFillAlpha(0.85, fillBrightnessPct);
 
+    const theme = getOscilloscopeTheme();
     accCtx.save();
-    /* No glow — phosphor emerald / amber RMS-positioned dots. */
+    /* No glow — themed RMS-positioned dots. */
     accCtx.shadowBlur = 0;
     accCtx.globalAlpha = drawAlpha;
     accCtx.fillStyle = traceColor(
       this._traceColor,
       inAlpha,
-      `rgba(66, 207, 132, ${inAlpha})`,
+      `rgba(${theme.accentRgb}, ${inAlpha})`,
     );
     accCtx.fill(pathIn);
     accCtx.fillStyle = traceColor(
@@ -805,29 +811,30 @@ export default class GoniometerComponent extends Component {
     const { w, h, dpr, ctx } = sized;
     const mode = this._analyzeSettingsService.liveSoundFieldMode;
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
+    const theme = getOscilloscopeTheme();
+    ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(0, 0, w, h);
-    fillDotMatrixBackdrop(ctx, 0, 0, w, h, dpr);
 
     if (mode === "lissajous") {
       const { cx, cy, radius } = this._circularLayout(w, h, dpr);
-      this._drawCircularMsGrid(ctx, cx, cy, radius, dpr);
       ctx.save();
       clipCircle(ctx, cx, cy, radius);
+      fillDotMatrixBackdrop(ctx, 0, 0, w, h, dpr, theme.dotGrid);
       if (this._comparison) {
         this._forEachTrace(() => this._drawLissajous(ctx, cx, cy, radius, dpr));
       } else {
         this._drawLissajous(ctx, cx, cy, radius, dpr);
       }
       ctx.restore();
+      this._drawCircularMsGrid(ctx, cx, cy, radius, dpr);
       return;
     }
 
     const { cx, cy, radius } = this._semicircleLayout(w, h, dpr);
-    this._drawSoundFieldGridSemicircle(ctx, cx, cy, radius, dpr);
 
     ctx.save();
     clipUpperSemicircle(ctx, cx, cy, radius);
+    fillDotMatrixBackdrop(ctx, 0, 0, w, h, dpr, theme.dotGrid);
 
     if (mode === "polarSample") {
       if (this._comparison) {
@@ -837,7 +844,6 @@ export default class GoniometerComponent extends Component {
         this._drawPolarSample(ctx, w, h);
       }
       this._drawSoundFieldGridSemicircleLines(ctx, cx, cy, radius, dpr);
-      this._drawSoundFieldGridSemicircleLabels(ctx, cx, cy, radius, dpr);
     } else {
       if (this._comparison) {
         this._forEachTrace(() => this._drawPolarLevel(ctx, cx, cy, radius));
@@ -848,10 +854,12 @@ export default class GoniometerComponent extends Component {
 
     ctx.restore();
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.canvasBg;
+    ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(0, cy + 1, w, h - cy);
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.zeroLine;
+    this._drawSoundFieldGridSemicircle(ctx, cx, cy, radius, dpr);
+
+    ctx.fillStyle = theme.zeroLine;
     ctx.beginPath();
     ctx.arc(cx, cy, 2 * dpr, 0, Math.PI * 2);
     ctx.fill();
@@ -875,6 +883,7 @@ export default class GoniometerComponent extends Component {
     radius: number,
     dpr: number,
   ) {
+    const theme = getOscilloscopeTheme();
     const dot = Math.max(1, 1.1 * dpr);
     for (const pt of this._lissajouPoints) {
       const px = cx - pt.s * radius;
@@ -884,7 +893,7 @@ export default class GoniometerComponent extends Component {
       ctx.fillStyle = traceColor(
         this._traceColor,
         0.92,
-        "rgba(66, 207, 132, 0.92)",
+        `rgba(${theme.accentRgb}, 0.92)`,
       );
       ctx.fillRect(px - dot * 0.5, py - dot * 0.5, dot, dot);
     }
@@ -897,6 +906,7 @@ export default class GoniometerComponent extends Component {
     cy: number,
     radius: number,
   ) {
+    const theme = getOscilloscopeTheme();
     const norm = polarLevelDrawNorm(this._polarDisplayScale);
     if (norm <= 0) {
       return;
@@ -913,11 +923,11 @@ export default class GoniometerComponent extends Component {
     const rmsGradient = ctx.createLinearGradient(0, cy - radius, 0, cy);
     rmsGradient.addColorStop(
       0,
-      traceColor(this._traceColor, 0.45, "rgba(66, 207, 132, 0.55)"),
+      traceColor(this._traceColor, 0.45, `rgba(${theme.accentRgb}, 0.55)`),
     );
     rmsGradient.addColorStop(
       1,
-      traceColor(this._traceColor, 0.12, "rgba(23, 110, 66, 0.18)"),
+      traceColor(this._traceColor, 0.12, `rgba(${theme.accentRgb}, 0.14)`),
     );
 
     ctx.fillStyle = rmsGradient;

@@ -4,8 +4,9 @@ import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import PlayerSettingsService from "../../services/playerSettingsService";
 import {
   fillDotMatrixClipped,
-  OSCILLOSCOPE_THEME,
+  getOscilloscopeTheme,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
 const MIN_FREQ_HZ = 10;
 
@@ -133,6 +134,10 @@ export class FilterResponseVisual extends Disposable {
         dispose: () => settings.removeEventListener(evt, redraw),
       });
     }
+    window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
+    this._register({
+      dispose: () => window.removeEventListener(UI_THEME_CHANGE_EVENT, redraw),
+    });
 
     this.draw();
   }
@@ -244,6 +249,7 @@ export class FilterResponseVisual extends Disposable {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const theme = getOscilloscopeTheme();
     const maxFreq = this._maxFreq();
     const plotL = this._padL;
     const plotR = w - this._padR;
@@ -255,6 +261,12 @@ export class FilterResponseVisual extends Disposable {
       plotT + ((3 - Math.max(-24, Math.min(3, db))) / 27) * plotH;
     const zeroY = dbToY(0);
 
+    // Solid dark axis gutters so text labels never sit over dot-matrix texture
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, 0, w, plotT);
+    ctx.fillRect(0, plotB, w, h - plotB);
+    ctx.fillRect(0, 0, plotL, h);
+
     // Subtle log frequency grid lines & ticks
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = "top";
@@ -263,14 +275,14 @@ export class FilterResponseVisual extends Disposable {
         continue;
       }
       const x = Math.round(this._freqToX(f, w)) + 0.5;
-      ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
+      ctx.strokeStyle = theme.gridLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, plotT);
       ctx.lineTo(x, plotB);
       ctx.stroke();
 
-      ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+      ctx.fillStyle = theme.axisText;
       ctx.textAlign = "center";
       ctx.fillText(formatHzCompact(f), x, plotB + 4);
     }
@@ -278,13 +290,12 @@ export class FilterResponseVisual extends Disposable {
     // 0 dB & -12 dB reference lines
     for (const db of [0, -12, -24]) {
       const y = Math.round(dbToY(db)) + 0.5;
-      ctx.strokeStyle =
-        db === 0 ? OSCILLOSCOPE_THEME.zeroLine : OSCILLOSCOPE_THEME.gridLine;
+      ctx.strokeStyle = db === 0 ? theme.zeroLine : theme.gridLine;
       ctx.beginPath();
       ctx.moveTo(plotL, y);
       ctx.lineTo(plotR, y);
       ctx.stroke();
-      ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+      ctx.fillStyle = theme.axisText;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
       ctx.fillText(`${db}`, plotL - 5, y);
@@ -333,9 +344,7 @@ export class FilterResponseVisual extends Disposable {
       plotW,
       plotH,
       1,
-      hpfOn || lpfOn
-        ? OSCILLOSCOPE_THEME.hatchGreen
-        : "rgba(180, 196, 188, 0.14)",
+      hpfOn || lpfOn ? theme.hatchGreen : "rgba(180, 196, 188, 0.14)",
       4,
       1.5,
     );
@@ -343,9 +352,7 @@ export class FilterResponseVisual extends Disposable {
 
     // Response curve stroke
     ctx.strokeStyle =
-      hpfOn || lpfOn
-        ? OSCILLOSCOPE_THEME.traceGreenBright
-        : "rgba(164, 175, 169, 0.55)";
+      hpfOn || lpfOn ? theme.traceGreenBright : "rgba(164, 175, 169, 0.55)";
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     pts.forEach((p, idx) => {
@@ -367,7 +374,7 @@ export class FilterResponseVisual extends Disposable {
       const y = dbToY(evalResponseDb(freq));
       ctx.save();
       ctx.strokeStyle = enabled
-        ? OSCILLOSCOPE_THEME.traceGreen
+        ? theme.traceGreen
         : "rgba(124, 134, 128, 0.45)";
       ctx.lineWidth = this._dragging === kind ? 1.8 : 1;
       ctx.setLineDash([2, 3]);
@@ -381,9 +388,7 @@ export class FilterResponseVisual extends Disposable {
       const r = this._dragging === kind ? 5 : 4;
       ctx.fillStyle = "#090b0a";
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      ctx.strokeStyle = enabled
-        ? OSCILLOSCOPE_THEME.traceGreenBright
-        : "#68726c";
+      ctx.strokeStyle = enabled ? theme.traceGreenBright : "#68726c";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x - r, y - r, r * 2, r * 2);
       ctx.restore();
@@ -399,15 +404,15 @@ export class FilterResponseVisual extends Disposable {
       alignRight: boolean,
       active: boolean,
     ) => {
-      const tw = 64;
+      const tw = 68;
       const bx = alignRight ? x - tw : x;
-      ctx.fillStyle = active ? "#090b0a" : "rgba(12, 14, 13, 0.85)";
-      ctx.fillRect(bx, 2, tw, 14);
-      ctx.strokeStyle = active ? OSCILLOSCOPE_THEME.traceGreen : "#2a2f2d";
+      ctx.fillStyle = active ? "#090b0a" : "rgba(12, 14, 13, 0.94)";
+      ctx.fillRect(bx, 2, tw, 15);
+      ctx.strokeStyle = active ? theme.traceGreen : "#2a2f2d";
       ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, 2.5, tw - 1, 13);
-      ctx.fillStyle = active ? "#edf5f0" : OSCILLOSCOPE_THEME.axisText;
-      ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+      ctx.strokeRect(bx + 0.5, 2.5, tw - 1, 14);
+      ctx.fillStyle = active ? theme.axisTextBright : theme.axisText;
+      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, bx + tw / 2, 9.5);
@@ -417,11 +422,20 @@ export class FilterResponseVisual extends Disposable {
     drawTag(`LPF ${formatHzCompact(fL)}`, plotR, true, lpfOn);
 
     if (this._settings.matchFilterFrequencyToSpectrogram) {
-      ctx.fillStyle = "rgba(164, 175, 169, 0.72)";
-      ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+      const lockText = "LOCKED TO SPECTROGRAM";
+      const lw = 148;
+      const lx = Math.round((plotL + plotR - lw) / 2);
+      const ly = Math.round(zeroY - 21);
+      ctx.fillStyle = theme.labelPlateBg;
+      ctx.fillRect(lx, ly, lw, 16);
+      ctx.strokeStyle = theme.labelPlateBorder;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, 15);
+      ctx.fillStyle = theme.axisTextBright;
+      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("LOCKED TO SPECTROGRAM", (plotL + plotR) / 2, zeroY - 12);
+      ctx.fillText(lockText, lx + lw / 2, ly + 8.5);
     }
   }
 }
@@ -513,6 +527,10 @@ export class PeakCeilingVisual extends Disposable {
         );
       },
     });
+    window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
+    this._register({
+      dispose: () => window.removeEventListener(UI_THEME_CHANGE_EVENT, redraw),
+    });
 
     this.draw();
   }
@@ -543,6 +561,7 @@ export class PeakCeilingVisual extends Disposable {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const theme = getOscilloscopeTheme();
     const min = AnalyzeSettingsService.HEARING_PROTECTION_PEAK_DBFS_MIN;
     const max = AnalyzeSettingsService.HEARING_PROTECTION_PEAK_DBFS_MAX;
     const enabled = this._analyzeSettings.hearingProtectionEnabled;
@@ -554,10 +573,15 @@ export class PeakCeilingVisual extends Disposable {
     const barH = 18;
     const dbToX = (db: number) => plotL + ((db - min) / (max - min)) * plotW;
 
+    // Solid dark header & footer strips behind caption/tick text
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, 0, w, barY - 2);
+    ctx.fillRect(0, barY + barH + 3, w, h - (barY + barH + 3));
+
     const threshX = dbToX(limitDb);
     const zeroX = dbToX(0);
 
-    // Segmented LED track: green safe zone < threshold, muted coral mute zone > threshold
+    // Segmented LED track: themed safe zone < threshold, muted coral mute zone > threshold
     const step = 6;
     for (let x = plotL; x < plotR - 2; x += step) {
       const segMidDb = min + ((x + 2 - plotL) / plotW) * (max - min);
@@ -569,7 +593,7 @@ export class PeakCeilingVisual extends Disposable {
       } else if (segMidDb > 0) {
         ctx.fillStyle = "rgba(201, 162, 75, 0.45)";
       } else {
-        ctx.fillStyle = "rgba(60, 168, 110, 0.46)";
+        ctx.fillStyle = `rgba(${theme.accentRgb}, 0.46)`;
       }
       ctx.fillRect(x, barY, step - 2, barH);
     }
@@ -583,7 +607,7 @@ export class PeakCeilingVisual extends Disposable {
     ctx.stroke();
 
     // Threshold marker bar
-    ctx.strokeStyle = enabled ? OSCILLOSCOPE_THEME.traceCoral : "#5e6762";
+    ctx.strokeStyle = enabled ? theme.traceCoral : "#5e6762";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(threshX, barY - 5);
@@ -593,7 +617,7 @@ export class PeakCeilingVisual extends Disposable {
     // Handle cap
     ctx.fillStyle = "#090b0a";
     ctx.fillRect(threshX - 4, barY - 7, 8, 6);
-    ctx.strokeStyle = enabled ? OSCILLOSCOPE_THEME.traceCoral : "#5e6762";
+    ctx.strokeStyle = enabled ? theme.traceCoral : "#5e6762";
     ctx.lineWidth = 1.2;
     ctx.strokeRect(threshX - 4, barY - 7, 8, 6);
 
@@ -602,23 +626,16 @@ export class PeakCeilingVisual extends Disposable {
     ctx.textBaseline = "top";
     for (const db of [-12, -6, 0, 6, 12]) {
       const tx = dbToX(db);
-      ctx.fillStyle =
-        db === 0
-          ? OSCILLOSCOPE_THEME.axisTextBright
-          : OSCILLOSCOPE_THEME.axisText;
+      ctx.fillStyle = db === 0 ? theme.axisTextBright : theme.axisText;
       ctx.textAlign = db === -12 ? "left" : db === 12 ? "right" : "center";
       ctx.fillText(db > 0 ? `+${db}` : `${db}`, tx, barY + barH + 7);
     }
 
     ctx.textBaseline = "bottom";
-    ctx.fillStyle = enabled
-      ? OSCILLOSCOPE_THEME.traceGreenBright
-      : OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = enabled ? theme.traceGreenBright : theme.axisText;
     ctx.textAlign = "left";
     ctx.fillText("PASS", plotL, barY - 4);
-    ctx.fillStyle = enabled
-      ? OSCILLOSCOPE_THEME.traceCoral
-      : OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = enabled ? theme.traceCoral : theme.axisText;
     ctx.textAlign = "right";
     ctx.fillText(
       `MUTE > ${limitDb > 0 ? `+${limitDb.toFixed(1)}` : limitDb.toFixed(1)} dBFS`,

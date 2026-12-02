@@ -130,4 +130,37 @@ describe("settingTabComponent", () => {
     );
     analyzeSettingsService.hearingProtectionEnabled = prevHp;
   });
+
+  test("Color Theme section switches curated studio palettes live and updates DOM theme", () => {
+    const root = document.querySelector(".settingTab") as HTMLElement;
+    const appearanceNav = document.querySelector(
+      '.js-settingsNav[data-section="appearance"]',
+    ) as HTMLButtonElement;
+    expect(appearanceNav).toBeTruthy();
+
+    appearanceNav.click();
+    expect(root.dataset.settingsSection).toBe("appearance");
+
+    const cards = document.querySelectorAll(".js-themeCard");
+    expect(cards.length).toBe(5);
+
+    const amberCard = document.querySelector(
+      '.js-themeCard[data-theme-id="amber"]',
+    ) as HTMLButtonElement;
+    const badge = document.querySelector(".js-themeActiveBadge") as HTMLElement;
+    amberCard.click();
+    expect(analyzeSettingsService.uiColorTheme).toBe("amber");
+    expect(document.documentElement.dataset.earTheme).toBe("amber");
+    expect(amberCard.getAttribute("aria-checked")).toBe("true");
+    expect(badge.textContent).toBe("WARM PHOSPHOR");
+
+    // Restore mono default
+    (
+      document.querySelector(
+        '.js-themeCard[data-theme-id="mono"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(analyzeSettingsService.uiColorTheme).toBe("mono");
+    expect(document.documentElement.dataset.earTheme).toBe("mono");
+  });
 });

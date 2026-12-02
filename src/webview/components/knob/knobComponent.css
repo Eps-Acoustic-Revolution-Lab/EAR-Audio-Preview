@@ -39,7 +39,7 @@
 }
 
 .earEqKnob__active {
-  filter: drop-shadow(0 0 2px rgba(60, 168, 110, 0.4));
+  filter: drop-shadow(0 0 2px rgba(var(--accent-rgb), 0.42));
 }
 
 /* Flat machined-black center cap with subtle 4px pixel dot texture */

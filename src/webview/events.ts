@@ -125,6 +125,8 @@ export class EventType {
   /** `detail: { value: number }` — 5-bit mask of active bands; 0 or 0b11111 = full-range bypass. */
   public static readonly AS_UPDATE_MONITOR_BAND_SOLO_MASK =
     "as-update-monitor-band-solo-mask";
+  /** `detail: { value: UiColorTheme }` — active UI color palette. */
+  public static readonly AS_UPDATE_UI_COLOR_THEME = "as-update-ui-color-theme";
   /** `detail: { pane: WorkspacePaneId }` — active workspace column for FAB / options. */
   public static readonly WORKSPACE_ACTIVE_PANE = "workspace-active-pane";
   public static readonly UPDATE_PLAYBACK_POSITION = "update-playback-position";

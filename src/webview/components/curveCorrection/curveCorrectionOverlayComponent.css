@@ -212,13 +212,13 @@
 }
 
 .curveCorrectionOverlay__listItem:hover {
-  background: rgba(114, 179, 141, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--text-primary);
 }
 
 .curveCorrectionOverlay__listItem--active {
-  background: #0b0f0d;
-  color: #f0f7f3;
+  background: #0d100f;
+  color: #f3f7f5;
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -229,8 +229,8 @@
   letter-spacing: 0.05em;
   padding: 1px 5px;
   border-radius: var(--r-1);
-  background: rgba(114, 179, 141, 0.12);
-  border: 1px solid rgba(114, 179, 141, 0.35);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
   color: var(--accent-strong);
 }
 
@@ -241,8 +241,8 @@
   gap: 8px;
   padding: 10px;
   border-radius: var(--r-2);
-  border: 1px solid #2b352f;
-  background: rgba(9, 12, 10, 0.92);
+  border: 1px solid var(--edge-line);
+  background: rgba(9, 10, 10, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.62);

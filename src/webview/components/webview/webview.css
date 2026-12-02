@@ -142,8 +142,8 @@ body > #root {
   0% {
     border-color: var(--accent-strong);
     box-shadow:
-      0 0 0 2px rgba(124, 212, 164, 0.72),
-      0 0 18px rgba(86, 186, 130, 0.48);
+      0 0 0 2px rgba(var(--accent-rgb), 0.72),
+      0 0 18px rgba(var(--accent-rgb), 0.44);
   }
   100% {
     border-color: var(--edge-hi);

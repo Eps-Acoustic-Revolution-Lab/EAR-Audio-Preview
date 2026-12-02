@@ -1,4 +1,5 @@
 import { Disposable } from "../../../dispose";
+import { getActiveUiTheme, UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
 const MORPH_DURATION_MS = 210;
 const CELL = 6;
@@ -33,6 +34,7 @@ export class ViewportWaterLoader extends Disposable {
   private _maskPattern: CanvasPattern | null | undefined = undefined;
   private _bodyGradient: CanvasGradient | null = null;
   private _gradientH = 0;
+  private _gradientThemeId = "";
   private _arrivedTimer = 0;
   private _arrivedFab: HTMLElement | null = null;
 
@@ -61,6 +63,20 @@ export class ViewportWaterLoader extends Disposable {
       });
       ro.observe(overlay);
       this._register({ dispose: () => ro.disconnect() });
+    }
+    if (typeof window !== "undefined") {
+      const onThemeChange = () => {
+        this._bodyGradient = null;
+        this._gradientThemeId = "";
+        if (this._visible && this._reduceMotion && this._morphRaf === 0) {
+          this._drawFrame();
+        }
+      };
+      window.addEventListener(UI_THEME_CHANGE_EVENT, onThemeChange);
+      this._register({
+        dispose: () =>
+          window.removeEventListener(UI_THEME_CHANGE_EVENT, onThemeChange),
+      });
     }
   }
 
@@ -358,20 +374,21 @@ export class ViewportWaterLoader extends Disposable {
     const curR = Math.max(minR, maxR * (1 - eased) + minR * eased);
     const fadeOut = p > 0.8 ? Math.max(0, 1 - (p - 0.8) / 0.2) : 1;
 
+    const theme = getActiveUiTheme();
     // 1. Shrinking dark pixel-matrix field interior (reveals audio canvas behind)
     ctx.beginPath();
     this._traceQuantizedPixelRing(ctx, cx, cy, curR, false);
-    ctx.fillStyle = `rgba(12, 26, 18, ${(0.84 * fadeOut).toFixed(3)})`;
+    ctx.fillStyle = `rgba(12, 14, 13, ${(0.86 * fadeOut).toFixed(3)})`;
     ctx.fill();
 
-    // 2. Trailing emerald pixel ring band
+    // 2. Trailing themed pixel ring band
     const bandInner = Math.max(0, curR - CELL * 5);
     ctx.beginPath();
     this._traceQuantizedPixelRing(ctx, cx, cy, curR, false);
     if (bandInner > 0) {
       this._traceQuantizedPixelRing(ctx, cx, cy, bandInner, true);
     }
-    ctx.fillStyle = `rgba(74, 182, 124, ${(0.56 * fadeOut).toFixed(3)})`;
+    ctx.fillStyle = `rgba(${theme.accentRgb}, ${(0.56 * fadeOut).toFixed(3)})`;
     ctx.fill();
 
     // 3. Bright leading pixel-step convergence crest
@@ -381,7 +398,7 @@ export class ViewportWaterLoader extends Disposable {
     if (crestInner > 0) {
       this._traceQuantizedPixelRing(ctx, cx, cy, crestInner, true);
     }
-    ctx.fillStyle = `rgba(176, 240, 206, ${(0.88 * fadeOut).toFixed(3)})`;
+    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, ${(0.88 * fadeOut).toFixed(3)})`;
     ctx.fill();
 
     // 4. Discrete pixel sparks snapping onto the 6px grid as they pull into the orb
@@ -394,7 +411,7 @@ export class ViewportWaterLoader extends Disposable {
       const sy = Math.round((cy + Math.sin(angle) * sparkR) / CELL) * CELL;
       ctx.rect(sx, sy, CELL, CELL);
     }
-    ctx.fillStyle = `rgba(130, 218, 170, ${(0.68 * fadeOut).toFixed(3)})`;
+    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, ${(0.68 * fadeOut).toFixed(3)})`;
     ctx.fill();
 
     // 5. Mask the entire collapse into crisp 4×4px pixel-matrix cells on 6px pitch
@@ -454,12 +471,18 @@ export class ViewportWaterLoader extends Disposable {
       );
     }
 
+    const theme = getActiveUiTheme();
     // Fill 1: Stepped water body below colY + 2 * CELL with a single vertical gradient
-    if (!this._bodyGradient || this._gradientH !== h) {
+    if (
+      !this._bodyGradient ||
+      this._gradientH !== h ||
+      this._gradientThemeId !== theme.id
+    ) {
       this._gradientH = h;
+      this._gradientThemeId = theme.id;
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "rgba(60, 168, 110, 0.28)");
-      g.addColorStop(1, "rgba(60, 168, 110, 0.10)");
+      g.addColorStop(0, `rgba(${theme.accentRgb}, 0.28)`);
+      g.addColorStop(1, `rgba(${theme.accentRgb}, 0.10)`);
       this._bodyGradient = g;
     }
     ctx.beginPath();
@@ -483,7 +506,7 @@ export class ViewportWaterLoader extends Disposable {
         ctx.rect(c * CELL, sy, CELL, CELL);
       }
     }
-    ctx.fillStyle = "rgba(60, 168, 110, 0.42)";
+    ctx.fillStyle = `rgba(${theme.accentRgb}, 0.42)`;
     ctx.fill();
 
     // Fill 3: Batched luminous wave crest row (colY)
@@ -494,7 +517,7 @@ export class ViewportWaterLoader extends Disposable {
         ctx.rect(c * CELL, cy, CELL, CELL);
       }
     }
-    ctx.fillStyle = "rgba(130, 216, 170, 0.78)";
+    ctx.fillStyle = `rgba(${theme.accentGlowRgb}, 0.78)`;
     ctx.fill();
 
     // Fill 4: Mask into crisp 6px pixel-matrix cells (4×4 lit pixel, 2px dark seam)

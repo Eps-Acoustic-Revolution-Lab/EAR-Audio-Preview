@@ -4,7 +4,11 @@ import {
   TIMELINE_PLOT_PAD_LEFT,
   TIMELINE_PLOT_PAD_RIGHT,
 } from "./timelinePlotLayout";
-import { fillDotMatrixBackdrop, OSCILLOSCOPE_THEME } from "./dotMatrixCanvas";
+import {
+  fillDotMatrixBackdrop,
+  getOscilloscopeTheme,
+  OSCILLOSCOPE_THEME,
+} from "./dotMatrixCanvas";
 
 export const STRIP_PLOT_PAD_TOP = 12;
 export const STRIP_PLOT_PAD_BOTTOM = 22;
@@ -84,11 +88,10 @@ export function fillCanvasBackground(
   plot: StripPlotRect,
   color: string,
 ): void {
+  const theme = getOscilloscopeTheme();
   ctx.clearRect(0, 0, plot.w, plot.h);
   ctx.fillStyle =
-    color === "#0f0f0f" || color === "#111111"
-      ? OSCILLOSCOPE_THEME.canvasBg
-      : color;
+    color === "#0f0f0f" || color === "#111111" ? theme.canvasBg : color;
   ctx.fillRect(0, 0, plot.w, plot.h);
   fillDotMatrixBackdrop(
     ctx,
@@ -97,6 +100,7 @@ export function fillCanvasBackground(
     plot.plotW,
     plot.plotH,
     plot.dpr,
+    theme.dotGrid,
   );
 }
 
@@ -108,15 +112,17 @@ export function drawHorizontalGrid(
   labelFormatter: (v: number) => string,
   minLabelTopPx = 18,
 ): void {
-  ctx.strokeStyle = OSCILLOSCOPE_THEME.gridLine;
+  const theme = getOscilloscopeTheme();
+  ctx.strokeStyle = theme.gridLine;
   ctx.lineWidth = 1;
   ctx.setLineDash([2 * plot.dpr, 4 * plot.dpr]);
-  ctx.font = `${9 * plot.dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+  ctx.font = `${9.5 * plot.dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   const labelX = plot.padL + STRIP_Y_LABEL_INSET * plot.dpr;
   const minLabelY = minLabelTopPx * plot.dpr;
+  const padX = 3 * plot.dpr;
+  const plateH = 12 * plot.dpr;
   for (const tick of ticks) {
     const y = valueToY(tick);
     if (!Number.isFinite(y)) {
@@ -127,7 +133,12 @@ export function drawHorizontalGrid(
     ctx.lineTo(plot.padL + plot.plotW, y);
     ctx.stroke();
     if (y >= minLabelY) {
-      ctx.fillText(labelFormatter(tick), labelX, y);
+      const label = labelFormatter(tick);
+      const plateW = Math.ceil(label.length * 5.8 * plot.dpr) + padX * 2;
+      ctx.fillStyle = theme.labelPlateBg;
+      ctx.fillRect(labelX - padX, y - plateH / 2, plateW, plateH);
+      ctx.fillStyle = theme.axisText;
+      ctx.fillText(label, labelX, y);
     }
   }
   ctx.setLineDash([]);

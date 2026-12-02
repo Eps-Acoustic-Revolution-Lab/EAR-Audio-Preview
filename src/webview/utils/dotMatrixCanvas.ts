@@ -1,3 +1,5 @@
+import { getActiveUiTheme } from "./uiTheme";
+
 export const OSCILLOSCOPE_THEME = {
   canvasBg: "#070808",
   canvasBgTop: "#090a0a",
@@ -16,6 +18,34 @@ export const OSCILLOSCOPE_THEME = {
   hatchGreen: "rgba(60, 168, 110, 0.28)",
   hatchCoral: "rgba(207, 92, 92, 0.24)",
 } as const;
+
+export function getOscilloscopeTheme() {
+  const t = getActiveUiTheme();
+  return {
+    canvasBg: t.canvas.bg,
+    canvasBgTop: t.canvas.bgTop,
+    canvasBgBottom: t.canvas.bgBottom,
+    dotGrid: t.canvas.dotGrid,
+    gridLine: t.canvas.gridLine,
+    gridMajor: t.canvas.gridMajor,
+    zeroLine: t.canvas.zeroLine,
+    axisText: t.canvas.textMuted,
+    axisTextBright: t.canvas.textBright,
+    traceGreen: t.accent,
+    traceGreenBright: t.accentBright,
+    traceTeal: t.secondary,
+    traceAmber: "#c9a24b",
+    traceCoral: "#cf5c5c",
+    hatchGreen: t.canvas.hatch,
+    hatchCoral: "rgba(207, 92, 92, 0.24)",
+    accentRgb: t.accentRgb,
+    accentGlowRgb: t.accentGlowRgb,
+    dotTintRgb: t.dotTintRgb,
+    labelPlateBg: t.canvas.labelPlateBg,
+    labelPlateBorder: t.canvas.labelPlateBorder,
+    labelPlateActiveBorder: t.canvas.labelPlateActiveBorder,
+  };
+}
 
 const tileCache = new Map<string, HTMLCanvasElement>();
 

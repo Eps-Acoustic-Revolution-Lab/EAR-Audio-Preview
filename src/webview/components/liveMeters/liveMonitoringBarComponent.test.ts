@@ -70,9 +70,9 @@ describe("liveMonitoringBarComponent", () => {
       left: 0,
       top: 0,
       width: 340,
-      height: 154,
+      height: 162,
       right: 340,
-      bottom: 154,
+      bottom: 162,
       x: 0,
       y: 0,
       toJSON: () => ({}),
@@ -84,30 +84,72 @@ describe("liveMonitoringBarComponent", () => {
         );
       };
 
-      // Center narrow beam (straight ahead, cx=170, cy=136 → y=60) → Mid
+      // Center narrow beam (straight ahead, cx=170, cy=148 → y=60) → Mid
       clickAt(170, 60);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("m");
       // Clicking active Mid beam again restores full stereo LR
       clickAt(170, 60);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
 
-      // Outer right lateral wing (deg ~ +75°, dx=+85, dy=20 → x=255, y=116) → Side
-      clickAt(255, 116);
+      // Outer right lateral wing (deg ~ +75°, dx=+85, dy=22 → x=255, y=126) → Side
+      clickAt(255, 126);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("s");
 
-      // Left quadrant (deg ~ -38°, dx=-48, dy=62 → x=122, y=74) → Left
-      clickAt(122, 74);
+      // Left quadrant (deg ~ -38°, dx=-48, dy=62 → x=122, y=86) → Left
+      clickAt(122, 86);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("l");
 
-      // Right quadrant (deg ~ +38°, dx=+48, dy=62 → x=218, y=74) → Right
-      clickAt(218, 74);
+      // Right quadrant (deg ~ +38°, dx=+48, dy=62 → x=218, y=86) → Right
+      clickAt(218, 86);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("r");
 
-      // Bottom-center pivot hub (cx=170, cy=136 → y=126) → Stereo LR
-      clickAt(170, 126);
+      // Bottom-center pivot hub (cx=170, cy=148 → y=140) → Stereo LR
+      clickAt(170, 140);
       expect(analyzeSettingsService.liveMonitoringMode).toBe("lr");
+
+      // Speaker icons are removed in the streamlined polar design
+      expect(document.querySelector(".lmStage__speakers")).toBeNull();
     } finally {
       rectSpy.mockRestore();
+    }
+  });
+
+  test("envelope source lifecycle wakes when active and playing, sleeps on deactivate", () => {
+    let playing = false;
+    let reads = 0;
+    let playingCb: (() => void) | null = null;
+    const mount = document.createElement("div");
+    mount.id = "transportEnvelopeMount";
+    document.body.appendChild(mount);
+    const localBar = new LiveMonitoringBarComponent(
+      "#transportEnvelopeMount",
+      analyzeSettingsService,
+      undefined,
+      undefined,
+      undefined,
+      {
+        getEnvelope: () => {
+          reads++;
+          return { left: 0.72, right: 0.45, playing };
+        },
+        subscribePlaying: (cb) => {
+          playingCb = cb;
+          return () => {
+            playingCb = null;
+          };
+        },
+      },
+    );
+    try {
+      localBar.setActive(true);
+      const readsWhenPaused = reads;
+      playing = true;
+      playingCb?.();
+      expect(reads).toBeGreaterThan(readsWhenPaused);
+      localBar.setActive(false);
+    } finally {
+      localBar.dispose();
+      mount.remove();
     }
   });
 

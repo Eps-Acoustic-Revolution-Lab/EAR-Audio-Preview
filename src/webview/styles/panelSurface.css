@@ -395,8 +395,8 @@
   background-color: #0f1311;
   border-color: var(--accent-strong);
   box-shadow:
-    0 0 0 1px rgba(60, 168, 110, 0.52),
-    0 0 12px rgba(60, 168, 110, 0.28);
+    0 0 0 1px rgba(var(--accent-rgb), 0.52),
+    0 0 12px rgba(var(--accent-rgb), 0.28);
 }
 
 .panelAction:focus-visible {

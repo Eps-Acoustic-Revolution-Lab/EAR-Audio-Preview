@@ -1,7 +1,7 @@
 /* ── CSS custom properties for live meter color theming ───────────────────── */
 :root {
   --meter-bg: #070808;
-  --meter-green: #3ca86e;
+  --meter-green: var(--accent);
   --meter-yellow: #c9a24b;
   --meter-red: #cf5c5c;
   --meter-rms-alpha: 0.78;
@@ -12,19 +12,19 @@
   --meter-col-width: 0px;
 
   --gonioMeter-bg: #070808;
-  --gonioMeter-grid: rgba(210, 226, 217, 0.1);
-  --gonioMeter-axis: rgba(180, 216, 196, 0.28);
-  --gonioMeter-point: #3ca86e;
-  --gonioMeter-beam-inphase: rgba(60, 168, 110, 0.82);
+  --gonioMeter-grid: rgba(220, 226, 223, 0.1);
+  --gonioMeter-axis: rgba(220, 226, 223, 0.28);
+  --gonioMeter-point: var(--accent);
+  --gonioMeter-beam-inphase: rgba(var(--accent-rgb), 0.84);
   --gonioMeter-beam-oophase: rgba(201, 162, 75, 0.82);
   --gonioMeter-corr-negative: #cf5c5c;
-  --gonioMeter-corr-positive: #3ca86e;
+  --gonioMeter-corr-positive: var(--accent);
 
   --spectrum-bg: #070808;
-  --spectrum-grid: rgba(210, 226, 217, 0.095);
-  --spectrum-fill-top: rgba(60, 168, 110, 0.34);
-  --spectrum-fill-bottom: rgba(24, 84, 52, 0.08);
-  --spectrum-line: #6dc495;
+  --spectrum-grid: rgba(220, 226, 223, 0.095);
+  --spectrum-fill-top: rgba(var(--accent-rgb), 0.32);
+  --spectrum-fill-bottom: rgba(var(--accent-rgb), 0.06);
+  --spectrum-line: var(--accent-strong);
 
   --live-col-width: 0px;
   --live-split-ratio: 0.5;
@@ -779,12 +779,15 @@ button.workspacePane__tab:focus {
 
 .gonioView__tag {
   position: absolute;
-  top: 3px;
-  left: 5px;
+  top: 4px;
+  left: 6px;
   z-index: 2;
-  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: var(--r-1);
+  background: rgba(7, 8, 8, 0.92);
+  font-size: 9.5px;
   font-family: var(--font-mono);
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--text-secondary);
   pointer-events: none;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -951,12 +954,10 @@ button.workspacePane__tab:focus {
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  height: 154px;
+  height: 162px;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background-color: #070a08;
-  background-image: var(--dot-grid-pattern);
-  background-size: 6px 6px;
+  background-color: #070808;
   overflow: hidden;
 }
 
@@ -968,105 +969,12 @@ button.workspacePane__tab:focus {
   touch-action: none;
 }
 
-.lmStage__speakers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.lmStage__spk {
-  position: absolute;
-  box-sizing: border-box;
-  bottom: 7px;
-  width: 30px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 3px 2px;
-  border-radius: var(--r-1);
-  border: 1px solid rgba(130, 174, 148, 0.22);
-  background: rgba(9, 13, 11, 0.88);
-  color: rgba(206, 230, 216, 0.88);
-  transition:
-    left 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity var(--dur-1) var(--ease-swift),
-    color var(--dur-1) var(--ease-swift),
-    border-color var(--dur-1) var(--ease-swift);
-}
-
-.lmStage__spk--l {
-  left: 8px;
-}
-
-.lmStage__spk--r {
-  left: calc(100% - 38px);
-}
-
-.lmStage__spkIcon {
-  display: block;
-  flex-shrink: 0;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.lmStage__spkIcon--flip {
-  transform: scaleX(-1);
-}
-
-.lmStage__spkTag {
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1;
-}
-
-/* Physical L ↔ R speaker position swap animation */
-.lmStage[data-active-mode="swap"] .lmStage__spk--l {
-  left: calc(100% - 38px);
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
-.lmStage[data-active-mode="swap"] .lmStage__spk--r {
-  left: 8px;
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
-.lmStage[data-active-mode="swap"] .lmStage__spk--l .lmStage__spkIcon {
-  transform: scaleX(-1);
-}
-
-.lmStage[data-active-mode="swap"] .lmStage__spk--r .lmStage__spkIcon {
-  transform: scaleX(1);
-}
-
-/* Solo L / R speaker emphasis */
-.lmStage[data-active-mode="l"] .lmStage__spk--l,
-.lmStage[data-active-mode="r"] .lmStage__spk--r {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
-.lmStage[data-active-mode="l"] .lmStage__spk--r,
-.lmStage[data-active-mode="r"] .lmStage__spk--l {
-  opacity: 0.24;
-}
-
-.lmStage[data-active-mode="m"] .lmStage__spk,
-.lmStage[data-active-mode="s"] .lmStage__spk {
-  border-color: rgba(110, 198, 150, 0.36);
-  color: rgba(168, 224, 192, 0.72);
-}
-
 .lmStage__swapBtn {
   position: absolute;
   box-sizing: border-box;
   top: 7px;
   right: 7px;
-  width: 28px !important;
+  width: 30px !important;
   height: 28px;
   padding: 0 !important;
   margin: 0;
@@ -1075,7 +983,7 @@ button.workspacePane__tab:focus {
   justify-content: center;
   border-radius: var(--r-2);
   border: 1px solid #2c3330;
-  background: #0b0e0c;
+  background: #0b0c0c;
   color: var(--text-secondary);
   cursor: pointer;
   box-shadow: none;
@@ -1099,7 +1007,7 @@ button.workspacePane__tab:focus {
 }
 
 .lmStage__swapBtn.earEqPill--active {
-  background: #090b0a;
+  background: #090a0a;
   border-color: var(--accent);
   box-shadow: var(--accent-ring);
   color: var(--accent-strong) !important;
@@ -1111,13 +1019,13 @@ button.workspacePane__tab:focus {
 }
 
 .lmStage__swapBtn.earEqPill--active .lmStage__swapIcon {
-  transform: rotate(180deg);
+  transform: scaleX(-1);
 }
 
 .lmStage__swapBtn:disabled,
 .lmStage__swapBtn:disabled:hover {
   opacity: 0.35;
-  background: #0b0e0c;
+  background: #0b0c0c;
   border-color: #2c3330;
   color: var(--text-secondary);
   cursor: not-allowed;
@@ -1221,23 +1129,19 @@ button.workspacePane__tab:focus {
   width: 100%;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-2);
-  background-color: #070a08;
-  background-image: var(--dot-grid-pattern);
-  background-size: 6px 6px;
+  background-color: #070808;
   overflow: hidden;
 }
 
 .lmBandDeck__canvas {
   display: block;
   width: 100%;
-  height: 102px;
+  height: 112px;
   cursor: pointer;
   touch-action: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lmStage__spk,
-  .lmStage__spkIcon,
   .lmStage__swapIcon {
     transition: none;
   }
@@ -1441,8 +1345,7 @@ button.workspacePane__tab:focus {
   cursor: not-allowed;
 }
 
-.liveMonitoringBar--multichannel .lmStage__polarCanvas,
-.liveMonitoringBar--multichannel .lmStage__speakers {
+.liveMonitoringBar--multichannel .lmStage__polarCanvas {
   opacity: 0.45;
   cursor: not-allowed;
 }

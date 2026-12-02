@@ -2,8 +2,10 @@ import SpectralDescriptorLane from "./spectralDescriptorLane";
 import {
   fillDotMatrixBackdrop,
   fillDotMatrixClipped,
+  getOscilloscopeTheme,
   OSCILLOSCOPE_THEME,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import { aWeightDb } from "../../../shared/aWeighting";
 import { EventType } from "../../events";
 import Component from "../../component";
@@ -310,6 +312,11 @@ export default class SpectralAnalyzerComponent extends Component {
       };
       this._register({ dispose: _comparison.subscribe(redraw) });
     }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+      if (containerEl.clientWidth > 0) {
+        this._draw();
+      }
+    });
     this._syncRafToState();
   }
 
@@ -683,14 +690,15 @@ export default class SpectralAnalyzerComponent extends Component {
         return;
       }
 
+      const theme = getOscilloscopeTheme();
       const rmsGradient = ctx.createLinearGradient(0, padT, 0, padT + drawH);
       rmsGradient.addColorStop(
         0,
-        traceColor(color, 0.3, "rgba(66, 207, 132, 0.34)"),
+        traceColor(color, 0.3, `rgba(${theme.accentRgb}, 0.34)`),
       );
       rmsGradient.addColorStop(
         1,
-        traceColor(color, 0.05, "rgba(23, 110, 66, 0.06)"),
+        traceColor(color, 0.05, `rgba(${theme.accentRgb}, 0.06)`),
       );
       ctx.fillStyle = rmsGradient;
       ctx.beginPath();
@@ -709,12 +717,16 @@ export default class SpectralAnalyzerComponent extends Component {
         drawW,
         drawH,
         dpr,
-        traceColor(color, 0.34, OSCILLOSCOPE_THEME.hatchGreen),
+        traceColor(color, 0.34, theme.hatchGreen),
         4,
         1.5,
       );
 
-      ctx.strokeStyle = traceColor(color, 0.95, "rgba(126, 240, 177, 0.95)");
+      ctx.strokeStyle = traceColor(
+        color,
+        0.95,
+        `rgba(${theme.accentGlowRgb}, 0.95)`,
+      );
       ctx.lineWidth = 1.35 * dpr;
       ctx.lineJoin = "round";
       ctx.beginPath();

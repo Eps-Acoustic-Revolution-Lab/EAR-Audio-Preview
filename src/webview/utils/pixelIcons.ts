@@ -16,6 +16,10 @@ export const PIXEL_ICON_SPEAKER =
 export const PIXEL_ICON_SWAP =
   '<path d="M5 21H3v-2h2v2Zm16 0h-6v-2h2v-2h2v-2h2v6ZM7 19H5v-2h2v2Zm2-2H7v-2h2v2Zm8 0h-2v-2h2v2Zm-2-2h-2v-2h2v2Zm-2-2h-2v-2h2v2Zm-2-2H9V9h2v2Zm4 0h-2V9h2v2ZM9 9H7V7h2v2Zm8 0h-2V7h2v2Zm4-6v6h-2V7h-2V5h-2V3h6ZM7 7H5V5h2v2ZM5 5H3V3h2v2Z"/>';
 
+/** Crisp opposing double horizontal reverse arrows (⇄) on 24×24 pixel grid */
+export const PIXEL_ICON_REVERSE_LR =
+  '<path d="M3 7h14V5h-2V3h2v2h2v2h2v2h-2v2h-2v2h-2v-2h2V9H3V7Zm18 10H7v2h2v2H7v-2H5v-2H3v-2h2v-2h2v-2h2v2H7v2h14v2Z"/>';
+
 export const PIXEL_ICON_SIDE_ARROWS =
   '<path d="M13 13v-2h10v2zm6 2v-2h2v2zm-2 2v-2h2v2zm2-6V9h2v2z"/><path d="M17 15V7h2v8zm-6-2v-2H1v2zm-6 2v-2H3v2zm2 2v-2H5v2zm-2-6V9H3v2z"/><path d="M7 15V7H5v8z"/>';
 

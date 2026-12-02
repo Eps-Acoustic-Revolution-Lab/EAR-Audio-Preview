@@ -42,6 +42,7 @@ import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
 import { foaChannelAxes } from "../../utils/rawChannelLabels";
 import type { FoaChannelOrder } from "../../types/foaMonitor";
 import { setActiveWorkspacePane } from "../../workspacePane";
+import { applyUiColorTheme, normalizeUiColorTheme } from "../../utils/uiTheme";
 import { ViewportWaterLoader } from "./viewportWaterLoader";
 import { PIXEL_ICON_SLIDERS, pixelIconSvg } from "../../utils/pixelIcons";
 import { updateEarEqSlidingFocus } from "../../utils/earEqSlidingFocus";
@@ -565,6 +566,9 @@ export default class WebView extends Component {
         if (ExtMessageType.isCONFIG(msg)) {
           this._config = msg.data;
           this._fileExt = msg.data.fileExt ?? "";
+          applyUiColorTheme(
+            normalizeUiColorTheme(msg.data.analyzeDefault?.uiColorTheme),
+          );
           setOmnitoneScriptUri(msg.data.omnitoneUri ?? null);
           if (msg.data.loudnessWorkletUri) {
             setLoudnessWorkletModuleUrl(msg.data.loudnessWorkletUri);
@@ -769,6 +773,14 @@ export default class WebView extends Component {
     const analyzeSettingsService = AnalyzeSettingsService.fromDefaultSetting(
       this._config.analyzeDefault,
       audioBuffer,
+    );
+    applyUiColorTheme(analyzeSettingsService.uiColorTheme);
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_UI_COLOR_THEME,
+      () => {
+        applyUiColorTheme(analyzeSettingsService.uiColorTheme);
+      },
     );
 
     analyzeSettingsService.waveformVisible = true;

@@ -1,5 +1,6 @@
 import "./knobComponent.css";
 import Component from "../../component";
+import { getActiveUiTheme, UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
 const START_ANGLE = -132;
 const END_ANGLE = 132;
@@ -60,12 +61,12 @@ export interface KnobOptions {
 const PLAY_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
 const PAUSE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`;
 
-/** Resolve the theme accent token so knob arcs follow --accent (fallback: muted emerald). */
+/** Resolve the theme accent token so knob arcs follow --accent. */
 function resolveAccentColor(): string {
   const value = getComputedStyle(document.documentElement)
     .getPropertyValue("--accent")
     .trim();
-  return value || "#3ca86e";
+  return value || getActiveUiTheme().accent;
 }
 
 export default class KnobComponent extends Component {
@@ -135,7 +136,7 @@ export default class KnobComponent extends Component {
         <div class="earEqKnob__hit" style="width:${this._size}px;height:${this._size}px">
           <div class="earEqKnob__ring"></div>
           <svg class="earEqKnob__svg" width="${this._size}" height="${this._size}">
-            <path class="earEqKnob__track" fill="none" stroke="#1d3025" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
+            <path class="earEqKnob__track" fill="none" stroke="var(--knob-track-bg, #1e2321)" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
             <path class="earEqKnob__active" fill="none" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
             <path class="earEqKnob__warn" fill="none" stroke-width="3.5" stroke-linecap="butt" stroke-dasharray="2.2 3.2"></path>
           </svg>
@@ -165,6 +166,12 @@ export default class KnobComponent extends Component {
 
     this._applyCenterMode();
     this._render();
+    if (!options.color) {
+      this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+        this._color = resolveAccentColor();
+        this._render();
+      });
+    }
     if (!this._externalPointer) {
       this._wirePointer();
     }

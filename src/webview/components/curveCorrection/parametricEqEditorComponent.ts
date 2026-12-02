@@ -4,8 +4,9 @@ import type { EqFilterBand } from "../../../shared/headphoneEq";
 import {
   fillDotMatrixBackdrop,
   fillDotMatrixClipped,
-  OSCILLOSCOPE_THEME,
+  getOscilloscopeTheme,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import {
   bandColorAlpha,
   bandColorForIndex,
@@ -109,6 +110,7 @@ export default class ParametricEqEditorComponent extends Component {
       ro.observe(canvas);
       this._register({ dispose: () => ro.disconnect() });
     }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => this._draw());
     this._register({ dispose: () => this._stopMorph() });
   }
 
@@ -346,10 +348,11 @@ export default class ParametricEqEditorComponent extends Component {
     const ox = FULL_PAD_L;
     const oy = FULL_PAD_T;
 
+    const theme = getOscilloscopeTheme();
     ctx.save();
     ctx.translate(ox, oy);
 
-    ctx.strokeStyle = "rgba(114, 179, 141, 0.11)";
+    ctx.strokeStyle = theme.gridLine;
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 4]);
     for (const hz of FREQ_TICKS) {
@@ -367,8 +370,7 @@ export default class ParametricEqEditorComponent extends Component {
     for (const db of dbLines) {
       const y = Math.floor(gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE)) + 0.5;
       ctx.setLineDash(db === 0 ? [] : [2, 4]);
-      ctx.strokeStyle =
-        db === 0 ? "rgba(114, 179, 141, 0.34)" : "rgba(114, 179, 141, 0.1)";
+      ctx.strokeStyle = db === 0 ? theme.zeroLine : theme.gridLine;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(plotW, y);
@@ -378,7 +380,7 @@ export default class ParametricEqEditorComponent extends Component {
 
     ctx.restore();
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = theme.axisText;
     ctx.font =
       '10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = "center";
@@ -402,10 +404,7 @@ export default class ParametricEqEditorComponent extends Component {
       }
       const y = oy + gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE);
       const label = db > 0 ? `+${db}` : `${db}`;
-      ctx.fillStyle =
-        db === 0
-          ? OSCILLOSCOPE_THEME.axisTextBright
-          : OSCILLOSCOPE_THEME.axisText;
+      ctx.fillStyle = db === 0 ? theme.axisTextBright : theme.axisText;
       ctx.fillText(label, ox + plotW + 6, y);
     }
   }
@@ -452,15 +451,16 @@ export default class ParametricEqEditorComponent extends Component {
         ctx.lineTo(x, y);
       }
     }
+    const theme = getOscilloscopeTheme();
     if (started) {
       ctx.lineTo(plotW, y0);
       ctx.closePath();
-      ctx.fillStyle = "rgba(148, 224, 182, 0.08)";
+      ctx.fillStyle = `rgba(${theme.accentGlowRgb}, 0.08)`;
       ctx.fill();
     }
 
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "rgba(178, 238, 204, 0.85)";
+    ctx.strokeStyle = `rgba(${theme.accentGlowRgb}, 0.85)`;
     ctx.lineWidth = 1.75;
     if (strokePath) {
       ctx.stroke(strokePath);
@@ -479,26 +479,26 @@ export default class ParametricEqEditorComponent extends Component {
       const hy = Math.round(
         gainToPlotY(band.gainDb, plotH, DEFAULT_DISPLAY_RANGE),
       );
-      ctx.strokeStyle = "rgba(178, 238, 204, 0.72)";
+      ctx.strokeStyle = `rgba(${theme.accentGlowRgb}, 0.72)`;
       ctx.lineWidth = 1.25;
       ctx.strokeRect(hx - 3.5, hy - 3.5, 7, 7);
     }
 
-    // Floating PREVIEW chip on top-right of plot area
+    // Floating PREVIEW chip on top-right of plot area (solid plate — never raw over dots)
     const tagText = "CURVE PREVIEW";
-    ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-    const tagW = 86;
+    ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+    const tagW = 92;
     const tx = Math.max(8, plotW - tagW - 8);
     const ty = 6;
-    ctx.fillStyle = "rgba(8, 12, 10, 0.86)";
-    ctx.fillRect(tx, ty, tagW, 17);
-    ctx.strokeStyle = "rgba(148, 224, 182, 0.55)";
+    ctx.fillStyle = theme.labelPlateBg;
+    ctx.fillRect(tx, ty, tagW, 18);
+    ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.62)`;
     ctx.lineWidth = 1;
-    ctx.strokeRect(tx + 0.5, ty + 0.5, tagW - 1, 16);
-    ctx.fillStyle = "#b4eed0";
+    ctx.strokeRect(tx + 0.5, ty + 0.5, tagW - 1, 17);
+    ctx.fillStyle = theme.traceGreenBright;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tagText, tx + tagW / 2, ty + 9);
+    ctx.fillText(tagText, tx + tagW / 2, ty + 9.5);
     ctx.restore();
   }
 
@@ -584,10 +584,11 @@ export default class ParametricEqEditorComponent extends Component {
         ctx.lineTo(x, y);
       }
     }
+    const theme = getOscilloscopeTheme();
     if (started) {
       ctx.lineTo(plotW, y0);
       ctx.closePath();
-      ctx.fillStyle = "rgba(86, 178, 128, 0.14)";
+      ctx.fillStyle = `rgba(${theme.accentRgb}, 0.14)`;
       ctx.fill();
       fillDotMatrixClipped(
         ctx,
@@ -596,22 +597,22 @@ export default class ParametricEqEditorComponent extends Component {
         plotW,
         plotH,
         1,
-        OSCILLOSCOPE_THEME.hatchGreen,
+        theme.hatchGreen,
         4,
         1.5,
       );
     }
 
-    // Subtle mineral-emerald halo + crisp studio trace
+    // Subtle themed halo + crisp studio trace
     if (sumPath) {
-      ctx.strokeStyle = "rgba(114, 206, 156, 0.24)";
+      ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.24)`;
       ctx.lineWidth = 5;
       ctx.stroke(sumPath);
-      ctx.strokeStyle = "#8ce0b2";
+      ctx.strokeStyle = theme.traceGreenBright;
       ctx.lineWidth = 2.1;
       ctx.stroke(sumPath);
     } else {
-      ctx.strokeStyle = "#8ce0b2";
+      ctx.strokeStyle = theme.traceGreenBright;
       ctx.lineWidth = 2.1;
       ctx.stroke();
     }
@@ -622,6 +623,7 @@ export default class ParametricEqEditorComponent extends Component {
     plotW: number,
     plotH: number,
   ): void {
+    const theme = getOscilloscopeTheme();
     const minHz = this._minHz();
     const maxHz = this._maxHz();
     const activeIdx = this._dragIndex >= 0 ? this._dragIndex : this._hoverIndex;
@@ -637,26 +639,26 @@ export default class ParametricEqEditorComponent extends Component {
       const color = bandColorForIndex(i);
       const radius = isFocus ? 6.5 : 5;
 
-      // Active outer surgical green focus ring
+      // Active outer themed focus ring
       if (isFocus) {
         ctx.beginPath();
         ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(114, 206, 156, 0.45)";
+        ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.48)`;
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
 
-      // Matte-black node core + themed mineral ring (flat studio aesthetic)
+      // Matte-black node core + themed ring (flat studio aesthetic)
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#080b09";
+      ctx.fillStyle = "#080909";
       ctx.fill();
-      ctx.strokeStyle = isFocus ? "#b8f0d0" : color;
+      ctx.strokeStyle = isFocus ? theme.traceGreenBright : color;
       ctx.lineWidth = isFocus ? 2.2 : 1.8;
       ctx.stroke();
 
       // Tiny inner pixel dot
-      ctx.fillStyle = isFocus ? "#b8f0d0" : color;
+      ctx.fillStyle = isFocus ? theme.traceGreenBright : color;
       ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
     }
 
@@ -673,12 +675,12 @@ export default class ParametricEqEditorComponent extends Component {
         const boxH = 22;
         const bx = Math.max(6, Math.min(plotW - boxW - 6, hx - boxW / 2));
         const by = hy > 36 ? hy - boxH - 12 : hy + 14;
-        ctx.fillStyle = "rgba(8, 11, 9, 0.94)";
+        ctx.fillStyle = theme.labelPlateBg;
         ctx.fillRect(bx, by, boxW, boxH);
-        ctx.strokeStyle = "#6cc997";
+        ctx.strokeStyle = theme.traceGreen;
         ctx.lineWidth = 1;
         ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
-        ctx.fillStyle = "#e8f6ee";
+        ctx.fillStyle = theme.axisTextBright;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 0.5);
@@ -703,12 +705,21 @@ export default class ParametricEqEditorComponent extends Component {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // Full-bleed matte obsidian instrument surface + quantized pixel-dot grid
-    ctx.fillStyle = "#060807";
+    const theme = getOscilloscopeTheme();
+    // Full-bleed matte obsidian instrument surface + quantized pixel-dot grid strictly inside plot area
+    ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(0, 0, w, h);
 
     const { plotW, plotH } = this._plotMetrics(w, h);
-    fillDotMatrixBackdrop(ctx, 0, 0, w, h, 1);
+    fillDotMatrixBackdrop(
+      ctx,
+      FULL_PAD_L,
+      FULL_PAD_T,
+      plotW,
+      plotH,
+      1,
+      theme.dotGrid,
+    );
     this._drawGridAndAxes(ctx, plotW, plotH);
 
     ctx.save();

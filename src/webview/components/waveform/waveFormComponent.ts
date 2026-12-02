@@ -1,5 +1,6 @@
 import "../../styles/figure.css";
 import AnalyzeService from "../../services/analyzeService";
+import { getActiveUiTheme } from "../../utils/uiTheme";
 import { AnalyzeSettingsProps } from "../../services/analyzeSettingsService";
 import {
   plotWidthPx,
@@ -77,7 +78,8 @@ export default class WaveFormComponent {
     canvas.style.height = `${height}px`;
     const context = canvas.getContext("2d");
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const waveColor = appearance.color ?? "#2f8a5c";
+    const theme = getActiveUiTheme();
+    const waveColor = appearance.color ?? theme.accentMid;
     context.fillStyle = waveColor;
     context.strokeStyle = waveColor;
     componentRoot.appendChild(canvas);
@@ -101,8 +103,9 @@ export default class WaveFormComponent {
       color: string,
     ) => {
       axisContext.save();
-      axisContext.shadowColor = "rgba(6, 11, 8, 0.92)";
-      axisContext.shadowBlur = 4;
+      const tw = Math.ceil(text.length * 6.4) + 6;
+      axisContext.fillStyle = "rgba(7, 8, 8, 0.92)";
+      axisContext.fillRect(Math.floor(x) - 3, Math.floor(y) - 10, tw, 13);
       axisContext.fillStyle = color;
       axisContext.fillText(text, x, y);
       axisContext.restore();
@@ -248,8 +251,7 @@ export default class WaveFormComponent {
 
       axisContext.font =
         '600 10.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
-      axisContext.fillStyle = "#e4f3ea";
-      axisContext.fillText(channelText, 33, 11);
+      drawAxisText(channelText, 33, 11, "#e4f3ea");
     }
   }
 }

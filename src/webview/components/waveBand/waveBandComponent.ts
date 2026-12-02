@@ -1,6 +1,7 @@
 import "../../styles/figure.css";
 import Component from "../../component";
 import { EventType } from "../../events";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import AnalyzeService from "../../services/analyzeService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import PlayerService from "../../services/playerService";
@@ -104,6 +105,8 @@ export default class WaveBandComponent extends Component {
         this._rebuildChannels();
       },
     );
+
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, onWaveSetting);
 
     this._rebuildChannels();
     this._wireResizeHandle();

@@ -8,6 +8,8 @@ import HeadphoneEqSettingsService from "../../services/headphoneEqSettingsServic
 import KnobComponent from "../knob/knobComponent";
 import LiveMonitoringBarComponent from "../liveMeters/liveMonitoringBarComponent";
 import type { FoaRouteBadgeHost } from "../liveMeters/foaRouteBadgeComponent";
+import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
+import { createAnalyserEnvelopeSource } from "../../utils/liveEnvelopeSource";
 import PlayerComponent from "../player/playerComponent";
 import {
   initialKnobPercentFromSettings,
@@ -174,6 +176,21 @@ export default class TransportFabComponent extends Component {
 
     applyKnobVolume(startKnob, playerService);
 
+    const envelopeSource = createAnalyserEnvelopeSource(
+      () =>
+        (playerService as unknown as Partial<LivePlayback>).getAnalysers?.(),
+      () => playerService.isPlaying,
+      (cb) => {
+        const listener = () => cb();
+        playerService.addEventListener(EventType.UPDATE_IS_PLAYING, listener);
+        return () =>
+          playerService.removeEventListener(
+            EventType.UPDATE_IS_PLAYING,
+            listener,
+          );
+      },
+    );
+
     this._monitorBar = new LiveMonitoringBarComponent(
       "#transportMonitorMount",
       analyzeSettingsService,
@@ -182,6 +199,7 @@ export default class TransportFabComponent extends Component {
       // The transport badge reads the live route from the player service when
       // it exposes one; comparison playback has no FOA monitor and stays bare.
       playerService as unknown as FoaRouteBadgeHost,
+      envelopeSource,
     );
     this._disposables.push(this._monitorBar);
 
@@ -232,6 +250,7 @@ export default class TransportFabComponent extends Component {
       return;
     }
     this._isOpen = false;
+    this._monitorBar.setActive(false);
     this._popover.classList.remove("transportPopover--open");
     window.setTimeout(() => {
       if (!this._isOpen) {
@@ -461,6 +480,7 @@ export default class TransportFabComponent extends Component {
     this._isOpen = true;
     this._popover.hidden = false;
     this._updatePopoverAnchor();
+    this._monitorBar.setActive(true);
     requestAnimationFrame(() => {
       this._popover.classList.add("transportPopover--open");
     });

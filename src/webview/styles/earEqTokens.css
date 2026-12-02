@@ -54,38 +54,38 @@
   --hairline: rgba(255, 255, 255, 0.08);
 
   /* Dot-matrix texture strictly for non-text instrument wells and scopes */
-  --dot-grid-color: rgba(215, 232, 222, 0.085);
+  --dot-grid-color: rgba(220, 226, 223, 0.085);
   --dot-grid-pattern: radial-gradient(
     circle,
     var(--dot-grid-color) 0.9px,
     transparent 1px
   );
-  --dot-grid-fine-color: rgba(220, 235, 226, 0.055);
+  --dot-grid-fine-color: rgba(220, 226, 223, 0.055);
   --dot-grid-fine: radial-gradient(
     circle,
     var(--dot-grid-fine-color) 0.75px,
     transparent 0.9px
   );
 
-  /* Accent: restrained low-saturation mineral emerald for focal indicator rings */
-  --accent: #3ca86e;
-  --accent-strong: #82d8aa;
-  --accent-strong: color-mix(in srgb, var(--accent) 60%, #eff6f2);
-  --accent-dim: rgba(60, 168, 110, 0.12);
-  --accent-dim: color-mix(in srgb, var(--accent) 12%, transparent);
-  --accent-ring: 0 0 0 1px rgba(60, 168, 110, 0.42),
-    0 0 9px rgba(60, 168, 110, 0.22);
-  --accent-ring-subtle: 0 0 0 1px rgba(60, 168, 110, 0.3),
-    0 0 6px rgba(60, 168, 110, 0.16);
+  /* Accent: Obsidian Mono default (matte black + cool luminous white);
+     all 5 curated studio themes override these CSS custom properties live. */
+  --accent: #cfd6d3;
+  --accent-rgb: 207, 214, 211;
+  --accent-strong: #f7faf8;
+  --accent-dim: rgba(var(--accent-rgb), 0.12);
+  --accent-ring: 0 0 0 1px rgba(var(--accent-rgb), 0.48),
+    0 0 9px rgba(var(--accent-rgb), 0.22);
+  --accent-ring-subtle: 0 0 0 1px rgba(var(--accent-rgb), 0.34),
+    0 0 6px rgba(var(--accent-rgb), 0.16);
 
   /* Desaturated signal colors for comfortable long sessions */
-  --signal-green: #3ca86e;
+  --signal-green: var(--accent);
   --signal-yellow: #c9a24b;
   --signal-red: #cf5c5c;
 
   /* Canvas visualization semantics */
-  --viz-readout: rgba(232, 240, 235, 0.94);
-  --viz-grid: rgba(210, 226, 217, 0.11);
+  --viz-readout: rgba(236, 241, 239, 0.95);
+  --viz-grid: rgba(220, 226, 223, 0.11);
 
   /* Clean translucent matte-black surfaces — zero panel glow */
   --chrome-bg: rgba(11, 12, 12, 0.95);

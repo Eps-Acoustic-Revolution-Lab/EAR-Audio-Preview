@@ -6,8 +6,9 @@ import AnalyzeSettingsService, {
 } from "../../services/analyzeSettingsService";
 import {
   fillDotMatrixClipped,
-  OSCILLOSCOPE_THEME,
+  getOscilloscopeTheme,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
 function syncCanvasSize(
   canvas: HTMLCanvasElement,
@@ -112,6 +113,10 @@ export class StftEngineVisual extends Disposable {
         dispose: () => settings.removeEventListener(evt, redraw),
       });
     }
+    window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
+    this._register({
+      dispose: () => window.removeEventListener(UI_THEME_CHANGE_EVENT, redraw),
+    });
 
     this.draw();
   }
@@ -128,6 +133,7 @@ export class StftEngineVisual extends Disposable {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const theme = getOscilloscopeTheme();
     const s = this._settings;
     const dimmed = !s.spectrogramVisible;
     ctx.globalAlpha = dimmed ? 0.35 : 1;
@@ -147,16 +153,19 @@ export class StftEngineVisual extends Disposable {
       title: string,
       badge: string,
     ) => {
-      ctx.strokeStyle = "rgba(215, 232, 222, 0.14)";
+      // Solid matte obsidian header strip behind text so copy never sits over dot-grid
+      ctx.fillStyle = theme.canvasBg;
+      ctx.fillRect(x, 0, bw, boxY - 1);
+      ctx.strokeStyle = `rgba(${theme.dotTintRgb}, 0.16)`;
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 0.5, boxY + 0.5, bw - 1, boxH - 1);
 
-      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
       ctx.textBaseline = "bottom";
-      ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+      ctx.fillStyle = theme.axisText;
       ctx.textAlign = "left";
       ctx.fillText(title, x + 2, boxY - 4);
-      ctx.fillStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+      ctx.fillStyle = theme.traceGreenBright;
       ctx.textAlign = "right";
       ctx.fillText(badge, x + bw - 2, boxY - 4);
     };
@@ -183,20 +192,10 @@ export class StftEngineVisual extends Disposable {
     }
     ctx.lineTo(kR, kB);
     ctx.closePath();
-    fillDotMatrixClipped(
-      ctx,
-      kL,
-      kT,
-      kW,
-      kH,
-      1,
-      OSCILLOSCOPE_THEME.hatchGreen,
-      4,
-      1.5,
-    );
+    fillDotMatrixClipped(ctx, kL, kT, kW, kH, 1, theme.hatchGreen, 4, 1.5);
     ctx.restore();
 
-    ctx.strokeStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+    ctx.strokeStyle = theme.traceGreenBright;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let i = 0; i <= kSteps; i++) {
@@ -224,7 +223,6 @@ export class StftEngineVisual extends Disposable {
       `${s.fftWindowAuto ? "AUTO " : ""}${winSize}${hiRes ? " · HI" : ""}`,
     );
 
-    // Larger window -> taller/narrower freq bins (more rows), wider time frames (fewer cols)
     const sizeLog = Math.max(
       0,
       Math.min(7, Math.log2(Math.max(256, winSize) / 256)),
@@ -242,11 +240,11 @@ export class StftEngineVisual extends Disposable {
     const cellH = gH / rows;
 
     // Highlight one Heisenberg resolution tile + render grid
-    ctx.fillStyle = "rgba(60, 168, 110, 0.24)";
+    ctx.fillStyle = `rgba(${theme.accentRgb}, 0.24)`;
     ctx.fillRect(gL + cellW, gT + cellH, cellW, cellH);
 
     ctx.strokeStyle = hiRes
-      ? "rgba(124, 212, 164, 0.38)"
+      ? `rgba(${theme.accentGlowRgb}, 0.40)`
       : "rgba(164, 175, 169, 0.26)";
     ctx.lineWidth = 1;
     for (let c = 0; c <= cols; c++) {
@@ -331,9 +329,9 @@ export class StftEngineVisual extends Disposable {
         ctx.lineTo(pxc, fT + 4);
         ctx.lineTo(px1, fB);
         ctx.closePath();
-        ctx.fillStyle = "rgba(60, 168, 110, 0.12)";
+        ctx.fillStyle = `rgba(${theme.accentRgb}, 0.12)`;
         ctx.fill();
-        ctx.strokeStyle = "rgba(124, 212, 164, 0.65)";
+        ctx.strokeStyle = `rgba(${theme.accentGlowRgb}, 0.65)`;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -371,20 +369,10 @@ export class StftEngineVisual extends Disposable {
       }
       ctx.lineTo(fR, fB);
       ctx.closePath();
-      fillDotMatrixClipped(
-        ctx,
-        fL,
-        fT,
-        fW,
-        fH,
-        1,
-        OSCILLOSCOPE_THEME.hatchGreen,
-        4,
-        1.5,
-      );
+      fillDotMatrixClipped(ctx, fL, fT, fW, fH, 1, theme.hatchGreen, 4, 1.5);
       ctx.restore();
 
-      ctx.strokeStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+      ctx.strokeStyle = theme.traceGreenBright;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
@@ -400,11 +388,13 @@ export class StftEngineVisual extends Disposable {
       ctx.stroke();
     }
 
-    // Bottom status bar showing freq range & dynamic range
+    // Solid bottom footer strip so status text never collides with dot grid
     ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, boxY + boxH + 1, w, h - (boxY + boxH + 1));
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = "bottom";
-    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = theme.axisText;
     ctx.textAlign = "left";
     ctx.fillText(
       `${Math.round(s.minFrequency)}–${Math.round(s.maxFrequency)} Hz`,
@@ -445,6 +435,10 @@ export class LiveSpectralVisual extends Disposable {
         dispose: () => settings.removeEventListener(evt, redraw),
       });
     }
+    window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
+    this._register({
+      dispose: () => window.removeEventListener(UI_THEME_CHANGE_EVENT, redraw),
+    });
     this.draw();
   }
 
@@ -460,6 +454,7 @@ export class LiveSpectralVisual extends Disposable {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const theme = getOscilloscopeTheme();
     const s = this._settings;
     const padL = 12;
     const padR = 12;
@@ -469,10 +464,15 @@ export class LiveSpectralVisual extends Disposable {
     const plotH = Math.max(1, h - padT - padB);
     const midY = padT + plotH * 0.52;
 
+    // Solid top & bottom strips behind text labels
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, 0, w, padT - 1);
+    ctx.fillRect(0, padT + plotH + 1, w, padB);
+
     // Bin-density stem markers (FFT sparse low-freq vs CQT uniform log density)
     if (s.liveSpectrumMode === "cqt") {
       const bins = s.liveCqtLfRes === 10 ? 44 : s.liveCqtLfRes === 20 ? 32 : 22;
-      ctx.strokeStyle = "rgba(60, 168, 110, 0.42)";
+      ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.42)`;
       ctx.lineWidth = 1;
       for (let i = 0; i <= bins; i++) {
         const x = padL + (i / bins) * plotW;
@@ -493,7 +493,7 @@ export class LiveSpectralVisual extends Disposable {
       const df = sr / fftSize;
       const lo = Math.log10(20);
       const hi = Math.log10(20000);
-      ctx.strokeStyle = "rgba(60, 168, 110, 0.36)";
+      ctx.strokeStyle = `rgba(${theme.accentRgb}, 0.36)`;
       ctx.lineWidth = 1;
       let lastX = -10;
       if (df > 0) {
@@ -525,7 +525,7 @@ export class LiveSpectralVisual extends Disposable {
       return Math.max(padT + 2, Math.min(padT + plotH - 2, midY - db * 0.65));
     };
 
-    ctx.strokeStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+    ctx.strokeStyle = theme.traceGreenBright;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(padL, evalTiltY(20));
@@ -535,7 +535,7 @@ export class LiveSpectralVisual extends Disposable {
     // Top summary badges
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = "top";
-    ctx.fillStyle = OSCILLOSCOPE_THEME.axisTextBright;
+    ctx.fillStyle = theme.axisTextBright;
     ctx.textAlign = "left";
     ctx.fillText(
       s.liveSpectrumMode === "cqt"
@@ -544,7 +544,7 @@ export class LiveSpectralVisual extends Disposable {
       padL,
       3,
     );
-    ctx.fillStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+    ctx.fillStyle = theme.traceGreenBright;
     ctx.textAlign = "right";
     ctx.fillText(
       tilt === 0 ? "TILT FLAT" : `TILT +${tilt} dB/OCT`,
@@ -552,7 +552,7 @@ export class LiveSpectralVisual extends Disposable {
       3,
     );
 
-    ctx.fillStyle = OSCILLOSCOPE_THEME.axisText;
+    ctx.fillStyle = theme.axisText;
     ctx.textBaseline = "bottom";
     for (const f of [20, 100, 1000, 10000, 20000]) {
       const x = padL + ((Math.log10(f) - lo) / (hi - lo)) * plotW;
@@ -587,6 +587,10 @@ export class LiveBallisticsVisual extends Disposable {
         dispose: () => settings.removeEventListener(evt, redraw),
       });
     }
+    window.addEventListener(UI_THEME_CHANGE_EVENT, redraw);
+    this._register({
+      dispose: () => window.removeEventListener(UI_THEME_CHANGE_EVENT, redraw),
+    });
     this.draw();
   }
 
@@ -602,6 +606,7 @@ export class LiveBallisticsVisual extends Disposable {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const theme = getOscilloscopeTheme();
     const s = this._settings;
     const padL = 12;
     const padR = 12;
@@ -611,6 +616,9 @@ export class LiveBallisticsVisual extends Disposable {
     const plotH = Math.max(1, h - padT - padB);
     const spanSec = 4.0;
     const dbRange = 48;
+
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, 0, w, padT - 1);
 
     const plotDecay = (
       holdSec: number,
@@ -650,30 +658,25 @@ export class LiveBallisticsVisual extends Disposable {
       "rgba(164, 175, 169, 0.55)",
       true,
     );
-    plotDecay(
-      0,
-      s.liveLevelMeterReleaseDbPerSec,
-      OSCILLOSCOPE_THEME.traceAmber,
-      false,
-    );
+    plotDecay(0, s.liveLevelMeterReleaseDbPerSec, theme.traceAmber, false);
     plotDecay(
       s.liveSpectrumPeakHoldSec,
       s.liveSpectrumReleaseDbPerSec,
-      OSCILLOSCOPE_THEME.traceGreenBright,
+      theme.traceGreenBright,
       false,
     );
 
     ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
-    ctx.fillStyle = OSCILLOSCOPE_THEME.traceGreenBright;
+    ctx.fillStyle = theme.traceGreenBright;
     ctx.fillText(
       `SPEC HOLD ${s.liveSpectrumPeakHoldSec.toFixed(2)}s · ${s.liveSpectrumReleaseDbPerSec.toFixed(0)} dB/s`,
       padL,
       3,
     );
     ctx.textAlign = "right";
-    ctx.fillStyle = OSCILLOSCOPE_THEME.traceAmber;
+    ctx.fillStyle = theme.traceAmber;
     ctx.fillText(
       `METER ${s.liveLevelMeterReleaseDbPerSec.toFixed(0)} dB/s`,
       w - padR,

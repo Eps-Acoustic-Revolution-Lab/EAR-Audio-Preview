@@ -24,6 +24,7 @@ import {
   FrequencyWeightedRms,
   type RmsWeighting,
 } from "../../utils/frequencyWeightedRms";
+import { getActiveUiTheme, UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 
 const dbMin = -60;
 const dbMax = 6;
@@ -89,6 +90,7 @@ interface ChannelState {
 interface MeterPaintCache {
   w: number;
   h: number;
+  themeId: string;
   main: CanvasGradient;
   grooves: HTMLCanvasElement;
   /** Peak tip / peak-hold line color (--viz-readout). */
@@ -364,6 +366,10 @@ export default class LevelMeterComponent extends Component {
       } else {
         this._stopRaf();
       }
+    });
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+      this._draw(this._canvasL, this._wrapL, this._stateL);
+      this._draw(this._canvasR, this._wrapR, this._stateR);
     });
 
     // A new effective program means a different signal: drop the held peaks and
@@ -817,12 +823,14 @@ export default class LevelMeterComponent extends Component {
     h: number,
     dpr: number,
   ): MeterPaintCache {
+    const themeId = getActiveUiTheme().id;
     let paint = this._paintCache.get(canvas);
-    if (!paint || paint.w !== w || paint.h !== h) {
+    if (!paint || paint.w !== w || paint.h !== h || paint.themeId !== themeId) {
       const colors = this._resolveSignalColors(canvas);
       paint = {
         w,
         h,
+        themeId,
         main: this._buildMainGradient(ctx, h, colors),
         grooves: this._buildGrooveOverlay(w, h, dpr),
         readout: colors.readout,

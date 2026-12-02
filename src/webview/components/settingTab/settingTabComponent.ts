@@ -12,8 +12,15 @@ import {
   type WorkspacePaneId,
 } from "../../workspacePane";
 import { triggerPixelMatrixRipple } from "../../utils/pixelMatrixRipple";
+import {
+  applyUiColorTheme,
+  getActiveUiTheme,
+  getUiThemeSpec,
+  UI_THEMES,
+  type UiColorTheme,
+} from "../../utils/uiTheme";
 
-type SettingsSectionId = "view" | "playback" | "foa" | "all";
+type SettingsSectionId = "view" | "playback" | "foa" | "appearance" | "all";
 
 const VIEW_NAV_LABELS: Record<WorkspacePaneId, string> = {
   none: "View",
@@ -69,6 +76,14 @@ export default class SettingTab extends Component {
                 <span class="settingTab__navDot js-settingsNavDot-foa" aria-hidden="true"></span>
               </button>
             </div>
+            <div class="settingTab__navGroup">
+              <span class="settingTab__navHeading">Interface</span>
+              <button type="button" class="settingTab__navItem js-settingsNav" data-section="appearance">
+                <span class="settingTab__navIndex js-settingsNavIndex-theme">03</span>
+                <span class="settingTab__navLabel">Color Theme</span>
+                <span class="settingTab__navDot settingTab__navDot--lit js-settingsNavDot-theme" aria-hidden="true"></span>
+              </button>
+            </div>
             <div class="settingTab__navFoot">
               <button type="button" class="settingTab__navItem settingTab__navItem--all js-settingsNav" data-section="all">
                 <span class="settingTab__navIndex">::</span>
@@ -81,6 +96,46 @@ export default class SettingTab extends Component {
             <div class="settingTab__scroll">
               <div class="settingTab__analyzeSection js-settingTabContent-analyze"></div>
               <div class="settingTab__playbackSection js-settingTabContent-player"></div>
+              <div class="settingTab__appearanceSection js-settingTabContent-appearance">
+                <section class="panelCard">
+                  <header class="panelCard__head">
+                    <h3 class="panelCard__title">Color Theme</h3>
+                    <span class="themePicker__activeBadge js-themeActiveBadge">OBSIDIAN MONO</span>
+                  </header>
+                  <div class="themePicker__stage js-themePreviewStage" aria-hidden="true">
+                    <div class="themePicker__bars">${[
+                      38, 62, 86, 98, 74, 52, 84, 92, 68, 44, 72, 95, 64, 48,
+                      36,
+                    ]
+                      .map(
+                        (pct) =>
+                          `<span class="themePicker__bar" style="height:${pct}%"></span>`,
+                      )
+                      .join("")}</div>
+                    <span class="themePicker__stageTag">ACTIVE SIGNAL</span>
+                  </div>
+                  <div class="themePicker__grid" role="radiogroup" aria-label="Color theme">${UI_THEMES.map(
+                    (t) => `
+                    <button
+                      type="button"
+                      class="themeCard js-themeCard"
+                      role="radio"
+                      aria-checked="false"
+                      data-theme-id="${t.id}"
+                    >
+                      <span class="themeCard__swatches" aria-hidden="true">
+                        <span class="themeCard__dot" style="background:${t.swatches[0]}"></span>
+                        <span class="themeCard__dot" style="background:${t.swatches[1]}"></span>
+                        <span class="themeCard__dot" style="background:${t.swatches[2]}"></span>
+                      </span>
+                      <span class="themeCard__meta">
+                        <span class="themeCard__name">${t.label}</span>
+                        <span class="themeCard__sub">${t.subtitle}</span>
+                      </span>
+                    </button>`,
+                  ).join("")}</div>
+                </section>
+              </div>
             </div>
             <footer class="settingTab__footer js-settingTabFooter">
               <span class="settingTab__footerNote">STFT parameters apply on redraw</span>
@@ -168,6 +223,56 @@ export default class SettingTab extends Component {
         this._syncNavIndicators();
       },
     );
+
+    const themeCards = Array.from(
+      this._componentRoot.querySelectorAll<HTMLButtonElement>(".js-themeCard"),
+    );
+    const themeBadge = this._componentRoot.querySelector(
+      ".js-themeActiveBadge",
+    ) as HTMLElement | null;
+    const themePreviewStage = this._componentRoot.querySelector(
+      ".js-themePreviewStage",
+    ) as HTMLElement | null;
+
+    const syncThemeCards = () => {
+      const current = analyzeSettingsService.uiColorTheme;
+      const spec = getUiThemeSpec(current);
+      if (themeBadge) {
+        themeBadge.textContent = spec.label.toUpperCase();
+      }
+      for (const card of themeCards) {
+        const active = card.dataset.themeId === current;
+        card.classList.toggle("themeCard--active", active);
+        card.setAttribute("aria-checked", active ? "true" : "false");
+      }
+    };
+    syncThemeCards();
+
+    for (const card of themeCards) {
+      this._addEventlistener(card, EventType.CLICK, () => {
+        const next = card.dataset.themeId as UiColorTheme | undefined;
+        if (!next) {
+          return;
+        }
+        analyzeSettingsService.uiColorTheme = next;
+        if (getActiveUiTheme().id !== next) {
+          applyUiColorTheme(next);
+        }
+        syncThemeCards();
+        triggerPixelMatrixRipple(themePreviewStage, {
+          direction: "outward",
+          durationMs: 260,
+        });
+      });
+    }
+
+    this._addEventlistener(
+      analyzeSettingsService,
+      EventType.AS_UPDATE_UI_COLOR_THEME,
+      () => {
+        syncThemeCards();
+      },
+    );
   }
 
   private _setActiveSection(section: SettingsSectionId): void {
@@ -229,6 +334,12 @@ export default class SettingTab extends Component {
     ) as HTMLElement | null;
     if (foaBtn) {
       foaBtn.hidden = !ps.canUseFoaMonitor;
+    }
+    const themeIdx = this._componentRoot.querySelector(
+      ".js-settingsNavIndex-theme",
+    );
+    if (themeIdx) {
+      themeIdx.textContent = ps.canUseFoaMonitor ? "04" : "03";
     }
     const foaDot = this._componentRoot.querySelector(".js-settingsNavDot-foa");
     foaDot?.classList.toggle(

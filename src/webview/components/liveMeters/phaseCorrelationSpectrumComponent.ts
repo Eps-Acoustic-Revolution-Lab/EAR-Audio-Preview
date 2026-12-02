@@ -3,8 +3,10 @@ import Component from "../../component";
 import {
   fillDotMatrixBackdrop,
   fillDotMatrixClipped,
+  getOscilloscopeTheme,
   OSCILLOSCOPE_THEME,
 } from "../../utils/dotMatrixCanvas";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import type { LivePlayback, LiveComparisonInput } from "./liveAnalysisInput";
 import { traceColor } from "./liveAnalysisInput";
 import type { LiveSettings } from "./liveAnalysisInput";
@@ -37,10 +39,6 @@ const corrTicks = [1, 0.5, 0, -0.5, -1];
 const maxCanvasPx = 4096;
 const meterBarW = 10;
 
-/** Matches --gonioMeter-beam-inphase / live spectrum phosphor emerald. */
-const inPhaseStroke = "rgba(126, 240, 177, 0.95)";
-const inPhaseFillTop = "rgba(66, 207, 132, 0.34)";
-const inPhaseFillMid = "rgba(23, 110, 66, 0.12)";
 /** Matches anti-phase calibrated coral. */
 const antiPhaseStroke = "rgba(232, 100, 100, 0.9)";
 const antiPhaseFillDeep = "rgba(232, 100, 100, 0.34)";
@@ -177,6 +175,11 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       };
       this._register({ dispose: _comparison.subscribe(redraw) });
     }
+    this._addEventlistener(window, UI_THEME_CHANGE_EVENT, () => {
+      if (containerEl.clientWidth > 0) {
+        this._draw();
+      }
+    });
     this._syncRafToState();
   }
 
@@ -337,9 +340,16 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       const xAt = (i: number) => freqToCanvasX(logFreqs[i], padL, drawW);
       const yAt = (i: number) => corrToY(clampCorr(rhoValues[i]));
 
+      const theme = getOscilloscopeTheme();
       const inPhaseFill = ctx.createLinearGradient(0, padT, 0, zeroY);
-      inPhaseFill.addColorStop(0, traceColor(color, 0.24, inPhaseFillTop));
-      inPhaseFill.addColorStop(1, traceColor(color, 0.08, inPhaseFillMid));
+      inPhaseFill.addColorStop(
+        0,
+        traceColor(color, 0.24, `rgba(${theme.accentRgb}, 0.34)`),
+      );
+      inPhaseFill.addColorStop(
+        1,
+        traceColor(color, 0.08, `rgba(${theme.accentRgb}, 0.12)`),
+      );
       ctx.fillStyle = inPhaseFill;
       ctx.beginPath();
       ctx.moveTo(xAt(0), zeroY);
@@ -357,7 +367,7 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
         drawW,
         zeroY - padT,
         dpr,
-        traceColor(color, 0.3, OSCILLOSCOPE_THEME.hatchGreen),
+        traceColor(color, 0.3, theme.hatchGreen),
         4,
         1.5,
       );
@@ -407,7 +417,7 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
           ctx.strokeStyle = traceColor(
             color,
             positive ? 0.95 : 0.65,
-            positive ? inPhaseStroke : antiPhaseStroke,
+            positive ? `rgba(${theme.accentGlowRgb}, 0.95)` : antiPhaseStroke,
           );
           ctx.beginPath();
           ctx.moveTo(sx, sy);
@@ -514,13 +524,14 @@ export default class PhaseCorrelationSpectrumComponent extends Component {
       width: number,
       color: string | null = null,
     ) => {
+      const theme = getOscilloscopeTheme();
       const bb = clampCorr(value),
         top = bb >= 0 ? corrToY(bb) : zeroY,
         bottom = bb >= 0 ? zeroY : corrToY(bb);
       ctx.fillStyle = traceColor(
         color,
         0.85,
-        bb >= 0 ? "rgba(66, 207, 132, 0.82)" : antiPhaseStroke,
+        bb >= 0 ? `rgba(${theme.accentRgb}, 0.84)` : antiPhaseStroke,
       );
       ctx.fillRect(x, top, width, bottom - top);
     };

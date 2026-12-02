@@ -6,6 +6,8 @@
  * so each frame performs only 3 batched canvas draws (zero per-cell loops).
  */
 
+import { getActiveUiTheme } from "./uiTheme";
+
 export interface PixelMatrixRippleOptions {
   /** Ripple travel direction: outward expands from center/origin, inward converges. */
   direction?: "outward" | "inward";
@@ -103,7 +105,9 @@ export function triggerPixelMatrixRipple(
   const durationMs = Math.max(120, options.durationMs ?? 300);
   const ox = Math.max(0, Math.min(1, options.originX ?? 0.5)) * w;
   const oy = Math.max(0, Math.min(1, options.originY ?? 0.5)) * h;
-  const rgb = options.rgb ?? "124, 212, 164";
+  const activeTheme = getActiveUiTheme();
+  const rgb = options.rgb ?? activeTheme.accentGlowRgb;
+  const crestRgb = options.rgb ?? activeTheme.accentGlowRgb;
 
   // Farthest corner distance from origin so the wavefront clears the whole viewport
   const maxR = Math.hypot(Math.max(ox, w - ox), Math.max(oy, h - oy)) + 24;
@@ -167,7 +171,7 @@ export function triggerPixelMatrixRipple(
     if (crestInner > 0) {
       ctx.arc(ox, oy, crestInner, 0, Math.PI * 2, true);
     }
-    ctx.fillStyle = `rgba(196, 245, 218, ${(0.52 * envelope).toFixed(3)})`;
+    ctx.fillStyle = `rgba(${crestRgb}, ${(0.52 * envelope).toFixed(3)})`;
     ctx.fill();
 
     // 4. Punch into discrete 4×4px pixel-matrix cells on 6×6px pitch
