@@ -23,6 +23,7 @@ import {
   resolveExportSettings,
 } from "../../services/audioExportService";
 import { WavFormatControls, chooseOverload } from "./wavFormatControls";
+import { RegionTrimVisual } from "./regionTrimVisual";
 import {
   FilterResponseVisual,
   type FilterResponseController,
@@ -111,6 +112,8 @@ export default class EditExportComponent extends Component {
   private _enableLpfInput: HTMLInputElement;
   private _lpfHzInput: HTMLInputElement;
   private _filterVisual: FilterResponseVisual | null = null;
+  private _regionTrimVisual: RegionTrimVisual | null = null;
+  private _specBadge: HTMLElement | null = null;
   private _selectionOverlay: HTMLDivElement | null = null;
   private _selectionBand: HTMLDivElement | null = null;
   private _channelSegment: EarEqSegmentedControl;
@@ -158,8 +161,7 @@ export default class EditExportComponent extends Component {
               </label>
             </div>
             <div class="panelVisual editExport__filterVisual">
-              <canvas class="panelVisual__canvas js-editExport-filterCanvas" width="520" height="114"></canvas>
-              <span class="panelVisual__hint">Drag cutoff handles · click HPF / LPF chips to toggle</span>
+              <canvas class="panelVisual__canvas js-editExport-filterCanvas" width="520" height="148"></canvas>
             </div>
             <div class="editExport__filterNums">
               <label class="editExport__filterField">
@@ -174,46 +176,55 @@ export default class EditExportComponent extends Component {
               </label>
               <span class="panelRow__hint js-editExport-syncFilterHint" hidden>Synced to playback</span>
             </div>
-            <div class="editExport__subRow">
-              <span class="editExport__subLabel">Channels</span>
+            <div class="editExport__routeRow">
+              <span class="editExport__inlineLabel">Route</span>
               <div class="editExport__segmentSlot js-editExport-channelModes"></div>
-            </div>
-          </section>
-
-          <section class="panelCard editExport__card editExport__card--region">
-            <div class="panelCard__head">
-              <h3 class="panelCard__title">Region &amp; Audition</h3>
-              <span class="panelRow__value js-editExport-durationHint"></span>
-            </div>
-            <div class="editExport__rangeRow">
-              <span class="panelRow__field"><input class="js-editExport-regionStart" type="text" inputmode="decimal" aria-label="Region start"><span class="panelRow__suffix">s</span></span>
-              <span class="editExport__rangeSep" aria-hidden="true">–</span>
-              <span class="panelRow__field"><input class="js-editExport-regionEnd" type="text" inputmode="decimal" aria-label="Region end"><span class="panelRow__suffix">s</span></span>
-            </div>
-            <div class="editExport__pillRow">
-              <button type="button" class="earEqPill js-editExport-setPlayhead">Playhead</button>
-              <button type="button" class="earEqPill js-editExport-selectAll">All</button>
-              <button type="button" class="earEqPill js-editExport-importAnalyzer">From View</button>
-            </div>
-            <div class="editExport__subRow">
-              <span class="editExport__subLabel">Audition</span>
-              <div class="editExport__segmentSlot js-editExport-listenModes"></div>
             </div>
           </section>
 
           <section class="panelCard editExport__card editExport__card--export">
             <div class="panelCard__head">
-              <h3 class="panelCard__title">Export WAV</h3>
-              <div class="editExport__status js-editExport-status" aria-live="polite"></div>
+              <h3 class="panelCard__title">Region &amp; Export</h3>
+              <div class="editExport__auditionSlot js-editExport-listenModes" title="Audition dry source or filtered export chain"></div>
             </div>
+
+            <div class="editExport__regionZone">
+              <div class="panelVisual editExport__trimVisual">
+                <canvas class="panelVisual__canvas js-editExport-trimCanvas" width="420" height="46"></canvas>
+              </div>
+              <div class="editExport__regionMicroBar">
+                <div class="editExport__rangeInline">
+                  <input class="editExport__timeInput js-editExport-regionStart" type="text" inputmode="decimal" aria-label="Region start">
+                  <span class="editExport__rangeSep" aria-hidden="true">–</span>
+                  <input class="editExport__timeInput js-editExport-regionEnd" type="text" inputmode="decimal" aria-label="Region end">
+                  <span class="editExport__timeUnit">s</span>
+                  <span class="editExport__durSr js-editExport-durationHint"></span>
+                </div>
+                <div class="editExport__microActions">
+                  <button type="button" class="editExport__microBtn js-editExport-setPlayhead" title="Set region start to playhead">In@Play</button>
+                  <button type="button" class="editExport__microBtn js-editExport-importAnalyzer" title="Match current analyzer zoom window">View</button>
+                  <button type="button" class="editExport__microBtn js-editExport-selectAll" title="Select full clip">All</button>
+                </div>
+              </div>
+            </div>
+
             <div class="editExport__formatSlot js-editExport-formatSlot"></div>
-            <div class="editExport__exportBar">
-              <span class="panelRow__field editExport__filenameField">
-                <input class="js-editExport-filename" type="text" aria-label="Export filename">
-                <span class="panelRow__suffix">.wav</span>
-              </span>
-              <div class="editExport__segmentSlot editExport__destSlot js-editExport-destinations"></div>
-              <button type="button" class="panelAction editExport__exportBtn js-editExport-export">Export WAV</button>
+
+            <div class="editExport__outputZone">
+              <div class="editExport__fileRow">
+                <span class="panelRow__field editExport__filenameField">
+                  <input class="js-editExport-filename" type="text" aria-label="Export filename">
+                  <span class="panelRow__suffix">.wav</span>
+                </span>
+                <div class="editExport__destSlot js-editExport-destinations"></div>
+              </div>
+              <div class="editExport__ctaRow">
+                <div class="editExport__statusWrap">
+                  <div class="editExport__status js-editExport-status" aria-live="polite"></div>
+                  <div class="editExport__specBadge js-editExport-specBadge"></div>
+                </div>
+                <button type="button" class="panelAction editExport__exportBtn js-editExport-export">Export WAV</button>
+              </div>
             </div>
           </section>
         </div>
@@ -240,6 +251,7 @@ export default class EditExportComponent extends Component {
       ".js-editExport-export",
     ) as HTMLButtonElement;
     this._statusEl = root.querySelector(".js-editExport-status") as HTMLElement;
+    this._specBadge = root.querySelector(".js-editExport-specBadge");
     this._syncFilterHint = root.querySelector(
       ".js-editExport-syncFilterHint",
     ) as HTMLElement;
@@ -260,6 +272,24 @@ export default class EditExportComponent extends Component {
     root
       .querySelector(".js-editExport-formatSlot")
       ?.append(this._format.element);
+
+    const trimCanvas = root.querySelector<HTMLCanvasElement>(
+      ".js-editExport-trimCanvas",
+    );
+    if (trimCanvas) {
+      this._regionTrimVisual = this._register(
+        new RegionTrimVisual(trimCanvas, {
+          getState: () => ({
+            startSec: this._editExportSettings.regionStartSec,
+            endSec: this._editExportSettings.regionEndSec,
+            durationSec: this._audioBuffer.duration,
+            playheadSec: this._playerService.playbackPosition,
+          }),
+          setRegion: (s, e) => this._editExportSettings.setRegion(s, e),
+          selectAll: () => this._editExportSettings.selectAll(),
+        }),
+      );
+    }
 
     const filterCanvas = root.querySelector<HTMLCanvasElement>(
       ".js-editExport-filterCanvas",
@@ -354,8 +384,8 @@ export default class EditExportComponent extends Component {
     this._destinationSegment = this._mountSegment(
       root.querySelector(".js-editExport-destinations") as HTMLElement,
       [
-        { value: "source_dir", label: "Next to source" },
-        { value: "workspace_root", label: "Workspace root" },
+        { value: "source_dir", label: "Source" },
+        { value: "workspace_root", label: "Workspace" },
       ],
       s.destination,
       (value) => {
@@ -708,6 +738,9 @@ export default class EditExportComponent extends Component {
     this._addEventlistener(this._exportButton, EventType.CLICK, () => {
       void this._export();
     });
+    this._addEventlistener(this._format.element, EventType.CHANGE, () => {
+      this._updateSpecBadge();
+    });
   }
 
   private _wireSettingsEvents() {
@@ -735,6 +768,7 @@ export default class EditExportComponent extends Component {
       EventType.EE_UPDATE_CHANNEL_MODE,
       (e: CustomEventInit<{ value: ExportChannelMode }>) => {
         this._channelSegment.setValue(e.detail.value, true);
+        this._updateSpecBadge();
       },
     );
     this._addEventlistener(
@@ -800,6 +834,42 @@ export default class EditExportComponent extends Component {
       this._editExportSettings.regionEndSec -
       this._editExportSettings.regionStartSec;
     this._durationHint.textContent = `${formatTime(len)} s`;
+    this._regionTrimVisual?.draw();
+    this._updateSpecBadge();
+  }
+
+  private _updateSpecBadge() {
+    if (!this._specBadge) {
+      return;
+    }
+    const fmt = this._format.value;
+    const rateHz = fmt.sampleRate ?? this._audioBuffer.sampleRate;
+    const khz = rateHz / 1000;
+    const rateText = `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+    const depthText =
+      fmt.bitDepth === "auto"
+        ? this._sourceBitDepth
+          ? `${this._sourceBitDepth}b`
+          : "32f"
+        : fmt.bitDepth === 32
+          ? "32f"
+          : `${fmt.bitDepth}b`;
+    const mode = this._editExportSettings.channelMode;
+    const chLabel =
+      mode === "as_is"
+        ? this._audioBuffer.numberOfChannels === 1
+          ? "Mono"
+          : this._audioBuffer.numberOfChannels === 2
+            ? "Stereo"
+            : `${this._audioBuffer.numberOfChannels}ch`
+        : channelModeLabel(mode);
+    const len = Math.max(
+      0,
+      this._editExportSettings.regionEndSec -
+        this._editExportSettings.regionStartSec,
+    );
+    const eqTag = this._format.applyHeadphoneEq ? " · EQ" : "";
+    this._specBadge.textContent = `${rateText} · ${depthText} · ${chLabel} · ${len.toFixed(2)}s${eqTag}`;
   }
 
   private _resolvedSettings() {

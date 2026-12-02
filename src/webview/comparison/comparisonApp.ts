@@ -77,6 +77,7 @@ import {
   WavFormatControls,
   chooseOverload,
 } from "../components/editExport/wavFormatControls";
+import { RegionTrimVisual } from "../components/editExport/regionTrimVisual";
 import { renderMix, encodeRenderedWav } from "../services/wavExportFormat";
 import type { ExportChannelMode } from "../services/editExportSettingsService";
 import { PageRpcClient } from "../services/pageRpcClient";
@@ -151,6 +152,9 @@ export class ComparisonApp {
   private _visualRevision = 0;
   private _liveView: ComparisonLiveView | null = null;
   private _exportFilterVisual: FilterResponseVisual | null = null;
+  private _exportRegionVisual: RegionTrimVisual | null = null;
+  private _exportSpecRefresh: (() => void) | null = null;
+  private _exportFormatUnsub: (() => void) | null = null;
   private _comparisonSettings: ComparisonSettings;
   private _shortcuts: KeyboardShortcutsOverlayComponent;
   private _settingsOverlay: SettingsOverlayComponent;
@@ -722,6 +726,7 @@ export class ComparisonApp {
       exportButton.disabled =
         this._busyExport || !this.session.audibleTracks.length;
     }
+    this._exportSpecRefresh?.();
     if (effects.prune) {
       this._waveforms.prune();
       for (const id of new Set([
@@ -929,6 +934,11 @@ export class ComparisonApp {
     this._liveView = null;
     this._exportFilterVisual?.dispose();
     this._exportFilterVisual = null;
+    this._exportRegionVisual?.dispose();
+    this._exportRegionVisual = null;
+    this._exportFormatUnsub?.();
+    this._exportFormatUnsub = null;
+    this._exportSpecRefresh = null;
     const root = this.element("[data-deck]");
     const structure = JSON.stringify([
       this.session.stftLayout,
@@ -1273,8 +1283,7 @@ export class ComparisonApp {
           </label>
         </div>
         <div class="panelVisual editExport__filterVisual">
-          <canvas class="panelVisual__canvas js-compareExport-filterCanvas" width="520" height="114"></canvas>
-          <span class="panelVisual__hint">Drag cutoff handles · click HPF / LPF chips to toggle</span>
+          <canvas class="panelVisual__canvas js-compareExport-filterCanvas" width="520" height="148"></canvas>
         </div>
         <div class="editExport__filterNums">
           <label class="editExport__filterField">
@@ -1286,13 +1295,15 @@ export class ComparisonApp {
             <span class="panelRow__field"><input data-export-lpf type="number" min="0" step="10" value="0"><span class="panelRow__suffix">Hz</span></span>
           </label>
         </div>
-        <div class="editExport__subRow">
-          <span class="editExport__subLabel">Channels</span>
-          <div class="earSeg" role="group" aria-label="Export channels">
-            <button type="button" class="earSeg__btn" data-ch-pill="as_is" aria-pressed="false">Stereo mix</button>
-            <button type="button" class="earSeg__btn" data-ch-pill="mono_mix" aria-pressed="false">Mono mix</button>
-            <button type="button" class="earSeg__btn" data-ch-pill="mono_left" aria-pressed="false">L only</button>
-            <button type="button" class="earSeg__btn" data-ch-pill="mono_right" aria-pressed="false">R only</button>
+        <div class="editExport__routeRow">
+          <span class="editExport__inlineLabel">Route</span>
+          <div class="editExport__segmentSlot">
+            <div class="earSeg comparisonExport__routeSeg" role="group" aria-label="Export channels">
+              <button type="button" class="earSeg__btn" data-ch-pill="as_is" aria-pressed="false">Stereo mix</button>
+              <button type="button" class="earSeg__btn" data-ch-pill="mono_mix" aria-pressed="false">Mono mix</button>
+              <button type="button" class="earSeg__btn" data-ch-pill="mono_left" aria-pressed="false">L only</button>
+              <button type="button" class="earSeg__btn" data-ch-pill="mono_right" aria-pressed="false">R only</button>
+            </div>
           </div>
           <select class="compareSettings__srSelect" data-channels tabindex="-1" aria-label="Channels">
             <option value="as_is">Stereo mix</option>
@@ -1303,24 +1314,39 @@ export class ComparisonApp {
         </div>
       </section>
 
-      <section class="panelCard editExport__card editExport__card--region">
-        <div class="panelCard__head">
-          <h3 class="panelCard__title">Region</h3>
-          <button type="button" class="earEqPill comparisonExport__selectAll" data-select-all>Select all</button>
-        </div>
-        <div class="editExport__rangeRow">
-          <span class="panelRow__field"><input data-start type="number" min="0" step="0.001" value="${this.session.selection.start}" aria-label="Start"><span class="panelRow__suffix">s</span></span>
-          <span class="editExport__rangeSep" aria-hidden="true">–</span>
-          <span class="panelRow__field"><input data-end type="number" min="0" step="0.001" value="${this.session.selection.end}" aria-label="End"><span class="panelRow__suffix">s</span></span>
-        </div>
-      </section>
-
       <section class="panelCard editExport__card editExport__card--export">
         <div class="panelCard__head">
-          <h3 class="panelCard__title">Export Mix WAV</h3>
-          <button type="button" class="panelAction editExport__exportBtn comparisonExport__exportBtn" data-export>Export mix WAV…</button>
+          <h3 class="panelCard__title">Region &amp; Export</h3>
+          <span class="comparisonExport__mixBadge" data-export-tracks-badge></span>
         </div>
-        <div class="comparisonExport__formatSlot"></div>
+
+        <div class="editExport__regionZone">
+          <div class="panelVisual editExport__trimVisual">
+            <canvas class="panelVisual__canvas js-compareExport-trimCanvas" width="420" height="46"></canvas>
+          </div>
+          <div class="editExport__regionMicroBar">
+            <div class="editExport__rangeInline">
+              <input class="editExport__timeInput" data-start type="number" min="0" step="0.001" value="${this.session.selection.start.toFixed(3)}" aria-label="Start">
+              <span class="editExport__rangeSep" aria-hidden="true">–</span>
+              <input class="editExport__timeInput" data-end type="number" min="0" step="0.001" value="${this.session.selection.end.toFixed(3)}" aria-label="End">
+              <span class="editExport__timeUnit">s</span>
+            </div>
+            <div class="editExport__microActions">
+              <button type="button" class="editExport__microBtn comparisonExport__selectAll" data-select-all title="Select full mix">All</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="editExport__formatSlot comparisonExport__formatSlot"></div>
+
+        <div class="editExport__outputZone">
+          <div class="editExport__ctaRow">
+            <div class="editExport__statusWrap">
+              <div class="editExport__specBadge" data-export-spec></div>
+            </div>
+            <button type="button" class="panelAction editExport__exportBtn comparisonExport__exportBtn" data-export>Export Mix WAV…</button>
+          </div>
+        </div>
       </section>
     `;
 
@@ -1334,11 +1360,63 @@ export class ComparisonApp {
     const chPills = Array.from(
       controls.querySelectorAll<HTMLButtonElement>("[data-ch-pill]"),
     );
+    const tracksBadge = controls.querySelector<HTMLElement>(
+      "[data-export-tracks-badge]",
+    );
+    const specBadge = controls.querySelector<HTMLElement>("[data-export-spec]");
 
     chSelect.value = this._exportSettings.channelMode;
     syncInput.checked = this._exportSettings.sync;
     hpfInput.value = String(this._exportSettings.hpf);
     lpfInput.value = String(this._exportSettings.lpf);
+
+    const effectiveRate = () => {
+      const chosen = this._format.value.sampleRate;
+      if (chosen && chosen > 0) {
+        return chosen;
+      }
+      const sourceTracks = this.session.audibleTracks.length
+        ? this.session.audibleTracks
+        : this.session.activeTracks;
+      return Math.max(8000, ...sourceTracks.map((t) => t.buffer.sampleRate));
+    };
+
+    const refreshSpec = () => {
+      const audible = this.session.audibleTracks.length;
+      if (tracksBadge) {
+        tracksBadge.textContent = `${audible} ${audible === 1 ? "TRACK" : "TRACKS"}`;
+      }
+      if (!specBadge) {
+        return;
+      }
+      const fmt = this._format.value;
+      const khz = effectiveRate() / 1000;
+      const rateText = `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+      const depthText =
+        fmt.bitDepth === "auto"
+          ? "32f"
+          : fmt.bitDepth === 32
+            ? "32f"
+            : `${fmt.bitDepth}b`;
+      const chText =
+        chSelect.value === "mono_mix"
+          ? "Mono"
+          : chSelect.value === "mono_left"
+            ? "L only"
+            : chSelect.value === "mono_right"
+              ? "R only"
+              : "Stereo";
+      const span = Math.max(
+        0,
+        this.session.selection.end - this.session.selection.start,
+      );
+      const eqTag = this._format.applyHeadphoneEq ? " · EQ" : "";
+      specBadge.textContent = `${rateText} · ${depthText} · ${chText} · ${span.toFixed(2)}s${eqTag}`;
+    };
+    this._exportSpecRefresh = refreshSpec;
+    this._format.element.addEventListener("change", refreshSpec);
+    this._exportFormatUnsub = () =>
+      this._format.element.removeEventListener("change", refreshSpec);
 
     const syncUi = () => {
       for (const btn of chPills) {
@@ -1350,6 +1428,7 @@ export class ComparisonApp {
       hpfInput.disabled = syncInput.checked;
       lpfInput.disabled = syncInput.checked;
       this._exportFilterVisual?.draw();
+      refreshSpec();
     };
 
     for (const btn of chPills) {
@@ -1377,20 +1456,26 @@ export class ComparisonApp {
       ?.append(this._format.element);
     root.append(controls);
 
+    const trimCanvas = controls.querySelector<HTMLCanvasElement>(
+      ".js-compareExport-trimCanvas",
+    );
+    if (trimCanvas) {
+      this._exportRegionVisual = new RegionTrimVisual(trimCanvas, {
+        getState: () => ({
+          startSec: this.session.selection.start,
+          endSec: this.session.selection.end,
+          durationSec: this.session.duration,
+          playheadSec: this.transport.position,
+        }),
+        setRegion: (s, e) => this.session.setSelection(s, e),
+        selectAll: () => this.session.setSelection(0, this.session.duration),
+      });
+    }
+
     const filterCanvas = controls.querySelector<HTMLCanvasElement>(
       ".js-compareExport-filterCanvas",
     );
     if (filterCanvas) {
-      const effectiveRate = () => {
-        const chosen = this._format.value.sampleRate;
-        if (chosen && chosen > 0) {
-          return chosen;
-        }
-        const sourceTracks = this.session.audibleTracks.length
-          ? this.session.audibleTracks
-          : this.session.activeTracks;
-        return Math.max(8000, ...sourceTracks.map((t) => t.buffer.sampleRate));
-      };
       const controller: FilterResponseController = {
         getState: () => {
           const synced = this._exportSettings.sync;
@@ -1953,9 +2038,11 @@ export class ComparisonApp {
     const from = this.element<HTMLInputElement>("[data-start]"),
       to = this.element<HTMLInputElement>("[data-end]");
     if (from) {
-      from.value = String(selected.start);
-      to.value = String(selected.end);
+      from.value = selected.start.toFixed(3);
+      to.value = selected.end.toFixed(3);
     }
+    this._exportRegionVisual?.draw();
+    this._exportSpecRefresh?.();
   }
   private async runMeasurement(residual: boolean): Promise<void> {
     if (this._measurementBusy || this._disposed) {
@@ -2273,6 +2360,11 @@ export class ComparisonApp {
     this._headphoneEq.dispose();
     this._exportFilterVisual?.dispose();
     this._exportFilterVisual = null;
+    this._exportRegionVisual?.dispose();
+    this._exportRegionVisual = null;
+    this._exportFormatUnsub?.();
+    this._exportFormatUnsub = null;
+    this._exportSpecRefresh = null;
     this._liveView?.dispose();
     this._liveView = null;
     this._stft.clear();

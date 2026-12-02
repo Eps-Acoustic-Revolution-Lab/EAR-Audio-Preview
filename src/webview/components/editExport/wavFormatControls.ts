@@ -14,6 +14,8 @@ const QUICK_RATES: readonly { value: string; label: string }[] = [
   { value: "96000", label: "96k" },
 ];
 
+const QUICK_RATE_SET = new Set(QUICK_RATES.map((r) => r.value));
+
 const BIT_DEPTH_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "8", label: "8b" },
@@ -22,6 +24,15 @@ const BIT_DEPTH_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "32", label: "32f" },
 ];
 
+function formatRateCompact(value: string): string {
+  const hz = Number(value);
+  if (!Number.isFinite(hz) || hz <= 0) {
+    return "Source";
+  }
+  const khz = hz / 1000;
+  return Number.isInteger(khz) ? `${khz}k` : `${khz}k`;
+}
+
 /** Shared by single-file export and the comparison mixer. */
 export class WavFormatControls {
   public readonly element = document.createElement("div");
@@ -29,21 +40,23 @@ export class WavFormatControls {
   private readonly _depth: HTMLSelectElement;
   private readonly _ratePills: HTMLButtonElement[];
   private readonly _depthPills: HTMLButtonElement[];
+  private readonly _moreCap: HTMLElement;
+  private readonly _moreLabel: HTMLElement;
 
   constructor(defaults: Partial<WavExportFormat> = {}) {
     this.element.className = "wavFormatControls";
     this.element.innerHTML = `
-      <div class="wavFormatControls__group">
-        <span class="wavFormatControls__label">Sample rate</span>
-        <div class="wavFormatControls__rateRow">
-          <div class="earSeg wavFormatControls__seg" role="group" aria-label="Quick sample rate">
-            ${QUICK_RATES.map(
-              (r) =>
-                `<button type="button" class="earSeg__btn earSeg__btn--mono" data-rate-pill="${r.value}" aria-pressed="false">${r.label}</button>`,
-            ).join("")}
-          </div>
-          <span class="wavFormatControls__selectWrap" title="All sample rates">
-            <select class="wavFormatControls__select" aria-label="Export sample rate">
+      <div class="wavFormatControls__row">
+        <span class="wavFormatControls__label">Rate</span>
+        <div class="earSeg wavFormatControls__seg" role="group" aria-label="Export sample rate presets">
+          ${QUICK_RATES.map(
+            (r) =>
+              `<button type="button" class="earSeg__btn earSeg__btn--mono" data-rate-pill="${r.value}" aria-pressed="false">${r.label}</button>`,
+          ).join("")}
+          <span class="wavFormatControls__moreCap" data-rate-more title="More sample rates">
+            <span class="wavFormatControls__moreLabel" data-rate-more-label></span>
+            ${pixelIconSvg(PIXEL_ICON_CHEVRON_DOWN, "wavFormatControls__chevron", 10)}
+            <select class="wavFormatControls__overlaySelect" aria-label="Export sample rate">
               <option value="auto">Source / mix rate</option>
               ${exportSampleRates
                 .map(
@@ -52,12 +65,11 @@ export class WavFormatControls {
                 )
                 .join("")}
             </select>
-            ${pixelIconSvg(PIXEL_ICON_CHEVRON_DOWN, "wavFormatControls__chevron", 11)}
           </span>
         </div>
       </div>
-      <div class="wavFormatControls__group">
-        <span class="wavFormatControls__label">WAV encoding</span>
+      <div class="wavFormatControls__row">
+        <span class="wavFormatControls__label">Depth</span>
         <div class="earSeg wavFormatControls__seg" role="group" aria-label="Quick WAV encoding">
           ${BIT_DEPTH_OPTIONS.map(
             (d) =>
@@ -71,12 +83,12 @@ export class WavFormatControls {
           <option value="24">24-bit PCM</option>
           <option value="32">32-bit float</option>
         </select>
+        <label class="wavFormatControls__eqPill" title="Bake enabled Headphone EQ into WAV (master volume excluded)">
+          <input type="checkbox" data-export-eq>
+          <span class="wavFormatControls__eqDot" aria-hidden="true"></span>
+          <span>Bake EQ</span>
+        </label>
       </div>
-      <label class="wavFormatControls__eqPill" title="Bake the enabled headphone correction into the WAV; master volume is excluded">
-        <input type="checkbox" data-export-eq>
-        <span class="wavFormatControls__eqDot" aria-hidden="true"></span>
-        <span>Bake Headphone EQ</span>
-      </label>
     `;
     this._rate = this.element.querySelector<HTMLSelectElement>(
       'select[aria-label="Export sample rate"]',
@@ -90,6 +102,11 @@ export class WavFormatControls {
     this._depthPills = Array.from(
       this.element.querySelectorAll<HTMLButtonElement>("[data-depth-pill]"),
     );
+    this._moreCap =
+      this.element.querySelector<HTMLElement>("[data-rate-more]")!;
+    this._moreLabel = this.element.querySelector<HTMLElement>(
+      "[data-rate-more-label]",
+    )!;
 
     this._rate.value = defaults.sampleRate
       ? String(defaults.sampleRate)
@@ -97,12 +114,18 @@ export class WavFormatControls {
     this._depth.value = String(defaults.bitDepth ?? "auto");
 
     const syncPills = () => {
+      const rateVal = this._rate.value;
+      const isCustomRate = !QUICK_RATE_SET.has(rateVal);
       for (const btn of this._ratePills) {
         btn.setAttribute(
           "aria-pressed",
-          btn.dataset.ratePill === this._rate.value ? "true" : "false",
+          btn.dataset.ratePill === rateVal ? "true" : "false",
         );
       }
+      this._moreCap.dataset.active = isCustomRate ? "true" : "false";
+      this._moreLabel.textContent = isCustomRate
+        ? formatRateCompact(rateVal)
+        : "";
       for (const btn of this._depthPills) {
         btn.setAttribute(
           "aria-pressed",

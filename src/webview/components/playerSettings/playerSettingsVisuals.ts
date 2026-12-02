@@ -152,6 +152,7 @@ export class FilterResponseVisual extends Disposable {
   private _canvas: HTMLCanvasElement;
   private _controller: FilterResponseController;
   private _dragging: "hpf" | "lpf" | null = null;
+  private _hover: "hpfTag" | "lpfTag" | "hpf" | "lpf" | null = null;
   private _padL = 28;
   private _padR = 14;
   private _padT = 18;
@@ -174,16 +175,19 @@ export class FilterResponseVisual extends Disposable {
     const onDown = (e: PointerEvent) => this._onPointerDown(e);
     const onMove = (e: PointerEvent) => this._onPointerMove(e);
     const onUp = (e: PointerEvent) => this._onPointerUp(e);
+    const onLeave = () => this._onPointerLeave();
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", onUp);
+    canvas.addEventListener("pointerleave", onLeave);
     this._register({
       dispose: () => {
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp);
         canvas.removeEventListener("pointercancel", onUp);
+        canvas.removeEventListener("pointerleave", onLeave);
       },
     });
 
@@ -215,6 +219,34 @@ export class FilterResponseVisual extends Disposable {
     return Math.round(normToFreq(u, this._maxFreq()));
   }
 
+  private _hitTest(
+    x: number,
+    y: number,
+    w: number,
+  ): "hpfTag" | "lpfTag" | "hpf" | "lpf" | null {
+    const st = this._controller.getState();
+    if (st.locked) {
+      return null;
+    }
+    if (y >= 2 && y <= 17 && x >= this._padL && x <= this._padL + 74) {
+      return "hpfTag";
+    }
+    if (y >= 2 && y <= 17 && x >= w - this._padR - 74 && x <= w - this._padR) {
+      return "lpfTag";
+    }
+    const hpfX = this._freqToX(st.hpfFrequency, w);
+    const lpfX = this._freqToX(st.lpfFrequency, w);
+    const distH = Math.abs(x - hpfX);
+    const distL = Math.abs(x - lpfX);
+    if (distH <= distL && distH <= 26) {
+      return "hpf";
+    }
+    if (distL <= 26) {
+      return "lpf";
+    }
+    return null;
+  }
+
   private _onPointerDown(e: PointerEvent): void {
     const rect = this._canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -225,14 +257,14 @@ export class FilterResponseVisual extends Disposable {
     // Top-left HPF chip & top-right LPF chip allow direct click-to-toggle
     // (strictly inside the painted chip rect [2..17], above plotT=18 so narrow
     // canvases never collide with dragging the cutoff handle on the curve).
-    if (y >= 2 && y <= 17 && x >= this._padL && x <= this._padL + 68) {
+    if (y >= 2 && y <= 17 && x >= this._padL && x <= this._padL + 74) {
       if (!st.locked) {
         this._controller.toggleHpf();
         this.draw();
       }
       return;
     }
-    if (y >= 2 && y <= 17 && x >= w - this._padR - 68 && x <= w - this._padR) {
+    if (y >= 2 && y <= 17 && x >= w - this._padR - 74 && x <= w - this._padR) {
       if (!st.locked) {
         this._controller.toggleLpf();
         this.draw();
@@ -269,15 +301,38 @@ export class FilterResponseVisual extends Disposable {
         // Ignore in synthetic pointer environments
       }
     }
+    this._canvas.style.cursor = "ew-resize";
     this._applyDragX(x, w);
   }
 
   private _onPointerMove(e: PointerEvent): void {
-    if (!this._dragging) {
+    const rect = this._canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const w = rect.width || 480;
+    if (this._dragging) {
+      this._applyDragX(x, w);
       return;
     }
-    const rect = this._canvas.getBoundingClientRect();
-    this._applyDragX(e.clientX - rect.left, rect.width || 480);
+    const nextHover = this._hitTest(x, y, w);
+    this._canvas.style.cursor =
+      nextHover === "hpfTag" || nextHover === "lpfTag"
+        ? "pointer"
+        : nextHover === "hpf" || nextHover === "lpf"
+          ? "ew-resize"
+          : "default";
+    if (nextHover !== this._hover) {
+      this._hover = nextHover;
+      this.draw();
+    }
+  }
+
+  private _onPointerLeave(): void {
+    if (!this._dragging && this._hover !== null) {
+      this._hover = null;
+      this._canvas.style.cursor = "default";
+      this.draw();
+    }
   }
 
   private _onPointerUp(e: PointerEvent): void {
@@ -285,6 +340,7 @@ export class FilterResponseVisual extends Disposable {
       return;
     }
     this._dragging = null;
+    this._canvas.style.cursor = "default";
     if (typeof this._canvas.releasePointerCapture === "function") {
       try {
         this._canvas.releasePointerCapture(e.pointerId);
@@ -454,10 +510,11 @@ export class FilterResponseVisual extends Disposable {
       ctx.setLineDash([]);
 
       // Square pixel node
-      const r = this._dragging === kind ? 5 : 4;
-      ctx.fillStyle = "#090b0a";
+      const isHot = this._dragging === kind || this._hover === kind;
+      const r = isHot ? 5 : 4;
+      ctx.fillStyle = isHot && enabled ? theme.traceGreen : "#090b0a";
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      ctx.strokeStyle = enabled ? theme.traceGreenBright : "#68726c";
+      ctx.strokeStyle = enabled || isHot ? theme.traceGreenBright : "#68726c";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x - r, y - r, r * 2, r * 2);
       ctx.restore();
@@ -466,29 +523,53 @@ export class FilterResponseVisual extends Disposable {
     drawHandle("hpf", fH, hpfOn);
     drawHandle("lpf", fL, lpfOn);
 
-    // Top clickable HPF / LPF toggle tags
+    // Top clickable HPF / LPF toggle tags with pixel LED indicator
     const drawTag = (
       label: string,
       x: number,
       alignRight: boolean,
       active: boolean,
+      hovered: boolean,
     ) => {
-      const tw = 68;
+      const tw = 74;
       const bx = alignRight ? x - tw : x;
       ctx.fillStyle = active ? "#090b0a" : "rgba(12, 14, 13, 0.94)";
       ctx.fillRect(bx, 2, tw, 15);
-      ctx.strokeStyle = active ? theme.traceGreen : "#2a2f2d";
+      ctx.strokeStyle = active
+        ? theme.traceGreen
+        : hovered
+          ? theme.axisTextBright
+          : "#2a2f2d";
       ctx.lineWidth = 1;
       ctx.strokeRect(bx + 0.5, 2.5, tw - 1, 14);
-      ctx.fillStyle = active ? theme.axisTextBright : theme.axisText;
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
-      ctx.textAlign = "center";
+      // 4x4 pixel LED indicator inside chip
+      ctx.fillStyle = active ? theme.traceGreenBright : "#3a423e";
+      ctx.fillRect(bx + 6, 7.5, 4, 4);
+      ctx.fillStyle = active
+        ? theme.axisTextBright
+        : hovered
+          ? theme.axisTextBright
+          : theme.axisText;
+      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, bx + tw / 2, 9.5);
+      ctx.fillText(label, bx + 14, 9.5);
     };
 
-    drawTag(`HPF ${formatHzCompact(fH)}`, plotL, false, hpfOn);
-    drawTag(`LPF ${formatHzCompact(fL)}`, plotR, true, lpfOn);
+    drawTag(
+      hpfOn ? `HPF ${formatHzCompact(fH)}` : "HPF OFF",
+      plotL,
+      false,
+      hpfOn,
+      this._hover === "hpfTag",
+    );
+    drawTag(
+      lpfOn ? `LPF ${formatHzCompact(fL)}` : "LPF OFF",
+      plotR,
+      true,
+      lpfOn,
+      this._hover === "lpfTag",
+    );
 
     if (st.locked) {
       const lockText = st.lockLabel ?? "LOCKED TO SPECTROGRAM";

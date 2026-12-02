@@ -1,19 +1,19 @@
 @import "../../styles/panelSurface.css";
 @import "../../styles/earEqTokens.css";
 
-/* Generous bottom clearance ensures fixed bottom-left FABs never cover Export WAV */
+/* Bottom clearance ensures fixed bottom-left FABs never cover Export WAV on short viewports */
 .editExport {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 88px);
+  padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 76px);
   min-height: 0;
   box-sizing: border-box;
 }
 
 .editExport__waveMount {
   position: relative;
-  min-height: 120px;
+  min-height: 112px;
   border-radius: var(--r-2);
   overflow: hidden;
   border: 1px solid var(--edge-line);
@@ -21,7 +21,7 @@
 }
 
 .editExport__waveMount--multichannel {
-  max-height: 340px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
@@ -57,12 +57,12 @@
   pointer-events: none;
 }
 
-/* Balanced 2-column studio card deck */
+/* Balanced side-by-side 2-column studio cockpit — zero bottom sprawl or dead void */
 .editExport__deck {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .editExport__card {
@@ -70,13 +70,10 @@
   flex-direction: column;
   gap: 10px;
   margin: 0;
+  min-height: 0;
 }
 
-.editExport__card--export {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 780px) {
+@media (max-width: 820px) {
   .editExport__deck {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -87,13 +84,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 9px;
+  height: 22px;
+  padding: 0 8px;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -144,15 +141,46 @@
   box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.72);
 }
 
+/* Interactive filter curve fills left card height cleanly */
 .editExport__filterVisual {
   margin: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 152px;
 }
 
+.editExport__filterVisual .panelVisual__canvas {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 148px;
+}
+
+/* Numeric filter inputs stay keyboard/a11y accessible while figure drives visual editing */
 .editExport__filterNums {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.editExport__filterNums:focus-within {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 8px 12px;
 }
 
 .editExport__filterField {
@@ -165,75 +193,252 @@
 }
 
 .editExport__filterField .panelRow__field {
-  width: 96px;
+  width: 92px;
 }
 
-.editExport__subRow {
+/* Compact inline channel routing footer on left card */
+.editExport__routeRow {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
 }
 
-.editExport__subLabel {
+.editExport__inlineLabel {
+  flex: 0 0 auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-faint);
 }
 
-.editExport__rangeRow {
+.editExport__segmentSlot {
   display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.editExport__rangeRow .panelRow__field {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.editExport__rangeSep {
-  font-family: var(--font-mono);
-  color: var(--text-faint);
-}
-
-.editExport__pillRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.editExport__segmentSlot {
-  display: block;
+.editExport__segmentSlot .earEqSegment {
   width: 100%;
 }
 
-.editExport__exportBar {
+/* Right card: Region trim bar + Format + Output */
+.editExport__auditionSlot {
+  flex: 0 0 auto;
+}
+
+.editExport__auditionSlot .earEqSegment {
+  height: 22px;
+}
+
+.editExport__auditionSlot .earEqSegment__option {
+  height: 18px;
+  padding: 0 8px;
+  font-size: 9.5px;
+}
+
+.editExport__regionZone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editExport__trimVisual {
+  margin: 0;
+  padding: 4px;
+}
+
+.editExport__trimVisual .panelVisual__canvas {
+  height: 46px;
+  display: block;
+}
+
+.editExport__regionMicroBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+
+.editExport__rangeInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.editExport__timeInput {
+  width: 60px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+  transition:
+    border-color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift);
+}
+
+.editExport__timeInput::-webkit-outer-spin-button,
+.editExport__timeInput::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.editExport__timeInput:hover {
+  border-color: var(--edge-line);
+  background: var(--surface-0);
+}
+
+.editExport__timeInput:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface-0);
+}
+
+.editExport__rangeSep,
+.editExport__timeUnit {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.editExport__durSr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.editExport__microActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editExport__microBtn {
+  width: auto !important;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  background: var(--surface-0);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.editExport__microBtn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.editExport__formatSlot {
   padding-top: 8px;
   border-top: 1px solid var(--hairline);
 }
 
+.editExport__outputZone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.editExport__fileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
 .editExport__filenameField {
-  flex: 1 1 200px;
-  min-width: 160px;
+  flex: 1 1 160px;
+  min-width: 130px;
+  height: 26px;
 }
 
 .editExport__destSlot {
-  width: auto;
   flex: 0 0 auto;
+}
+
+.editExport__ctaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editExport__statusWrap {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.editExport__status {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editExport__status:empty {
+  display: none;
+}
+
+.editExport__status:not(:empty) + .editExport__specBadge {
+  display: none;
+}
+
+.editExport__status--busy {
+  color: var(--accent-strong);
+}
+
+.editExport__specBadge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .editExport__exportBtn {
   width: auto !important;
-  min-width: 120px;
-  height: 30px;
+  min-width: 118px;
+  height: 28px;
   padding: 0 14px;
   margin-left: auto;
   border: 1px solid var(--accent);
@@ -241,7 +446,7 @@
   background-color: var(--surface-0);
   color: var(--accent-strong);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -260,20 +465,10 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .editExport__syncPill:active,
+  .editExport__microBtn:active,
   .editExport__exportBtn:active:not(:disabled) {
     transform: scale(0.97);
   }
-}
-
-.editExport__status {
-  min-height: 1.2em;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.editExport__status--busy {
-  color: var(--accent-strong);
 }
 
 .editExport__dragLayer {

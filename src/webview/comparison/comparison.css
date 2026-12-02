@@ -105,6 +105,24 @@
 .comparisonExport {
   padding: 4px 2px 72px;
 }
+.comparisonExport .earSeg__btn {
+  width: auto;
+}
+.comparisonExport__routeSeg {
+  width: 100%;
+  display: flex;
+}
+.comparisonExport__routeSeg .earSeg__btn {
+  flex: 1 1 0;
+}
+.comparisonExport__mixBadge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
 .comparisonExport__selectAll,
 .comparisonExport__exportBtn {
   width: auto !important;
@@ -300,8 +318,11 @@ button:where(
   opacity: 0.4;
   cursor: default;
 }
-.comparisonApp select:where(:not(.curveCorrectionOverlay__select)),
-.comparisonApp input[type="number"] {
+.comparisonApp
+  select:where(
+    :not(.curveCorrectionOverlay__select):not(.wavFormatControls__overlaySelect)
+  ),
+.comparisonApp input[type="number"]:not(.editExport__timeInput) {
   color: var(--text-primary);
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
@@ -315,7 +336,7 @@ button:where(
   align-items: center;
   font-size: 11px;
 }
-.comparisonApp input[type="number"] {
+.comparisonApp input[type="number"]:not(.editExport__timeInput) {
   width: 78px;
 }
 .comparisonStatus {
