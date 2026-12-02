@@ -120,6 +120,7 @@ const autoEqHits = {
   equalize: 0,
   lastEqualizeBody: null,
 };
+let failAutoEqTargets = false;
 
 const autoEqServer = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -143,6 +144,10 @@ const autoEqServer = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === "GET" && reqUrl.pathname === "/targets") {
+    if (failAutoEqTargets) {
+      req.socket.destroy();
+      return;
+    }
     autoEqHits.targets += 1;
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(
@@ -527,6 +532,60 @@ try {
         return st.startsWith("Applied ") ? st : null;
       })()`);
     });
+    const eqEdits = [];
+    const mouse = (type, x, y, options = {}) =>
+      cdp.send("Input.dispatchMouseEvent", { type, x, y, ...options });
+    for (const [width, height] of [
+      [1280, 900],
+      [320, 240],
+      [800, 240],
+    ]) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await cdp.evaluate(`(() => {
+        document.querySelector("#root").scrollIntoView({ block: "center", behavior: "instant" });
+        document.querySelector(".js-cc-reset").click();
+      })()`);
+      await delay(380); // Let the curve morph finish before locating the handle.
+      const handle = await cdp.evaluate(`(() => {
+        const canvas = document.querySelector(".js-cc-canvas");
+        const rect = canvas.getBoundingClientRect(), style = getComputedStyle(canvas);
+        const top = parseFloat(style.getPropertyValue("--cc-plot-top")) || 56;
+        const bottom = parseFloat(style.getPropertyValue("--cc-plot-bottom")) || 54;
+        const x = rect.left + 18 + Math.log10(105 / 20) / 3 * (canvas.clientWidth - 58);
+        const y = rect.top + top + (12 - 3.5) / 36 * (canvas.clientHeight - top - bottom);
+        const hit = document.elementFromPoint(x, y);
+        const toolbar = [...document.querySelectorAll(".js-cc-search, .curveCorrectionOverlay__hudBtn")];
+        const controlsAbovePlot = toolbar.every((control) => {
+          const { left, right, top, bottom } = control.getBoundingClientRect();
+          const target = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          return bottom <= rect.top && control.contains(target);
+        });
+        return { x, y, hitsCanvas: hit === canvas, hitLabel: hit?.textContent.trim(), controlsAbovePlot };
+      })()`);
+      const edit = { width, height, ...handle };
+      eqEdits.push(edit);
+      if (!handle.hitsCanvas) continue;
+
+      const { x, y } = handle;
+      await mouse("mouseMoved", x, y);
+      await mouse("mouseWheel", x, y, { deltaX: 0, deltaY: -120 });
+      await mouse("mousePressed", x, y, {
+        button: "left", buttons: 1, clickCount: 1,
+      });
+      await mouse("mouseMoved", x + 25, y + 12, { button: "left", buttons: 1 });
+      await mouse("mouseReleased", x + 25, y + 12, {
+        button: "left", clickCount: 1,
+      });
+      await cdp.evaluate('document.querySelector(".js-cc-save-ws").click()');
+      edit.filter = await cdp.evaluate(`JSON.parse(
+        localStorage.getItem("earAudioPreview.standalone.headphoneEq.v1") || "null"
+      )?.profile?.filters?.[0]`);
+    }
     await cdp.evaluate(`(() => {
       document.querySelector(".js-cc-save-ws").click();
     })()`);
@@ -559,6 +618,13 @@ try {
     assert.equal(autoEqHits.lastEqualizeBody?.response?.fr_f_step, 1.01);
 
     // 7. Reload page to verify persisted preset library + URL source loading.
+    failAutoEqTargets = true;
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 460,
+      height: 550,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await cdp.send("Page.reload");
     await waitFor("demo reload", async () => {
       return cdp.evaluate(`Boolean(window.EarAudioPreview && document.getElementById("demoLoadUrlBtn"))`);
@@ -601,9 +667,62 @@ try {
       })()`);
     });
 
+    await cdp.evaluate(`(() => {
+      document.querySelector("#root").scrollIntoView({ block: "center", behavior: "instant" });
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    })()`);
+    await waitFor("recoverable AutoEq proxy error", () => cdp.evaluate(`
+      (() => {
+        const dialog = document.querySelector(".curveCorrectionOverlay__dialog");
+        const status = document.querySelector(".js-cc-status");
+        return getComputedStyle(dialog).opacity === "1" &&
+          status.textContent.includes("Configure an AutoEq proxy URL if CORS is blocked.");
+      })()
+    `));
+    await cdp.evaluate(`(() => {
+      document.querySelector(".curveCorrectionOverlay__dialog").scrollIntoView({ block: "center", behavior: "instant" });
+      document.querySelector(".js-cc-close").focus({ preventScroll: true });
+    })()`);
+    for (const type of ["keyDown", "keyUp"]) {
+      await cdp.send("Input.dispatchKeyEvent", {
+        type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9,
+      });
+    }
+    const eqError = await cdp.evaluate(`(() => {
+      const status = document.querySelector(".js-cc-status");
+      const { left, right, top, bottom } = status.getBoundingClientRect();
+      return {
+        text: status.textContent, focused: document.activeElement === status,
+        visible: top >= 0 && bottom <= innerHeight &&
+          status === document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+        width: status.clientWidth, scrollWidth: status.scrollWidth,
+        height: status.clientHeight, scrollHeight: status.scrollHeight,
+      };
+    })()`);
+
     const windowErrors = await cdp.evaluate(`window.__demoErrors || []`);
     assert.deepEqual(windowErrors, [], "Demo page reported runtime errors");
     assert.deepEqual(pageErrors, [], "Chrome reported uncaught exceptions");
+
+    for (const { width, height, hitsCanvas, hitLabel, controlsAbovePlot, filter } of eqEdits) {
+      const size = `${width}×${height}`;
+      assert.ok(
+        hitsCanvas,
+        `${size}: 105 Hz handle hits ${hitLabel || "another element"} instead of the canvas`,
+      );
+      if (height === 240) {
+        assert.ok(controlsAbovePlot, `${size}: toolbar controls must be reachable above the canvas`);
+      }
+      assert.ok(
+        filter?.frequency > 105 && filter.gainDb < 3.5,
+        `${size}: drag must edit the filter`,
+      );
+      assert.equal(filter.q, 0.77, `${size}: wheel must edit Q`);
+    }
+    assert.ok(eqError.visible, "AutoEq recovery text must be visible and selectable at 460×550");
+    assert.equal(eqError.scrollWidth, eqError.width, "AutoEq recovery text must not be horizontally clipped");
+    assert.equal(eqError.scrollHeight, eqError.height, "AutoEq recovery text must not be vertically clipped");
+    assert.ok(eqError.focused, "AutoEq recovery text must be reachable by keyboard");
 
     console.log(
       JSON.stringify(
@@ -614,6 +733,8 @@ try {
           loudnessResult,
           exportResult,
           autoEqApplied,
+          eqEdits,
+          eqError,
           autoEqHits,
           persistedCheck,
           reloadPresetCount: reloadResult.listed.presets.length,

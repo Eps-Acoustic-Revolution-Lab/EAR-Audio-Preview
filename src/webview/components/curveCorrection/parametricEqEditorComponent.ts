@@ -11,6 +11,7 @@ import {
   bandColorAlpha,
   bandColorForIndex,
   dbGridLines,
+  dbGridStep,
   DEFAULT_DISPLAY_RANGE,
   FREQ_TICKS,
   formatFreqAxisLabel,
@@ -59,6 +60,8 @@ export default class ParametricEqEditorComponent extends Component {
   private _morphT = 1;
   private _morphRaf = 0;
   private _sampleRate = 48000;
+  private _plotTop = FULL_PAD_T;
+  private _plotBottom = FULL_PAD_B;
   private _dragIndex = -1;
   private _hoverIndex = -1;
   private _onChange: (filters: EqFilterBand[]) => void;
@@ -106,7 +109,7 @@ export default class ParametricEqEditorComponent extends Component {
     });
 
     if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => this._draw());
+      const ro = new ResizeObserver(() => this.resize());
       ro.observe(canvas);
       this._register({ dispose: () => ro.disconnect() });
     }
@@ -197,7 +200,7 @@ export default class ParametricEqEditorComponent extends Component {
 
   private _plotMetrics(w: number, h: number) {
     const plotW = Math.max(1, w - FULL_PAD_L - FULL_PAD_R);
-    const plotH = Math.max(1, h - FULL_PAD_T - FULL_PAD_B);
+    const plotH = Math.max(1, h - this._plotTop - this._plotBottom);
     return { plotW, plotH };
   }
 
@@ -207,7 +210,7 @@ export default class ParametricEqEditorComponent extends Component {
     const { plotW, plotH } = this._plotMetrics(w, h);
     return {
       px: x - FULL_PAD_L,
-      py: y - FULL_PAD_T,
+      py: y - this._plotTop,
       plotW,
       plotH,
       w,
@@ -346,7 +349,7 @@ export default class ParametricEqEditorComponent extends Component {
     const minHz = this._minHz();
     const maxHz = this._maxHz();
     const ox = FULL_PAD_L;
-    const oy = FULL_PAD_T;
+    const oy = this._plotTop;
 
     const theme = getOscilloscopeTheme();
     ctx.save();
@@ -398,8 +401,11 @@ export default class ParametricEqEditorComponent extends Component {
 
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
+    const dbStep = dbGridStep(DEFAULT_DISPLAY_RANGE);
+    const pxPerStep = (plotH * dbStep) / (DEFAULT_DISPLAY_RANGE * 3);
+    const labelStep = dbStep * Math.ceil(12 / pxPerStep);
     for (const db of dbLines) {
-      if (db > DEFAULT_DISPLAY_RANGE || db < -DEFAULT_DISPLAY_RANGE * 2) {
+      if (db % labelStep !== 0) {
         continue;
       }
       const y = oy + gainToPlotY(db, plotH, DEFAULT_DISPLAY_RANGE);
@@ -714,7 +720,7 @@ export default class ParametricEqEditorComponent extends Component {
     fillDotMatrixBackdrop(
       ctx,
       FULL_PAD_L,
-      FULL_PAD_T,
+      this._plotTop,
       plotW,
       plotH,
       1,
@@ -723,7 +729,7 @@ export default class ParametricEqEditorComponent extends Component {
     this._drawGridAndAxes(ctx, plotW, plotH);
 
     ctx.save();
-    ctx.translate(FULL_PAD_L, FULL_PAD_T);
+    ctx.translate(FULL_PAD_L, this._plotTop);
     if (this._filters.length || this._morphFromFilters?.length) {
       this._drawBandCurves(ctx, plotW, plotH);
       this._drawHandles(ctx, plotW, plotH);
@@ -735,6 +741,11 @@ export default class ParametricEqEditorComponent extends Component {
   }
 
   public resize(): void {
+    const style = window.getComputedStyle(this._canvas);
+    this._plotTop =
+      parseFloat(style.getPropertyValue("--cc-plot-top")) || FULL_PAD_T;
+    this._plotBottom =
+      parseFloat(style.getPropertyValue("--cc-plot-bottom")) || FULL_PAD_B;
     this._draw();
   }
 }
