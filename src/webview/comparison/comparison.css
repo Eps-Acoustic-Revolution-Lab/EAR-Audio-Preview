@@ -111,9 +111,13 @@
 .comparisonExport__routeSeg {
   width: 100%;
   display: flex;
+  flex-wrap: nowrap;
 }
 .comparisonExport__routeSeg .earSeg__btn {
   flex: 1 1 0;
+  padding: 0 5px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .comparisonExport__mixBadge {
   font-family: var(--font-mono);

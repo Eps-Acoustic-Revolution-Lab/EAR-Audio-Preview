@@ -24,7 +24,7 @@ export function defaultStftSettings(): ComparisonStftSettings {
     highResolution: false,
     windowSamples: 0,
     windowType: "hann",
-    frequencyScale: "log",
+    frequencyScale: "hybrid",
     hybridRatio: 0.5,
     dbLow: -100,
     dbHigh: 0,

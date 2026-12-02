@@ -68,7 +68,7 @@ export class WavFormatControls {
           </span>
         </div>
       </div>
-      <div class="wavFormatControls__row">
+      <div class="wavFormatControls__row wavFormatControls__row--depth">
         <span class="wavFormatControls__label">Depth</span>
         <div class="earSeg wavFormatControls__seg" role="group" aria-label="Quick WAV encoding">
           ${BIT_DEPTH_OPTIONS.map(

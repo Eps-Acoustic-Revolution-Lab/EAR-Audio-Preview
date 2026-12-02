@@ -167,7 +167,7 @@ export interface AnalyzeDefault {
     Frequency Scale of spectrogram. [0,3]
     You can choose from values below.
     0:Linear, 1:Log, 2:Mel, 3:Hybrid (linear–log blend, see frequencyScaleHybridRatio)
-    default: 0
+    default: 3
   */
   frequencyScale: number;
 

@@ -314,7 +314,9 @@ export class ComparisonSettings {
           return `${session.stft.windowSamples}${hi}`;
         },
         get frequencyScale() {
-          return SCALE_MAP[session.stft.frequencyScale] ?? FrequencyScale.Log;
+          return (
+            SCALE_MAP[session.stft.frequencyScale] ?? FrequencyScale.Hybrid
+          );
         },
         get frequencyScaleHybridRatio() {
           return session.stft.hybridRatio;

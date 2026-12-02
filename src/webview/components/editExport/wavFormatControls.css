@@ -1,31 +1,45 @@
 .wavFormatControls {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding: 0;
 }
 
 .wavFormatControls__row {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px;
+}
+
+.wavFormatControls__row--depth {
+  grid-template-columns: 42px minmax(0, 1fr) auto;
 }
 
 .wavFormatControls__label {
-  flex: 0 0 42px;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-faint);
+  white-space: nowrap;
 }
 
 .wavFormatControls__seg {
-  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
   min-width: 0;
+}
+
+.wavFormatControls__seg .earSeg__btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px !important;
+  font-size: 10px;
 }
 
 .wavFormatControls__moreCap {
@@ -107,9 +121,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 9px;
-  margin-left: auto;
   box-sizing: border-box;
   background: var(--surface-0);
   border: 1px solid var(--edge-line);
