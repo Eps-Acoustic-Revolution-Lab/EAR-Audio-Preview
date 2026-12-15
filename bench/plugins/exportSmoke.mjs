@@ -227,6 +227,9 @@ try {
     );
   await evaluate("document.querySelector('.js-tourSkip')?.click()");
   await click("#tabEdit");
+  await waitFor("Edit & Export controls", () =>
+    evaluate("!!document.querySelector('.js-editExport-selectAll')"),
+  );
   await click(".js-editExport-selectAll");
   await setName(path.basename(exported, ".wav"));
   await click(".js-editExport-export");

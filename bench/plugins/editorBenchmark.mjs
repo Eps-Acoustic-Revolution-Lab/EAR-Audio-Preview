@@ -122,7 +122,7 @@ function ready(key) {
 }
 function play(key) {
   return key === "ear"
-    ? `document.querySelector('.js-transportExpand').click();document.querySelector('.js-transportPanelPlay').click();document.querySelector('.js-transportClose').click();`
+    ? `document.querySelector('.js-tourSkip')?.click();document.querySelector('.js-transportExpand').click();document.querySelector('.js-transportPanelPlay').click();document.querySelector('.js-transportClose').click();`
     : `document.querySelector(${JSON.stringify({ "sukumo28.wav-preview": ".playButton", "huachao.audio-player": "button.play", "jojonki.wave-explorer": ".play-btn", "sunxingwei.specview": "#btn-play", "YongsooIm.audioscope": "#play-toggle", "simzhou.audiolens": "#play" }[key])}).click();`;
 }
 const snapshot = `({text:document.body.innerText.slice(0,5000),visible:document.visibilityState,viewport:[innerWidth,innerHeight,devicePixelRatio],progress:[...document.querySelectorAll('input[type=range],.progressFill,.playhead,.waveform-progress,.progress')].map(e=>({id:e.id,cls:e.className,value:e.value,transform:e.style.transform,left:e.style.left,width:e.style.width})),media:[...document.querySelectorAll('audio')].map(e=>({currentTime:e.currentTime,paused:e.paused,ended:e.ended})),canvases:[...document.querySelectorAll('canvas')].filter(c=>c.offsetWidth>0).map(c=>({id:c.id,cls:c.className,width:c.width,height:c.height})),settings:[...document.querySelectorAll('input,select')].map(e=>({id:e.id,cls:e.className,label:e.getAttribute('aria-label'),value:e.value}))})`;
