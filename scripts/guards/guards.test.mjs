@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { checkBinaryIpc } from "./check-binary-ipc.mjs";
 import { checkFileLines } from "./check-file-lines.mjs";
 import { checkLayerBoundaries } from "./check-layer-boundaries.mjs";
 import { checkLoopDepth } from "./check-loop-depth.mjs";
@@ -343,6 +344,115 @@ test("check-layer-boundaries rejects all 4 cross-layer leaks and Remote SSH play
         skipRust: true,
       });
       assert.equal(cleanRes.ok, true);
+    },
+  );
+});
+
+test("check-binary-ipc rejects JSON float arrays, unsafe buffer views, static child_process, shell/sync spawns, and missing unref while accepting clean EARB IPC", () => {
+  const badJsonFloatArray = [
+    "export function encodeReq(pcm: Float32Array) {",
+    "  return JSON.stringify({ op: 'stft', pcm: Array.from(pcm) });",
+    "}",
+  ].join("\n");
+  const badSpreadPcm = [
+    "export function encodeReq(pcm: Float32Array) {",
+    "  return { pcm: [...pcm] };",
+    "}",
+  ].join("\n");
+  const badBufferFromView = [
+    "export function toBytes(pcm: Float32Array) {",
+    "  return Buffer.from(pcm.buffer);",
+    "}",
+  ].join("\n");
+  const badFloatViewFromBuf = [
+    "export function toFloats(buf: Buffer) {",
+    "  return new Float32Array(buf.buffer);",
+    "}",
+  ].join("\n");
+  const badStaticChildProcess = [
+    "import { spawn } from 'child_process';",
+    "export function start(bin: string) {",
+    "  const child = spawn(bin, []);",
+    "  child.unref();",
+    "  return child;",
+    "}",
+  ].join("\n");
+  const badShellSpawn = [
+    "export function start(cp: any, bin: string) {",
+    "  return cp.spawn(bin, [], { shell: true });",
+    "}",
+  ].join("\n");
+  const badSyncSpawn = [
+    "export function probe(cp: any, bin: string) {",
+    "  return cp.spawnSync(bin, ['--version']);",
+    "}",
+  ].join("\n");
+  const badMissingUnref = [
+    "export function start(cp: any, bin: string) {",
+    "  return cp.spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] });",
+    "}",
+  ].join("\n");
+  const goodBinaryIpc = [
+    "import type * as ChildProcessModule from 'child_process';",
+    "const IS_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;",
+    "export function start(cp: typeof ChildProcessModule, bin: string) {",
+    "  const child = cp.spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] });",
+    "  child.unref?.();",
+    "  return child;",
+    "}",
+    "export function encodeEarb(pcm: Float32Array, pending: Map<number, string>) {",
+    "  const active = Array.from(pending.values());",
+    "  const header = new Uint8Array(24);",
+    "  const view = new DataView(header.buffer);",
+    "  view.setUint32(0, IS_LE ? 1 : 0, true);",
+    "  const meta = JSON.stringify({ activeCount: active.length, byteLength: pcm.byteLength });",
+    "  const payload = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);",
+    "  return { header, meta, payload };",
+    "}",
+    "export function decodeFloats(buf: Buffer, byteOffset: number, count: number) {",
+    "  return new Float32Array(new Uint8Array(buf.subarray(byteOffset, byteOffset + count * 4)).buffer);",
+    "}",
+  ].join("\n");
+
+  withTempWorkspace(
+    {
+      "src/extensionHost/rustEngineClient.ts": badJsonFloatArray,
+      "src/extensionHost/rustEngineSpread.ts": badSpreadPcm,
+      "src/extensionHost/badBufferFrom.ts": badBufferFromView,
+      "src/extensionHost/badFloatView.ts": badFloatViewFromBuf,
+      "src/extensionHost/badStaticCp.ts": badStaticChildProcess,
+      "src/extensionHost/badShell.ts": badShellSpawn,
+      "src/extensionHost/badSync.ts": badSyncSpawn,
+      "src/extensionHost/rustEngineNoUnref.ts": badMissingUnref,
+      "src/extensionHost/goodRustEngineClient.ts": goodBinaryIpc,
+    },
+    (tmpDir) => {
+      const badCases = [
+        ["src/extensionHost/rustEngineClient.ts", "binary-ipc-no-json-float-array"],
+        ["src/extensionHost/rustEngineSpread.ts", "binary-ipc-no-json-float-array"],
+        ["src/extensionHost/badBufferFrom.ts", "binary-ipc-unsafe-buffer-view"],
+        ["src/extensionHost/badFloatView.ts", "binary-ipc-unsafe-buffer-view"],
+        ["src/extensionHost/badStaticCp.ts", "sidecar-no-static-child-process"],
+        ["src/extensionHost/badShell.ts", "sidecar-no-shell-spawn"],
+        ["src/extensionHost/badSync.ts", "sidecar-no-sync-process"],
+        ["src/extensionHost/rustEngineNoUnref.ts", "sidecar-missing-unref-lifecycle"],
+      ];
+      for (const [file, expectedRule] of badCases) {
+        const res = checkBinaryIpc({
+          repoRoot: tmpDir,
+          tsParser,
+          files: [file],
+        });
+        assert.equal(res.ok, false, `expected ${file} to fail ${expectedRule}`);
+        assert.equal(res.violations[0].rule, expectedRule);
+      }
+
+      const goodRes = checkBinaryIpc({
+        repoRoot: tmpDir,
+        tsParser,
+        files: ["src/extensionHost/goodRustEngineClient.ts"],
+      });
+      assert.equal(goodRes.ok, true, JSON.stringify(goodRes.violations));
     },
   );
 });
