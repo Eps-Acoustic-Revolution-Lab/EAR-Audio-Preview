@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ear_macos_monitor::signal_source::{
     build_test_sphere_bytes, build_test_wav_bytes, resample_stereo_linear, LocalAudioFileSource,
+    StreamingResampler,
 };
 
 use super::{extract_fn_body, read_app_file_or_empty, ProbeResult};
@@ -60,29 +61,45 @@ pub fn mac_069() -> ProbeResult {
         full_in.push(s);
         full_in.push(s);
     }
+    let mut streamed = StreamingResampler::new(44_100, 48_000);
     let mut chunk_a = Vec::new();
     let mut chunk_b = Vec::new();
-    resample_stereo_linear(&full_in[..1024 * 2], 44_100, 48_000, &mut chunk_a);
-    resample_stereo_linear(&full_in[1024 * 2..], 44_100, 48_000, &mut chunk_b);
+    streamed.process_interleaved(&full_in[..1024 * 2], &mut chunk_a);
+    streamed.process_interleaved(&full_in[1024 * 2..], &mut chunk_b);
+    streamed.flush(&mut chunk_b);
+    let mut combined = Vec::with_capacity(chunk_a.len() + chunk_b.len());
+    combined.extend_from_slice(&chunk_a);
+    combined.extend_from_slice(&chunk_b);
+
+    let mut oneshot = StreamingResampler::new(44_100, 48_000);
     let mut ref_all = Vec::new();
-    resample_stereo_linear(&full_in, 44_100, 48_000, &mut ref_all);
-    let chunked_frames = (chunk_a.len() + chunk_b.len()) / 2;
+    oneshot.process_interleaved(&full_in, &mut ref_all);
+    oneshot.flush(&mut ref_all);
+
+    let chunked_frames = combined.len() / 2;
     let ref_frames = ref_all.len() / 2;
-    let boundary_l0 = chunk_a
-        .get(chunk_a.len().saturating_sub(2))
-        .copied()
-        .unwrap_or(0.0);
-    let boundary_l1 = chunk_b.first().copied().unwrap_or(0.0);
-    let expected_step = (TAU * 1000.0 / 48_000.0) as f32;
-    let boundary_err = ((boundary_l1 - boundary_l0).abs() - expected_step).abs();
+    let max_diff = combined
+        .iter()
+        .zip(ref_all.iter())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    let boundary_idx = chunk_a.len().saturating_sub(2);
+    let boundary_l0 = combined.get(boundary_idx).copied().unwrap_or(0.0);
+    let boundary_l1 = combined.get(boundary_idx + 2).copied().unwrap_or(0.0);
+    let ref_l0 = ref_all.get(boundary_idx).copied().unwrap_or(0.0);
+    let ref_l1 = ref_all.get(boundary_idx + 2).copied().unwrap_or(0.0);
+    let boundary_step_err = ((boundary_l1 - boundary_l0) - (ref_l1 - ref_l0)).abs();
     let src = read_app_file_or_empty("src/signal_source.rs");
     let has_stateful = src.contains("StreamingResampler") || src.contains("StereoResampler");
-    let fixed = has_stateful && chunked_frames == ref_frames && boundary_err < 0.05;
+    let fixed =
+        has_stateful && chunked_frames == ref_frames && max_diff < 1e-5 && boundary_step_err < 1e-5;
     ProbeResult::from_check(
         "MAC-069",
         fixed,
         "chunked_resampler_phase_continuity",
-        format!("chunked_frames={chunked_frames} vs ref={ref_frames}, boundary_err={boundary_err:.4}, stateful={has_stateful}"),
+        format!(
+            "chunked_frames={chunked_frames} vs ref={ref_frames}, max_diff={max_diff:.2e}, boundary_step_err={boundary_step_err:.2e}, stateful={has_stateful}"
+        ),
         "stateful streaming resampler preserves fractional phase across chunks without drift",
     )
 }

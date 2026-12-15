@@ -66,6 +66,7 @@ pub fn run_self_test() -> Result<(), String> {
         check_signal_generator_and_ring_buffer(),
         check_metering_and_offline_loudness()?,
         check_file_decoders()?,
+        check_sustained_streaming_soak()?,
     ];
     let passed = checks.iter().all(|c| c.passed);
     let report = SelfTestReport { passed, checks };
@@ -80,11 +81,14 @@ pub fn run_self_test() -> Result<(), String> {
 
 pub fn run_bench_rt() -> Result<(), String> {
     let results = vec![
-        bench_block_size(128, 48_000, 4000)?,
-        bench_block_size(256, 48_000, 4000)?,
+        bench_block_size(128, 44_100, 3000)?,
+        bench_block_size(128, 48_000, 3000)?,
+        bench_block_size(256, 48_000, 3000)?,
+        bench_block_size(256, 96_000, 3000)?,
+        bench_block_size(512, 192_000, 2000)?,
     ];
     let report = BenchReport {
-        scenario: "Full RT chain: HPF + LPF + 5-band AutoEq PEQ + 5-band crossover + Matrix + Brickwall Limiter + rtrb telemetry push",
+        scenario: "Isolated RT chain (pre-generated input): HPF + LPF + 5-band AutoEq PEQ + LR4 5-band crossover + Matrix + True-Peak Limiter + rtrb push",
         results,
     };
     let json = serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
@@ -128,7 +132,9 @@ fn check_crossover_solo_mute() -> SelfTestCheck {
     SelfTestCheck {
         name: "five_band_crossover_solo_mute",
         passed,
-        detail: format!("Sub-band solo isolation vs 4 kHz = {isolation_db:.1} dB; all-mute energy = {muted_energy:.2e}"),
+        detail: format!(
+            "Sub-band solo isolation vs 4 kHz = {isolation_db:.1} dB; all-mute energy = {muted_energy:.2e}"
+        ),
     }
 }
 
@@ -305,6 +311,55 @@ fn check_file_decoders() -> Result<SelfTestCheck, String> {
     })
 }
 
+fn check_sustained_streaming_soak() -> Result<SelfTestCheck, String> {
+    let sr = 48_000_u32;
+    let mut dsp = MonitorDsp::new(f64::from(sr));
+    let mut meter = MeteringEngine::new(sr).map_err(|err| err.to_string())?;
+    let mut gen = SignalGenerator::new(
+        f64::from(sr),
+        GeneratorConfig {
+            waveform: GeneratorWaveform::PinkNoise,
+            level_db: -18.0,
+        },
+    );
+    let block_frames = 1024_usize;
+    let total_blocks = 300_usize;
+    let mut buf = vec![0.0_f32; block_frames * 2];
+    let mut snap = meter.snapshot();
+    let init_hist_cap = snap.loudness_history_m.capacity();
+    let init_gonio_cap = snap.goniometer_points.capacity();
+    let mut all_finite = true;
+
+    for _ in 0..total_blocks {
+        for pair in buf.as_chunks_mut::<2>().0 {
+            let (l, r) = gen.next_frame();
+            let (ol, or) = dsp.process_frame(l, r);
+            if !ol.is_finite() || !or.is_finite() {
+                all_finite = false;
+            }
+            pair[0] = ol;
+            pair[1] = or;
+        }
+        meter.ingest_interleaved(&buf);
+        meter.snapshot_into(&mut snap);
+    }
+
+    let cap_stable = snap.loudness_history_m.capacity() == init_hist_cap
+        && snap.goniometer_points.capacity() == init_gonio_cap;
+    let lufs_finite = snap.loudness.integrated_lufs.is_finite();
+    let passed = all_finite && cap_stable && lufs_finite;
+    Ok(SelfTestCheck {
+        name: "sustained_streaming_soak_memory_growth",
+        passed,
+        detail: format!(
+            "Processed {} frames ({} blocks), finite={all_finite}, cap_stable={cap_stable}, LUFS-I={:.2}",
+            total_blocks * block_frames,
+            total_blocks,
+            snap.loudness.integrated_lufs
+        ),
+    })
+}
+
 fn bench_block_size(
     block_frames: usize,
     sample_rate_hz: u32,
@@ -333,15 +388,26 @@ fn bench_block_size(
             level_db: -12.0,
         },
     );
+    let mut input_buf = vec![0.0_f32; block_frames * 2];
+    for pair in input_buf.as_chunks_mut::<2>().0 {
+        let (l, r) = gen.next_frame();
+        pair[0] = l;
+        pair[1] = r;
+    }
+
     let (mut prod, mut cons) = create_stereo_ring(block_frames * 8);
-    let mut buf = vec![0.0_f32; block_frames * 2];
+    let mut out_buf = vec![0.0_f32; block_frames * 2];
 
     for _ in 0..200 {
-        for pair in buf.as_chunks_mut::<2>().0 {
-            let (l, r) = gen.next_frame();
-            let (ol, or) = dsp.process_frame(l, r);
-            pair[0] = ol;
-            pair[1] = or;
+        for (in_p, out_p) in input_buf
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(out_buf.as_chunks_mut::<2>().0.iter_mut())
+        {
+            let (ol, or) = dsp.process_frame(in_p[0], in_p[1]);
+            out_p[0] = ol;
+            out_p[1] = or;
         }
     }
 
@@ -349,11 +415,15 @@ fn bench_block_size(
     for _ in 0..iterations {
         cons.clear();
         let start = Instant::now();
-        for pair in buf.as_chunks_mut::<2>().0 {
-            let (l, r) = gen.next_frame();
-            let (ol, or) = dsp.process_frame(l, r);
-            pair[0] = ol;
-            pair[1] = or;
+        for (in_p, out_p) in input_buf
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(out_buf.as_chunks_mut::<2>().0.iter_mut())
+        {
+            let (ol, or) = dsp.process_frame(in_p[0], in_p[1]);
+            out_p[0] = ol;
+            out_p[1] = or;
             let _ = prod.push_frame(ol, or);
         }
         let elapsed_us = start.elapsed().as_secs_f64() * 1_000_000.0;

@@ -20,6 +20,8 @@ use crate::ui::preview_capture::PreviewCaptureState;
 use crate::ui::spectrum_view::render_spectrum_view;
 use crate::ui::top_bar::{render_top_bar, TopBarState};
 
+const MAX_PRESET_BYTES: u64 = 512 * 1024;
+
 pub struct EarMonitorApp {
     engine: AudioMonitorEngine,
     top_bar: TopBarState,
@@ -98,6 +100,20 @@ impl EarMonitorApp {
             .unwrap_or("")
             .to_ascii_lowercase();
         if ext == "txt" || ext == "json" {
+            match fs::metadata(path) {
+                Ok(meta) if meta.len() > MAX_PRESET_BYTES => {
+                    self.top_bar.error_banner = Some(format!(
+                        "EQ preset too large ({} bytes, max {MAX_PRESET_BYTES})",
+                        meta.len()
+                    ));
+                    return;
+                }
+                Err(err) => {
+                    self.top_bar.error_banner = Some(format!("EQ preset stat failed: {err}"));
+                    return;
+                }
+                Ok(_) => {}
+            }
             match fs::read_to_string(path) {
                 Ok(text) => {
                     let name = path.file_name().and_then(|s| s.to_str());
@@ -133,8 +149,12 @@ impl EarMonitorApp {
             return;
         }
         ctx.input(|i| {
+            if i.modifiers.any() {
+                return;
+            }
             if i.key_pressed(egui::Key::Space)
                 && self.top_bar.active_source == ActiveSourceKind::LocalFile
+                && self.engine.file_info().is_some()
             {
                 let next = !self.engine.is_file_playing();
                 self.engine.set_file_playing(next);
@@ -186,9 +206,24 @@ impl eframe::App for EarMonitorApp {
 
         self.handle_dropped_files(ctx);
         self.handle_shortcuts(ctx);
-        self.last_snapshot = self.engine.pump_and_snapshot();
+        self.engine.pump_and_snapshot_into(&mut self.last_snapshot);
         self.matrix_bar.advance(dt_sec, &self.last_snapshot);
-        ctx.request_repaint_after(Duration::from_millis(16));
+
+        let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        let is_unfocused = ctx.input(|i| !i.viewport().focused.unwrap_or(true));
+        let is_paused_file = self.top_bar.active_source == ActiveSourceKind::LocalFile
+            && !self.engine.is_file_playing()
+            && !self.capture.is_active();
+        let repaint_interval = if is_minimized {
+            Duration::from_millis(250)
+        } else if is_paused_file {
+            Duration::from_millis(120)
+        } else if is_unfocused && !self.capture.is_active() {
+            Duration::from_millis(33)
+        } else {
+            Duration::from_millis(16)
+        };
+        ctx.request_repaint_after(repaint_interval);
 
         let Some(textures) = self.textures.as_ref() else {
             return;
@@ -221,6 +256,9 @@ impl eframe::App for EarMonitorApp {
                     &mut self.matrix_bar,
                     &self.last_snapshot,
                 );
+                if let Some(err) = self.matrix_bar.eq_error.take() {
+                    self.top_bar.error_banner = Some(err);
+                }
             });
 
         egui::SidePanel::right("ear_level_meter_panel")
@@ -245,11 +283,12 @@ impl eframe::App for EarMonitorApp {
                     .inner_margin(egui::Margin::same(10.0)),
             )
             .show(ctx, |ui| {
-                let avail_w = ui.available_width();
-                let avail_h = ui.available_height();
+                let avail_w = ui.available_width().max(240.0);
+                let avail_h = ui.available_height().max(220.0);
                 let gap = 10.0_f32;
-                let left_w = (avail_w * 0.63).max(340.0);
-                let right_w = (avail_w - left_w - gap).max(240.0);
+                let inner_w = (avail_w - gap).max(200.0);
+                let left_w = (inner_w * 0.63).clamp(120.0, (inner_w - 120.0).max(120.0));
+                let right_w = (inner_w - left_w).max(80.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(

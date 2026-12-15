@@ -1,12 +1,11 @@
 use ear_dsp::weighting::WeightingKind;
-use egui::{
-    Align, Align2, FontId, Layout, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2,
-};
+use egui::{Align, Align2, FontId, Layout, Painter, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::audio_engine::AudioMonitorEngine;
 use crate::metering::{TelemetrySnapshot, SPECTRUM_BANDS};
 use crate::ui::pixel_canvas::{
-    paint_dashed_segment, paint_label_plate, DotMatrixTextures, UiScratchBuffers,
+    paint_dashed_segment, paint_label_plate, paint_polyline_mesh, DotMatrixTextures,
+    UiScratchBuffers,
 };
 use crate::ui::pixel_theme::{
     paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, FONT_BODY, FONT_MICRO,
@@ -18,6 +17,7 @@ const SPEC_MIN_DB: f32 = -96.0;
 const SPEC_MAX_DB: f32 = 6.0;
 const SPEC_MIN_HZ: f32 = 20.0;
 const SPEC_MAX_HZ: f32 = 20_000.0;
+const INV_LOG_FREQ_SPAN: f32 = 1.0 / (std::f32::consts::LN_10 * 3.0);
 const FREQ_GRID: [f32; 9] = [
     30.0, 60.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 10000.0,
 ];
@@ -186,14 +186,13 @@ fn paint_spectrum_curves(
         with_alpha(PHOSPHOR_ACCENT, 62),
     );
 
-    painter.add(Shape::line(
-        peak_pts.clone(),
-        Stroke::new(1.0_f32, with_alpha(PHOSPHOR_MID, 165)),
-    ));
-    painter.add(Shape::line(
-        main_pts.clone(),
-        Stroke::new(1.6_f32, with_alpha(PHOSPHOR_BRIGHT, 240)),
-    ));
+    paint_polyline_mesh(painter, &peak_pts, 1.0_f32, with_alpha(PHOSPHOR_MID, 165));
+    paint_polyline_mesh(
+        painter,
+        &main_pts,
+        1.6_f32,
+        with_alpha(PHOSPHOR_BRIGHT, 240),
+    );
 
     scratch.spectrum_main = main_pts;
     scratch.spectrum_peak = peak_pts;
@@ -238,7 +237,7 @@ fn paint_hover_crosshair(painter: &Painter, plot: Rect, pos: Pos2) {
 
 fn freq_to_x(hz: f32, plot: Rect) -> f32 {
     let clamped = hz.clamp(SPEC_MIN_HZ, SPEC_MAX_HZ);
-    let t = (clamped / SPEC_MIN_HZ).ln() / (SPEC_MAX_HZ / SPEC_MIN_HZ).ln();
+    let t = (clamped / SPEC_MIN_HZ).ln() * INV_LOG_FREQ_SPAN;
     plot.left() + t * plot.width()
 }
 

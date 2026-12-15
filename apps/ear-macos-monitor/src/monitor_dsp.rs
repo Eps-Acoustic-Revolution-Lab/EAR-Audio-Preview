@@ -1,10 +1,15 @@
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use ear_core::units::{DbFs, GainLinear};
-use ear_dsp::biquad::{compute_listen_match_db, BiquadCoeffs, BiquadState};
+use ear_dsp::biquad::{compute_listen_match_db, BiquadCoeffs};
 use ear_dsp::eq_preset::{parse_eq_preset, EqPreset};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::dsp_blocks::{
+    flush_denormal, is_stable_biquad, lerp_coeffs, soft_clip_to_ceiling, CrossoverTree5,
+    RtBiquadState, TruePeakDetector,
+};
 
 pub const MONITOR_BAND_COUNT: usize = 5;
 pub const MAX_EQ_BANDS: usize = 24;
@@ -17,6 +22,8 @@ pub const BAND_LABELS: [&str; MONITOR_BAND_COUNT] = ["SUB", "BASS", "LO-MID", "H
 
 pub const BAND_RANGE_LABELS: [&str; MONITOR_BAND_COUNT] =
     ["20-60", "60-240", "240-900", "900-5k", "5k-24k"];
+
+const DB_FLOOR: f32 = -120.0;
 
 #[derive(Debug, Error)]
 pub enum DspChainError {
@@ -74,6 +81,24 @@ impl MonitorMode {
             }
         }
     }
+
+    #[inline]
+    pub fn apply_f64(self, l: f64, r: f64) -> (f64, f64) {
+        match self {
+            Self::Lr => (l, r),
+            Self::Swap => (r, l),
+            Self::Left => (l, l),
+            Self::Right => (r, r),
+            Self::Mid => {
+                let mid = 0.5 * (l + r);
+                (mid, mid)
+            }
+            Self::Side => {
+                let side = 0.5 * (l - r);
+                (side, side)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -96,16 +121,20 @@ impl PreparedEqProfile {
         }
         let mut coeffs = [BiquadCoeffs::identity(); MAX_EQ_BANDS];
         let mut band_count = 0_usize;
-        for band in preset.filters.iter().take(MAX_EQ_BANDS) {
-            if !band.enabled {
-                continue;
-            }
+        for band in preset
+            .filters
+            .iter()
+            .filter(|b| b.enabled)
+            .take(MAX_EQ_BANDS)
+        {
             coeffs[band_count] = BiquadCoeffs::from_peq_band(band, sample_rate_hz)
                 .map_err(|err| DspChainError::PresetError(err.to_string()))?;
             band_count += 1;
         }
         let listen_match_db = if apply_listen_match {
-            compute_listen_match_db(preset.preamp_db, &preset.filters, 20.0, 20000.0, 96) as f32
+            let max_hz = (sample_rate_hz * 0.45).clamp(40.0, 20_000.0);
+            let min_hz = 20.0_f64.min(max_hz * 0.5);
+            compute_listen_match_db(preset.preamp_db, &preset.filters, min_hz, max_hz, 96) as f32
         } else {
             0.0
         };
@@ -151,7 +180,7 @@ pub fn builtin_vocal_check_preset_text() -> &'static str {
 }
 
 pub fn db_to_linear(db: f32) -> f32 {
-    if db <= -96.0 {
+    if !db.is_finite() || db <= DB_FLOOR {
         return 0.0;
     }
     DbFs::new(db)
@@ -160,17 +189,17 @@ pub fn db_to_linear(db: f32) -> f32 {
 }
 
 pub fn linear_to_db(linear: f32) -> f32 {
-    if linear <= 1e-6 {
-        return -120.0;
+    if !linear.is_finite() || linear <= 1e-6 {
+        return DB_FLOOR;
     }
-    GainLinear::new(linear).map_or(-120.0, |g| g.to_db().as_f32())
+    GainLinear::new(linear).map_or(DB_FLOOR, |g| g.to_db().as_f32())
 }
 
 pub fn taper_to_gain_db(taper: f32) -> f32 {
-    let t = taper.clamp(0.0, 1.0);
-    if t <= 0.001 {
-        return -96.0;
+    if !taper.is_finite() {
+        return -60.0;
     }
+    let t = taper.clamp(0.0, 1.0);
     if t <= 0.75 {
         let norm = t / 0.75;
         -60.0 + 60.0 * norm
@@ -181,7 +210,7 @@ pub fn taper_to_gain_db(taper: f32) -> f32 {
 }
 
 pub fn gain_db_to_taper(db: f32) -> f32 {
-    if db <= -60.0 {
+    if !db.is_finite() || db <= -60.0 {
         return 0.0;
     }
     if db <= 0.0 {
@@ -199,8 +228,14 @@ pub fn effective_band_mask(solo_mask: u8, mute_mask: u8) -> u8 {
 }
 
 pub fn butterworth_hpf_coeffs(freq_hz: f64, sample_rate_hz: f64) -> BiquadCoeffs {
-    let nyquist = sample_rate_hz * 0.5;
-    let fc = freq_hz.clamp(5.0, nyquist * 0.95);
+    if !freq_hz.is_finite() || !sample_rate_hz.is_finite() || sample_rate_hz <= 0.0 {
+        return BiquadCoeffs::identity();
+    }
+    let max_fc = sample_rate_hz * 0.475;
+    if max_fc <= 5.0 {
+        return BiquadCoeffs::identity();
+    }
+    let fc = freq_hz.clamp(5.0, max_fc);
     let omega = 2.0 * PI * fc / sample_rate_hz;
     let cos_w = omega.cos();
     let alpha = omega.sin() / (2.0 * FRAC_1_SQRT_2);
@@ -216,8 +251,14 @@ pub fn butterworth_hpf_coeffs(freq_hz: f64, sample_rate_hz: f64) -> BiquadCoeffs
 }
 
 pub fn butterworth_lpf_coeffs(freq_hz: f64, sample_rate_hz: f64) -> BiquadCoeffs {
-    let nyquist = sample_rate_hz * 0.5;
-    let fc = freq_hz.clamp(20.0, nyquist * 0.95);
+    if !freq_hz.is_finite() || !sample_rate_hz.is_finite() || sample_rate_hz <= 0.0 {
+        return BiquadCoeffs::identity();
+    }
+    let max_fc = sample_rate_hz * 0.475;
+    if max_fc <= 20.0 {
+        return BiquadCoeffs::identity();
+    }
+    let fc = freq_hz.clamp(20.0, max_fc);
     let omega = 2.0 * PI * fc / sample_rate_hz;
     let cos_w = omega.cos();
     let alpha = omega.sin() / (2.0 * FRAC_1_SQRT_2);
@@ -232,67 +273,25 @@ pub fn butterworth_lpf_coeffs(freq_hz: f64, sample_rate_hz: f64) -> BiquadCoeffs
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct BandFilterCell {
-    use_hpf: bool,
-    use_lpf: bool,
-    hpf: BiquadCoeffs,
-    lpf: BiquadCoeffs,
-    states_l: [BiquadState; 4],
-    states_r: [BiquadState; 4],
-}
-
-impl BandFilterCell {
-    fn new(lo_hz: f64, hi_hz: f64, sample_rate_hz: f64, is_first: bool, is_last: bool) -> Self {
-        let nyquist = sample_rate_hz * 0.5;
-        let use_hpf = !is_first && lo_hz > 15.0 && lo_hz < nyquist * 0.92;
-        let use_lpf = !is_last && hi_hz < nyquist * 0.92;
-        let hpf = if use_hpf {
-            butterworth_hpf_coeffs(lo_hz, sample_rate_hz)
-        } else {
-            BiquadCoeffs::identity()
-        };
-        let lpf = if use_lpf {
-            butterworth_lpf_coeffs(hi_hz, sample_rate_hz)
-        } else {
-            BiquadCoeffs::identity()
-        };
-        Self {
-            use_hpf,
-            use_lpf,
-            hpf,
-            lpf,
-            states_l: [BiquadState::default(); 4],
-            states_r: [BiquadState::default(); 4],
-        }
+pub fn allpass2_coeffs(freq_hz: f64, sample_rate_hz: f64) -> BiquadCoeffs {
+    if !freq_hz.is_finite() || !sample_rate_hz.is_finite() || sample_rate_hz <= 0.0 {
+        return BiquadCoeffs::identity();
     }
-
-    fn reset(&mut self) {
-        for st in &mut self.states_l {
-            st.reset();
-        }
-        for st in &mut self.states_r {
-            st.reset();
-        }
+    let max_fc = sample_rate_hz * 0.475;
+    if max_fc <= 5.0 {
+        return BiquadCoeffs::identity();
     }
-
-    #[inline]
-    fn process_stereo(&mut self, l: f64, r: f64) -> (f64, f64) {
-        let mut out_l = l;
-        let mut out_r = r;
-        if self.use_hpf {
-            out_l = self.states_l[0].process_sample(&self.hpf, out_l);
-            out_l = self.states_l[1].process_sample(&self.hpf, out_l);
-            out_r = self.states_r[0].process_sample(&self.hpf, out_r);
-            out_r = self.states_r[1].process_sample(&self.hpf, out_r);
-        }
-        if self.use_lpf {
-            out_l = self.states_l[2].process_sample(&self.lpf, out_l);
-            out_l = self.states_l[3].process_sample(&self.lpf, out_l);
-            out_r = self.states_r[2].process_sample(&self.lpf, out_r);
-            out_r = self.states_r[3].process_sample(&self.lpf, out_r);
-        }
-        (out_l, out_r)
+    let fc = freq_hz.clamp(5.0, max_fc);
+    let omega = 2.0 * PI * fc / sample_rate_hz;
+    let cos_w = omega.cos();
+    let alpha = omega.sin() / (2.0 * FRAC_1_SQRT_2);
+    let inv_a0 = 1.0 / (1.0 + alpha);
+    BiquadCoeffs {
+        b0: (1.0 - alpha) * inv_a0,
+        b1: (-2.0 * cos_w) * inv_a0,
+        b2: 1.0,
+        a1: (-2.0 * cos_w) * inv_a0,
+        a2: (1.0 - alpha) * inv_a0,
     }
 }
 
@@ -301,29 +300,39 @@ pub struct MonitorDsp {
     mode: MonitorMode,
     solo_mask: u8,
     mute_mask: u8,
-    band_cells: [BandFilterCell; MONITOR_BAND_COUNT],
+    effective_mask: u8,
+    crossover: CrossoverTree5,
     hpf_enabled: bool,
     hpf_freq_hz: f64,
+    hpf_freq_target: f64,
     hpf_coeffs: BiquadCoeffs,
-    hpf_states: [BiquadState; 2],
+    hpf_coeffs_target: BiquadCoeffs,
+    hpf_states: [RtBiquadState; 2],
     lpf_enabled: bool,
     lpf_freq_hz: f64,
+    lpf_freq_target: f64,
     lpf_coeffs: BiquadCoeffs,
-    lpf_states: [BiquadState; 2],
+    lpf_coeffs_target: BiquadCoeffs,
+    lpf_states: [RtBiquadState; 2],
+    filter_coeff_smooth: f64,
     eq_enabled: bool,
     eq_preamp_lin: f64,
+    eq_preamp_target_lin: f64,
+    eq_has_processed: bool,
     eq_band_count: usize,
     eq_coeffs: [BiquadCoeffs; MAX_EQ_BANDS],
-    eq_states_l: [BiquadState; MAX_EQ_BANDS],
-    eq_states_r: [BiquadState; MAX_EQ_BANDS],
+    eq_states_l: [RtBiquadState; MAX_EQ_BANDS],
+    eq_states_r: [RtBiquadState; MAX_EQ_BANDS],
     target_gain_lin: f64,
     current_gain_lin: f64,
     gain_smooth_coeff: f64,
     limiter_enabled: bool,
     limiter_ceiling_lin: f64,
     limiter_gain: f64,
+    limiter_attack_coeff: f64,
     limiter_release_coeff: f64,
-    last_gain_reduction_db: f32,
+    limiter_tp: TruePeakDetector,
+    last_limiter_gain_lin: f64,
 }
 
 impl MonitorDsp {
@@ -333,10 +342,14 @@ impl MonitorDsp {
         } else {
             48_000.0
         };
-        let band_cells = Self::build_band_cells(sr);
+        let crossover = CrossoverTree5::new(sr);
         let hpf_freq_hz = 80.0;
         let lpf_freq_hz = 16_000.0;
+        let hpf_coeffs = butterworth_hpf_coeffs(hpf_freq_hz, sr);
+        let lpf_coeffs = butterworth_lpf_coeffs(lpf_freq_hz, sr);
         let gain_smooth_coeff = (-1.0 / (0.005 * sr)).exp();
+        let filter_coeff_smooth = 1.0 - (-1.0 / (0.008 * sr)).exp();
+        let limiter_attack_coeff = (-1.0 / (0.0005 * sr)).exp();
         let limiter_release_coeff = (-1.0 / (0.060 * sr)).exp();
 
         Self {
@@ -344,70 +357,40 @@ impl MonitorDsp {
             mode: MonitorMode::Lr,
             solo_mask: 0,
             mute_mask: 0,
-            band_cells,
+            effective_mask: FULL_BAND_MASK,
+            crossover,
             hpf_enabled: false,
             hpf_freq_hz,
-            hpf_coeffs: butterworth_hpf_coeffs(hpf_freq_hz, sr),
-            hpf_states: [BiquadState::default(); 2],
+            hpf_freq_target: hpf_freq_hz,
+            hpf_coeffs,
+            hpf_coeffs_target: hpf_coeffs,
+            hpf_states: [RtBiquadState::default(); 2],
             lpf_enabled: false,
             lpf_freq_hz,
-            lpf_coeffs: butterworth_lpf_coeffs(lpf_freq_hz, sr),
-            lpf_states: [BiquadState::default(); 2],
+            lpf_freq_target: lpf_freq_hz,
+            lpf_coeffs,
+            lpf_coeffs_target: lpf_coeffs,
+            lpf_states: [RtBiquadState::default(); 2],
+            filter_coeff_smooth,
             eq_enabled: false,
             eq_preamp_lin: 1.0,
+            eq_preamp_target_lin: 1.0,
+            eq_has_processed: false,
             eq_band_count: 0,
             eq_coeffs: [BiquadCoeffs::identity(); MAX_EQ_BANDS],
-            eq_states_l: [BiquadState::default(); MAX_EQ_BANDS],
-            eq_states_r: [BiquadState::default(); MAX_EQ_BANDS],
+            eq_states_l: [RtBiquadState::default(); MAX_EQ_BANDS],
+            eq_states_r: [RtBiquadState::default(); MAX_EQ_BANDS],
             target_gain_lin: 1.0,
             current_gain_lin: 1.0,
             gain_smooth_coeff,
             limiter_enabled: true,
             limiter_ceiling_lin: f64::from(db_to_linear(-0.3)),
             limiter_gain: 1.0,
+            limiter_attack_coeff,
             limiter_release_coeff,
-            last_gain_reduction_db: 0.0,
+            limiter_tp: TruePeakDetector::default(),
+            last_limiter_gain_lin: 1.0,
         }
-    }
-
-    fn build_band_cells(sr: f64) -> [BandFilterCell; MONITOR_BAND_COUNT] {
-        [
-            BandFilterCell::new(
-                DEFAULT_BAND_EDGES_HZ[0],
-                DEFAULT_BAND_EDGES_HZ[1],
-                sr,
-                true,
-                false,
-            ),
-            BandFilterCell::new(
-                DEFAULT_BAND_EDGES_HZ[1],
-                DEFAULT_BAND_EDGES_HZ[2],
-                sr,
-                false,
-                false,
-            ),
-            BandFilterCell::new(
-                DEFAULT_BAND_EDGES_HZ[2],
-                DEFAULT_BAND_EDGES_HZ[3],
-                sr,
-                false,
-                false,
-            ),
-            BandFilterCell::new(
-                DEFAULT_BAND_EDGES_HZ[3],
-                DEFAULT_BAND_EDGES_HZ[4],
-                sr,
-                false,
-                false,
-            ),
-            BandFilterCell::new(
-                DEFAULT_BAND_EDGES_HZ[4],
-                DEFAULT_BAND_EDGES_HZ[5],
-                sr,
-                false,
-                true,
-            ),
-        ]
     }
 
     pub fn sample_rate_hz(&self) -> f64 {
@@ -425,58 +408,105 @@ impl MonitorDsp {
     pub fn set_band_masks(&mut self, solo_mask: u8, mute_mask: u8) {
         self.solo_mask = solo_mask & FULL_BAND_MASK;
         self.mute_mask = mute_mask & FULL_BAND_MASK;
+        let next_mask = effective_band_mask(self.solo_mask, self.mute_mask);
+        if next_mask != self.effective_mask {
+            self.crossover.reset();
+            self.effective_mask = next_mask;
+        }
     }
 
     pub fn set_hpf(&mut self, enabled: bool, freq_hz: f32) {
-        let clamped = f64::from(freq_hz).clamp(20.0, 1000.0);
-        let changed = (clamped - self.hpf_freq_hz).abs() > 0.1;
+        let was_enabled = self.hpf_enabled;
         self.hpf_enabled = enabled;
-        if changed {
-            self.hpf_freq_hz = clamped;
-            self.hpf_coeffs = butterworth_hpf_coeffs(clamped, self.sample_rate_hz);
+        if freq_hz.is_finite() {
+            let clamped = f64::from(freq_hz).clamp(20.0, 1000.0);
+            if (clamped - self.hpf_freq_target).abs() > 0.05 {
+                self.hpf_freq_target = clamped;
+                self.hpf_coeffs_target = butterworth_hpf_coeffs(clamped, self.sample_rate_hz);
+                if !was_enabled {
+                    self.hpf_freq_hz = clamped;
+                    self.hpf_coeffs = self.hpf_coeffs_target;
+                }
+            }
         }
         if !enabled {
             self.hpf_states[0].reset();
             self.hpf_states[1].reset();
+            self.hpf_freq_hz = self.hpf_freq_target;
+            self.hpf_coeffs = self.hpf_coeffs_target;
         }
     }
 
     pub fn set_lpf(&mut self, enabled: bool, freq_hz: f32) {
-        let clamped = f64::from(freq_hz).clamp(1000.0, 22_000.0);
-        let changed = (clamped - self.lpf_freq_hz).abs() > 0.1;
+        let was_enabled = self.lpf_enabled;
         self.lpf_enabled = enabled;
-        if changed {
-            self.lpf_freq_hz = clamped;
-            self.lpf_coeffs = butterworth_lpf_coeffs(clamped, self.sample_rate_hz);
+        if freq_hz.is_finite() {
+            let clamped = f64::from(freq_hz).clamp(1000.0, 22_000.0);
+            if (clamped - self.lpf_freq_target).abs() > 0.05 {
+                self.lpf_freq_target = clamped;
+                self.lpf_coeffs_target = butterworth_lpf_coeffs(clamped, self.sample_rate_hz);
+                if !was_enabled {
+                    self.lpf_freq_hz = clamped;
+                    self.lpf_coeffs = self.lpf_coeffs_target;
+                }
+            }
         }
         if !enabled {
             self.lpf_states[0].reset();
             self.lpf_states[1].reset();
+            self.lpf_freq_hz = self.lpf_freq_target;
+            self.lpf_coeffs = self.lpf_coeffs_target;
         }
     }
 
     pub fn set_master_gain_db(&mut self, db: f32) {
+        if !db.is_finite() {
+            return;
+        }
         let clamped = db.clamp(-96.0, 12.0);
         self.target_gain_lin = f64::from(db_to_linear(clamped));
     }
 
     pub fn set_master_gain_db_immediate(&mut self, db: f32) {
+        if !db.is_finite() {
+            return;
+        }
         self.set_master_gain_db(db);
         self.current_gain_lin = self.target_gain_lin;
     }
 
     pub fn set_limiter(&mut self, enabled: bool, ceiling_db: f32) {
         self.limiter_enabled = enabled;
+        if !enabled {
+            self.limiter_gain = 1.0;
+            self.last_limiter_gain_lin = 1.0;
+            self.limiter_tp.reset();
+        }
+        if !ceiling_db.is_finite() {
+            return;
+        }
         let clamped = ceiling_db.clamp(-12.0, 0.0);
         self.limiter_ceiling_lin = f64::from(db_to_linear(clamped));
     }
 
     pub fn set_eq_enabled(&mut self, enabled: bool) {
         self.eq_enabled = enabled;
+        if !enabled {
+            for idx in 0..MAX_EQ_BANDS {
+                self.eq_states_l[idx].reset();
+                self.eq_states_r[idx].reset();
+            }
+        }
     }
 
     pub fn set_eq_preamp_db(&mut self, preamp_db: f32) {
-        self.eq_preamp_lin = f64::from(db_to_linear(preamp_db.clamp(-30.0, 24.0)));
+        if !preamp_db.is_finite() {
+            return;
+        }
+        self.eq_preamp_target_lin = f64::from(db_to_linear(preamp_db.clamp(-30.0, 24.0)));
+        if !self.eq_has_processed {
+            self.eq_preamp_lin = self.eq_preamp_target_lin;
+        }
     }
 
     pub fn set_eq_band_count(&mut self, count: usize) {
@@ -490,17 +520,22 @@ impl MonitorDsp {
     }
 
     pub fn set_eq_band_coeffs(&mut self, index: usize, coeffs: BiquadCoeffs) {
-        if index < MAX_EQ_BANDS {
+        if index < MAX_EQ_BANDS && is_stable_biquad(&coeffs) {
             self.eq_coeffs[index] = coeffs;
         }
     }
 
     pub fn apply_prepared_eq(&mut self, profile: &PreparedEqProfile, enabled: bool) {
-        self.eq_enabled = enabled;
+        self.set_eq_enabled(enabled);
         self.set_eq_preamp_db(profile.effective_preamp_db());
+        self.eq_preamp_lin = self.eq_preamp_target_lin;
         self.set_eq_band_count(profile.band_count);
-        for idx in 0..profile.band_count {
-            self.eq_coeffs[idx] = profile.coeffs[idx];
+        for idx in 0..profile.band_count.min(MAX_EQ_BANDS) {
+            if is_stable_biquad(&profile.coeffs[idx]) {
+                self.eq_coeffs[idx] = profile.coeffs[idx];
+            } else {
+                self.eq_coeffs[idx] = BiquadCoeffs::identity();
+            }
             self.eq_states_l[idx].reset();
             self.eq_states_r[idx].reset();
         }
@@ -511,41 +546,78 @@ impl MonitorDsp {
         self.hpf_states[1].reset();
         self.lpf_states[0].reset();
         self.lpf_states[1].reset();
-        for cell in &mut self.band_cells {
-            cell.reset();
-        }
+        self.crossover.reset();
         for idx in 0..MAX_EQ_BANDS {
             self.eq_states_l[idx].reset();
             self.eq_states_r[idx].reset();
         }
         self.limiter_gain = 1.0;
-        self.last_gain_reduction_db = 0.0;
+        self.last_limiter_gain_lin = 1.0;
+        self.limiter_tp.reset();
     }
 
     pub fn last_gain_reduction_db(&self) -> f32 {
-        self.last_gain_reduction_db
+        if self.last_limiter_gain_lin < 0.9999 {
+            linear_to_db(self.last_limiter_gain_lin as f32)
+        } else {
+            0.0
+        }
+    }
+
+    #[inline]
+    pub fn last_limiter_gain_lin(&self) -> f64 {
+        self.last_limiter_gain_lin
     }
 
     #[inline]
     pub fn process_frame(&mut self, in_l: f32, in_r: f32) -> (f32, f32) {
-        let mut l = f64::from(in_l);
-        let mut r = f64::from(in_r);
+        let mut l = if in_l.is_finite() {
+            f64::from(in_l)
+        } else {
+            0.0
+        };
+        let mut r = if in_r.is_finite() {
+            f64::from(in_r)
+        } else {
+            0.0
+        };
 
         if self.hpf_enabled {
+            lerp_coeffs(
+                &mut self.hpf_coeffs,
+                &self.hpf_coeffs_target,
+                self.filter_coeff_smooth,
+            );
+            self.hpf_freq_hz +=
+                self.filter_coeff_smooth * (self.hpf_freq_target - self.hpf_freq_hz);
             l = self.hpf_states[0].process_sample(&self.hpf_coeffs, l);
             r = self.hpf_states[1].process_sample(&self.hpf_coeffs, r);
         }
         if self.lpf_enabled {
+            lerp_coeffs(
+                &mut self.lpf_coeffs,
+                &self.lpf_coeffs_target,
+                self.filter_coeff_smooth,
+            );
+            self.lpf_freq_hz +=
+                self.filter_coeff_smooth * (self.lpf_freq_target - self.lpf_freq_hz);
             l = self.lpf_states[0].process_sample(&self.lpf_coeffs, l);
             r = self.lpf_states[1].process_sample(&self.lpf_coeffs, r);
         }
 
-        self.current_gain_lin = self.target_gain_lin
-            + self.gain_smooth_coeff * (self.current_gain_lin - self.target_gain_lin);
+        self.current_gain_lin = flush_denormal(
+            self.target_gain_lin
+                + self.gain_smooth_coeff * (self.current_gain_lin - self.target_gain_lin),
+        );
         l *= self.current_gain_lin;
         r *= self.current_gain_lin;
 
-        if self.eq_enabled && self.eq_band_count > 0 {
+        if self.eq_enabled {
+            self.eq_has_processed = true;
+            self.eq_preamp_lin = flush_denormal(
+                self.eq_preamp_target_lin
+                    + self.gain_smooth_coeff * (self.eq_preamp_lin - self.eq_preamp_target_lin),
+            );
             l *= self.eq_preamp_lin;
             r *= self.eq_preamp_lin;
             for idx in 0..self.eq_band_count {
@@ -555,66 +627,65 @@ impl MonitorDsp {
             }
         }
 
-        let mask = effective_band_mask(self.solo_mask, self.mute_mask);
+        let mask = self.effective_mask;
         if mask == 0 {
             l = 0.0;
             r = 0.0;
         } else if mask != FULL_BAND_MASK {
-            let mut sum_l = 0.0_f64;
-            let mut sum_r = 0.0_f64;
-            for (idx, cell) in self.band_cells.iter_mut().enumerate() {
-                if (mask & (1 << idx)) != 0 {
-                    let (bl, br) = cell.process_stereo(l, r);
-                    sum_l += bl;
-                    sum_r += br;
-                }
-            }
-            l = sum_l;
-            r = sum_r;
+            (l, r) = self.crossover.process_masked(l, r, mask);
         }
 
-        let (mut out_l, mut out_r) = self.mode.apply(l as f32, r as f32);
+        let (mut out_l, mut out_r) = self.mode.apply_f64(l, r);
 
         if self.limiter_enabled {
-            let peak = f64::from(out_l.abs().max(out_r.abs()));
-            let desired_gain = if peak > self.limiter_ceiling_lin && peak > 1e-12 {
-                self.limiter_ceiling_lin / peak
+            let tp = self
+                .limiter_tp
+                .push_and_peak(out_l, out_r, self.limiter_ceiling_lin);
+            let safe_ceiling = self.limiter_ceiling_lin * 0.99;
+            let desired_gain = if tp > safe_ceiling && tp > 1e-12 {
+                safe_ceiling / tp
             } else {
                 1.0
             };
             if desired_gain < self.limiter_gain {
-                self.limiter_gain = desired_gain;
+                let smooth_att =
+                    desired_gain + self.limiter_attack_coeff * (self.limiter_gain - desired_gain);
+                self.limiter_gain = smooth_att.min(desired_gain);
             } else {
                 self.limiter_gain =
                     desired_gain + self.limiter_release_coeff * (self.limiter_gain - desired_gain);
             }
-            let lim = self.limiter_gain as f32;
-            let ceil = self.limiter_ceiling_lin as f32;
-            out_l = (out_l * lim).clamp(-ceil, ceil);
-            out_r = (out_r * lim).clamp(-ceil, ceil);
-            self.last_gain_reduction_db = if self.limiter_gain < 0.9999 {
-                linear_to_db(lim)
-            } else {
-                0.0
-            };
+            let effective_gain = self.limiter_gain.min(desired_gain);
+            out_l = soft_clip_to_ceiling(out_l * effective_gain, self.limiter_ceiling_lin);
+            out_r = soft_clip_to_ceiling(out_r * effective_gain, self.limiter_ceiling_lin);
+            self.last_limiter_gain_lin = effective_gain;
         } else {
-            self.last_gain_reduction_db = 0.0;
+            self.last_limiter_gain_lin = 1.0;
         }
 
-        (out_l, out_r)
+        let fl = flush_denormal(out_l) as f32;
+        let fr = flush_denormal(out_r) as f32;
+        (
+            if fl.is_finite() { fl } else { 0.0 },
+            if fr.is_finite() { fr } else { 0.0 },
+        )
     }
 
     pub fn process_interleaved_in_place(&mut self, stereo_interleaved: &mut [f32]) -> f32 {
-        let mut worst_gr_db = 0.0_f32;
+        let mut min_gain = 1.0_f64;
         for frame in stereo_interleaved.as_chunks_mut::<2>().0 {
             let (l, r) = self.process_frame(frame[0], frame[1]);
             frame[0] = l;
             frame[1] = r;
-            if self.last_gain_reduction_db < worst_gr_db {
-                worst_gr_db = self.last_gain_reduction_db;
+            if self.last_limiter_gain_lin < min_gain {
+                min_gain = self.last_limiter_gain_lin;
             }
         }
-        worst_gr_db
+        if min_gain < 0.9999 {
+            linear_to_db(min_gain as f32)
+        } else {
+            0.0
+        }
     }
 }
 

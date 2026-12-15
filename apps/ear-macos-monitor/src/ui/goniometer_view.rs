@@ -1,10 +1,13 @@
+use egui::epaint::Mesh;
 use egui::{
-    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Stroke,
-    Ui, Vec2,
+    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Shape,
+    Stroke, Ui, Vec2,
 };
 
 use crate::metering::{GoniometerMode, TelemetrySnapshot, PHASE_BANDS};
-use crate::ui::pixel_canvas::{paint_dashed_segment, paint_label_plate, DotMatrixTextures};
+use crate::ui::pixel_canvas::{
+    paint_dashed_segment, paint_label_plate, push_solid_quad, DotMatrixTextures,
+};
 use crate::ui::pixel_theme::{
     paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, FONT_BODY, FONT_MICRO,
     GRID_LINE, GRID_MAJOR, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, RADIUS_SM, SIGNAL_AMBER,
@@ -131,15 +134,21 @@ fn paint_polar_dome(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot)
 
     let pts = &snapshot.goniometer_points;
     let total = pts.len().max(1) as f32;
+    let mut dot_mesh = Mesh::default();
+    dot_mesh.vertices.reserve(pts.len() * 2);
+    dot_mesh.indices.reserve(pts.len() * 3);
     for (idx, &(l, r)) in pts.iter().enumerate().step_by(2) {
-        let mag = (l * l + r * r).sqrt();
-        if mag < 1e-4 {
+        let side = r - l;
+        let mid = l + r;
+        let hypot = (side * side + mid * mid).sqrt();
+        if hypot < 1.4e-4 {
             continue;
         }
-        let disp_r = mag.clamp(0.0, 1.0).powf(0.6) * radius;
-        let angle = (r - l).atan2(l + r);
-        let px = cx + angle.sin() * disp_r;
-        let py = cy - angle.cos().abs() * disp_r;
+        let mag = (hypot * 0.5).clamp(0.0, 1.0);
+        let disp_r = mag.powf(0.6) * radius;
+        let inv_h = 1.0 / hypot;
+        let px = cx + (side * inv_h) * disp_r;
+        let py = cy - (mid.abs() * inv_h) * disp_r;
         let age = (idx as f32) / total;
         let alpha = (34.0 + age * 205.0) as u8;
         let in_phase = (l * r) >= -1e-4;
@@ -149,7 +158,10 @@ fn paint_polar_dome(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot)
             SIGNAL_RED
         };
         let cell = Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(2.8));
-        painter.rect_filled(cell, Rounding::same(0.7), with_alpha(base, alpha));
+        push_solid_quad(&mut dot_mesh, cell, with_alpha(base, alpha));
+    }
+    if !dot_mesh.indices.is_empty() {
+        painter.add(Shape::mesh(dot_mesh));
     }
 
     paint_label_plate(
@@ -235,6 +247,9 @@ fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySna
 
     let pts = &snapshot.goniometer_points;
     let total = pts.len().max(1) as f32;
+    let mut dot_mesh = Mesh::default();
+    dot_mesh.vertices.reserve(pts.len() * 2);
+    dot_mesh.indices.reserve(pts.len() * 3);
     for (idx, &(l, r)) in pts.iter().enumerate().step_by(2) {
         let side = (r - l) * std::f32::consts::FRAC_1_SQRT_2;
         let mid = (l + r) * std::f32::consts::FRAC_1_SQRT_2;
@@ -243,11 +258,10 @@ fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySna
         let age = (idx as f32) / total;
         let alpha = (34.0 + age * 205.0) as u8;
         let cell = Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(2.6));
-        painter.rect_filled(
-            cell,
-            Rounding::same(0.7),
-            with_alpha(PHOSPHOR_BRIGHT, alpha),
-        );
+        push_solid_quad(&mut dot_mesh, cell, with_alpha(PHOSPHOR_BRIGHT, alpha));
+    }
+    if !dot_mesh.indices.is_empty() {
+        painter.add(Shape::mesh(dot_mesh));
     }
 
     paint_label_plate(
@@ -294,16 +308,15 @@ fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySna
 
 fn paint_upper_arc(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) {
     let steps = 40_usize;
-    let mut prev = Pos2::new(center.x - radius, center.y);
-    for step in 1..=steps {
+    let mut pts = Vec::with_capacity(steps + 1);
+    for step in 0..=steps {
         let angle = std::f32::consts::PI * (1.0 + (step as f32) / (steps as f32));
-        let cur = Pos2::new(
+        pts.push(Pos2::new(
             center.x + angle.cos() * radius,
             center.y + angle.sin() * radius,
-        );
-        painter.line_segment([prev, cur], stroke);
-        prev = cur;
+        ));
     }
+    painter.add(Shape::line(pts, stroke));
 }
 
 fn paint_broadband_corr_bar(ui: &mut Ui, corr: f32) {

@@ -1,10 +1,11 @@
+use egui::epaint::Mesh;
 use egui::{
-    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Stroke,
-    Ui, Vec2,
+    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Shape,
+    Stroke, Ui, Vec2,
 };
 
 use crate::metering::{ChannelMeterReading, MeterChannelMode, TelemetrySnapshot};
-use crate::ui::pixel_canvas::DotMatrixTextures;
+use crate::ui::pixel_canvas::{push_solid_quad, DotMatrixTextures};
 use crate::ui::pixel_theme::{
     paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, EDGE_LINE, FONT_BODY,
     FONT_MICRO, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, RADIUS_SM, SIGNAL_AMBER, SIGNAL_OK,
@@ -13,8 +14,17 @@ use crate::ui::pixel_theme::{
 
 const MIN_DB: f32 = -60.0;
 const MAX_DB: f32 = 6.0;
-const SCALE_TICKS: [f32; 10] = [
-    6.0, 0.0, -3.0, -6.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0,
+const SCALE_TICKS: [(f32, &str); 10] = [
+    (6.0, "+6"),
+    (0.0, "0"),
+    (-3.0, "-3"),
+    (-6.0, "-6"),
+    (-12.0, "-12"),
+    (-18.0, "-18"),
+    (-24.0, "-24"),
+    (-36.0, "-36"),
+    (-48.0, "-48"),
+    (-60.0, "-60"),
 ];
 
 pub fn render_level_meter(
@@ -86,7 +96,7 @@ pub fn render_level_meter(
             paint_channel_column(&painter, bar_rect, clip_rect, reading, textures);
         }
 
-        for tick_db in SCALE_TICKS {
+        for (tick_db, tick_text) in SCALE_TICKS {
             let y = db_to_y(tick_db, bar_top, bar_h);
             let groove_col = if tick_db == 0.0 {
                 with_alpha(PHOSPHOR_ACCENT, 85)
@@ -97,11 +107,6 @@ pub fn render_level_meter(
                 [Pos2::new(bars_left, y), Pos2::new(bars_left + bars_w, y)],
                 Stroke::new(1.0_f32, groove_col),
             );
-            let tick_text = if tick_db > 0.0 {
-                format!("+{tick_db:.0}")
-            } else {
-                format!("{tick_db:.0}")
-            };
             let tick_col = if tick_db >= 0.0 {
                 TEXT_SECONDARY
             } else {
@@ -170,6 +175,10 @@ fn paint_channel_column(
     let left_x0 = inner.left();
     let right_x0 = inner.left() + half_w + col_gap;
 
+    let mut led_mesh = Mesh::default();
+    let est_rows = ((inner.height() / pitch).ceil() as usize).max(1);
+    led_mesh.vertices.reserve(est_rows * 8);
+    led_mesh.indices.reserve(est_rows * 12);
     let mut y = inner.bottom() - cell_h;
     while y >= inner.top() {
         let row_center_y = y + cell_h * 0.5;
@@ -181,10 +190,13 @@ fn paint_channel_column(
             let col = with_alpha(base_col, outer_alpha);
             let r_left = Rect::from_min_size(Pos2::new(left_x0, y), Vec2::new(half_w, cell_h));
             let r_right = Rect::from_min_size(Pos2::new(right_x0, y), Vec2::new(half_w, cell_h));
-            painter.rect_filled(r_left, Rounding::same(0.8), col);
-            painter.rect_filled(r_right, Rounding::same(0.8), col);
+            push_solid_quad(&mut led_mesh, r_left, col);
+            push_solid_quad(&mut led_mesh, r_right, col);
         }
         y -= pitch;
+    }
+    if !led_mesh.indices.is_empty() {
+        painter.add(Shape::mesh(led_mesh));
     }
 
     if reading.peak_db > MIN_DB + 0.5 {

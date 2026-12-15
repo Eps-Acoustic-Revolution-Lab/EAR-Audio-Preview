@@ -1,7 +1,7 @@
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     Align2, Color32, ColorImage, Context, FontId, Painter, Pos2, Rect, Rounding, Shape, Stroke,
-    TextureHandle, TextureOptions,
+    TextureHandle, TextureOptions, Vec2,
 };
 
 use crate::ui::pixel_theme::{
@@ -77,6 +77,81 @@ fn make_dot_tile(pitch: usize, dot: usize) -> ColorImage {
     }
 }
 
+pub fn push_solid_quad(mesh: &mut Mesh, rect: Rect, color: Color32) {
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.push(Vertex {
+        pos: rect.left_top(),
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_top(),
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_bottom(),
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.left_bottom(),
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
+
+pub fn push_segment_quad(mesh: &mut Mesh, a: Pos2, b: Pos2, half_w: f32, color: Color32) {
+    let delta = b - a;
+    let len = delta.length();
+    if len <= 1e-4 {
+        return;
+    }
+    let normal = Vec2::new(-delta.y / len, delta.x / len) * half_w;
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.push(Vertex {
+        pos: a + normal,
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: a - normal,
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: b - normal,
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: b + normal,
+        uv: egui::epaint::WHITE_UV,
+        color,
+    });
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
+
+pub fn paint_polyline_mesh(painter: &Painter, points: &[Pos2], width: f32, color: Color32) {
+    if points.len() < 2 {
+        return;
+    }
+    let segs = points.len() - 1;
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve(segs * 4);
+    mesh.indices.reserve(segs * 6);
+    let half_w = (width * 0.5).max(0.5);
+    for pair in points.windows(2) {
+        push_segment_quad(&mut mesh, pair[0], pair[1], half_w, color);
+    }
+    if !mesh.indices.is_empty() {
+        painter.add(Shape::mesh(mesh));
+    }
+}
+
 pub struct UiScratchBuffers {
     pub spectrum_main: Vec<Pos2>,
     pub spectrum_peak: Vec<Pos2>,
@@ -113,32 +188,32 @@ impl UiScratchBuffers {
         if points.len() < 2 {
             return;
         }
-        self.vertices.clear();
-        self.indices.clear();
+        let mut mesh = Mesh::default();
+        mesh.vertices.reserve(points.len() * 2);
+        mesh.indices.reserve((points.len() - 1) * 6);
         for (idx, &pt) in points.iter().enumerate() {
-            self.vertices.push(Vertex {
+            mesh.vertices.push(Vertex {
                 pos: pt,
                 uv: egui::epaint::WHITE_UV,
                 color: top_color,
             });
-            self.vertices.push(Vertex {
+            mesh.vertices.push(Vertex {
                 pos: Pos2::new(pt.x, bottom_y),
                 uv: egui::epaint::WHITE_UV,
                 color: bottom_color,
             });
             if idx + 1 < points.len() {
                 let base = (idx * 2) as u32;
-                self.indices.push(base);
-                self.indices.push(base + 1);
-                self.indices.push(base + 2);
-                self.indices.push(base + 1);
-                self.indices.push(base + 3);
-                self.indices.push(base + 2);
+                mesh.indices.extend_from_slice(&[
+                    base,
+                    base + 1,
+                    base + 2,
+                    base + 1,
+                    base + 3,
+                    base + 2,
+                ]);
             }
         }
-        let mut mesh = Mesh::default();
-        mesh.vertices.extend_from_slice(&self.vertices);
-        mesh.indices.extend_from_slice(&self.indices);
         painter.add(Shape::mesh(mesh));
     }
 
@@ -153,36 +228,37 @@ impl UiScratchBuffers {
         if points.len() < 2 {
             return;
         }
-        self.vertices.clear();
-        self.indices.clear();
+        let mut mesh = Mesh::with_texture(texture_id);
+        mesh.vertices.reserve(points.len() * 2);
+        mesh.indices.reserve((points.len() - 1) * 6);
         let inv_pitch = 1.0 / 4.0;
+        let bot_color = with_alpha(tint, tint.a() / 3);
+        let v_bot = (plot.bottom() - plot.top()) * inv_pitch;
         for (idx, &pt) in points.iter().enumerate() {
             let u = (pt.x - plot.left()) * inv_pitch;
             let v_top = (pt.y - plot.top()) * inv_pitch;
-            let v_bot = (plot.bottom() - plot.top()) * inv_pitch;
-            self.vertices.push(Vertex {
+            mesh.vertices.push(Vertex {
                 pos: pt,
                 uv: Pos2::new(u, v_top),
                 color: tint,
             });
-            self.vertices.push(Vertex {
+            mesh.vertices.push(Vertex {
                 pos: Pos2::new(pt.x, plot.bottom()),
                 uv: Pos2::new(u, v_bot),
-                color: with_alpha(tint, tint.a() / 3),
+                color: bot_color,
             });
             if idx + 1 < points.len() {
                 let base = (idx * 2) as u32;
-                self.indices.push(base);
-                self.indices.push(base + 1);
-                self.indices.push(base + 2);
-                self.indices.push(base + 1);
-                self.indices.push(base + 3);
-                self.indices.push(base + 2);
+                mesh.indices.extend_from_slice(&[
+                    base,
+                    base + 1,
+                    base + 2,
+                    base + 1,
+                    base + 3,
+                    base + 2,
+                ]);
             }
         }
-        let mut mesh = Mesh::with_texture(texture_id);
-        mesh.vertices.extend_from_slice(&self.vertices);
-        mesh.indices.extend_from_slice(&self.indices);
         painter.add(Shape::mesh(mesh));
     }
 }
@@ -230,6 +306,9 @@ impl PixelRipple {
         let radius = max_r * ease_out_cubic(t);
         let ring_alpha = (env * 120.0) as u8;
         let segments = 24_usize;
+        let mut mesh = Mesh::default();
+        mesh.vertices.reserve(segments * 4);
+        mesh.indices.reserve(segments * 6);
         for step in 0..segments {
             let angle = (step as f32) * std::f32::consts::TAU / (segments as f32);
             let px = (ox + angle.cos() * radius).round();
@@ -241,12 +320,11 @@ impl PixelRipple {
                 } else {
                     with_alpha(PHOSPHOR_ACCENT, ring_alpha / 2)
                 };
-                painter.rect_filled(
-                    Rect::from_center_size(p, egui::Vec2::splat(3.0)),
-                    Rounding::same(0.8),
-                    col,
-                );
+                push_solid_quad(&mut mesh, Rect::from_center_size(p, Vec2::splat(3.0)), col);
             }
+        }
+        if !mesh.indices.is_empty() {
+            painter.add(Shape::mesh(mesh));
         }
     }
 }
@@ -266,11 +344,25 @@ pub fn paint_dashed_segment(
     }
     let dir = delta / len;
     let step = (dash + gap).max(2.0);
+    let count = ((len / step).ceil() as usize).max(1);
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve(count * 4);
+    mesh.indices.reserve(count * 6);
+    let half_w = (stroke.width * 0.5).max(0.5);
     let mut dist = 0.0_f32;
     while dist < len {
         let end = (dist + dash).min(len);
-        painter.line_segment([a + dir * dist, a + dir * end], stroke);
+        push_segment_quad(
+            &mut mesh,
+            a + dir * dist,
+            a + dir * end,
+            half_w,
+            stroke.color,
+        );
         dist += step;
+    }
+    if !mesh.indices.is_empty() {
+        painter.add(Shape::mesh(mesh));
     }
 }
 
@@ -284,7 +376,7 @@ pub fn paint_label_plate(
 ) {
     let galley = painter.layout_no_wrap(text.to_string(), FontId::monospace(font_size), color);
     let rect = align.anchor_size(pos, galley.size());
-    let bg = rect.expand2(egui::Vec2::new(3.5, 1.5));
+    let bg = rect.expand2(Vec2::new(3.5, 1.5));
     painter.rect_filled(bg, Rounding::same(2.0), with_alpha(SURFACE_0, 238));
     painter.galley(rect.min, galley, color);
 }

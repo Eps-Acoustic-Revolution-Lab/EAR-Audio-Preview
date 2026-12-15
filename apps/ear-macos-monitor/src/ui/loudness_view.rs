@@ -1,11 +1,12 @@
 use egui::{
-    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Shape,
-    Stroke, Ui, Vec2,
+    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Stroke,
+    Ui, Vec2,
 };
 
 use crate::metering::TelemetrySnapshot;
 use crate::ui::pixel_canvas::{
-    paint_dashed_segment, paint_label_plate, DotMatrixTextures, UiScratchBuffers,
+    paint_dashed_segment, paint_label_plate, paint_polyline_mesh, DotMatrixTextures,
+    UiScratchBuffers,
 };
 use crate::ui::pixel_icons::{icon_label_pill, PixelIcon};
 use crate::ui::pixel_theme::{
@@ -91,24 +92,19 @@ fn paint_compact_r128_strip(ui: &mut Ui, items: &[(&str, String, Color32)]) {
         }
         let lbl_galley =
             painter.layout_no_wrap((*label).to_string(), FontId::monospace(9.0), TEXT_FAINT);
+        let lbl_w = lbl_galley.size().x;
+        let lbl_h = lbl_galley.size().y;
         let val_galley = painter.layout_no_wrap(val.clone(), FontId::monospace(FONT_MICRO), *color);
-        let total_text_w = lbl_galley.size().x + 4.0 + val_galley.size().x;
+        let val_h = val_galley.size().y;
+        let total_text_w = lbl_w + 4.0 + val_galley.size().x;
         let start_x = (x0 + (cell_w - total_text_w) * 0.5).max(x0 + 4.0);
         painter.galley(
-            Pos2::new(start_x, rect.center().y - lbl_galley.size().y * 0.5),
+            Pos2::new(start_x, rect.center().y - lbl_h * 0.5),
             lbl_galley,
             TEXT_FAINT,
         );
         painter.galley(
-            Pos2::new(
-                start_x
-                    + 4.0
-                    + painter
-                        .layout_no_wrap((*label).to_string(), FontId::monospace(9.0), TEXT_FAINT)
-                        .size()
-                        .x,
-                rect.center().y - val_galley.size().y * 0.5,
-            ),
+            Pos2::new(start_x + 4.0 + lbl_w, rect.center().y - val_h * 0.5),
             val_galley,
             *color,
         );
@@ -166,16 +162,20 @@ fn paint_loudness_history(
     fill_trace_points(&mut scratch.loudness_s, plot, &snapshot.loudness_history_s);
 
     if scratch.loudness_m.len() >= 2 {
-        painter.add(Shape::line(
-            scratch.loudness_m.clone(),
-            Stroke::new(1.3_f32, with_alpha(SIGNAL_AMBER, 225)),
-        ));
+        paint_polyline_mesh(
+            painter,
+            &scratch.loudness_m,
+            1.3_f32,
+            with_alpha(SIGNAL_AMBER, 225),
+        );
     }
     if scratch.loudness_s.len() >= 2 {
-        painter.add(Shape::line(
-            scratch.loudness_s.clone(),
-            Stroke::new(1.8_f32, with_alpha(SIGNAL_TEAL, 235)),
-        ));
+        paint_polyline_mesh(
+            painter,
+            &scratch.loudness_s,
+            1.8_f32,
+            with_alpha(SIGNAL_TEAL, 235),
+        );
     }
 
     paint_label_plate(

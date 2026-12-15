@@ -15,28 +15,59 @@ pub struct TopBarState {
     pub active_source: ActiveSourceKind,
     pub selected_input: String,
     pub selected_output: String,
+    pub cached_inputs: Vec<(String, String)>,
+    pub cached_outputs: Vec<(String, String)>,
     pub passthrough_enabled: bool,
     pub generator_config: GeneratorConfig,
     pub manual_file_path: String,
+    pub pending_seek_sec: Option<f64>,
     pub error_banner: Option<String>,
 }
 
 impl TopBarState {
     pub fn from_engine(engine: &AudioMonitorEngine) -> Self {
-        Self {
+        let mut state = Self {
             active_source: ActiveSourceKind::Generator,
-            selected_input: engine
-                .selected_input_name()
-                .unwrap_or("Default Input")
-                .to_string(),
-            selected_output: engine
-                .selected_output_name()
-                .unwrap_or("Default Output")
-                .to_string(),
+            selected_input: String::new(),
+            selected_output: String::new(),
+            cached_inputs: Vec::new(),
+            cached_outputs: Vec::new(),
             passthrough_enabled: false,
             generator_config: GeneratorConfig::default(),
             manual_file_path: String::new(),
+            pending_seek_sec: None,
             error_banner: None,
+        };
+        state.sync_from_engine(engine);
+        state
+    }
+
+    pub fn sync_from_engine(&mut self, engine: &AudioMonitorEngine) {
+        self.selected_input = engine
+            .selected_input_name()
+            .unwrap_or("Default Input")
+            .to_string();
+        self.selected_output = engine
+            .selected_output_name()
+            .unwrap_or("Default Output")
+            .to_string();
+        self.cached_inputs.clear();
+        for d in &engine.devices().inputs {
+            let display = if d.is_virtual_loopback {
+                format!("Loop · {}", d.name)
+            } else {
+                d.name.clone()
+            };
+            self.cached_inputs.push((d.name.clone(), display));
+        }
+        self.cached_outputs.clear();
+        for d in &engine.devices().outputs {
+            let display = if d.is_virtual_loopback {
+                format!("Virt · {}", d.name)
+            } else {
+                d.name.clone()
+            };
+            self.cached_outputs.push((d.name.clone(), display));
         }
     }
 }
@@ -127,34 +158,18 @@ pub fn render_top_bar(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut 
 }
 
 fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut TopBarState) {
-    let inputs: Vec<(String, bool)> = engine
-        .devices()
-        .inputs
-        .iter()
-        .map(|d| (d.name.clone(), d.is_virtual_loopback))
-        .collect();
-    let outputs: Vec<(String, bool)> = engine
-        .devices()
-        .outputs
-        .iter()
-        .map(|d| (d.name.clone(), d.is_virtual_loopback))
-        .collect();
-
     let mut device_changed = false;
+    let prev_input = state.selected_input.clone();
+    let prev_output = state.selected_output.clone();
 
     ui.label(RichText::new("In").size(FONT_MICRO).color(TEXT_FAINT));
     ComboBox::from_id_salt("coreaudio_in_combo")
         .width(152.0)
         .selected_text(truncate_label(&state.selected_input, 20))
         .show_ui(ui, |ui| {
-            for (name, is_loopback) in &inputs {
-                let display = if *is_loopback {
-                    format!("Loop · {name}")
-                } else {
-                    name.clone()
-                };
+            for (name, display) in &state.cached_inputs {
                 if ui
-                    .selectable_value(&mut state.selected_input, name.clone(), display)
+                    .selectable_value(&mut state.selected_input, name.clone(), display.as_str())
                     .changed()
                 {
                     device_changed = true;
@@ -167,14 +182,9 @@ fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: 
         .width(152.0)
         .selected_text(truncate_label(&state.selected_output, 20))
         .show_ui(ui, |ui| {
-            for (name, is_loopback) in &outputs {
-                let display = if *is_loopback {
-                    format!("Virt · {name}")
-                } else {
-                    name.clone()
-                };
+            for (name, display) in &state.cached_outputs {
                 if ui
-                    .selectable_value(&mut state.selected_output, name.clone(), display)
+                    .selectable_value(&mut state.selected_output, name.clone(), display.as_str())
                     .changed()
                 {
                     device_changed = true;
@@ -193,15 +203,26 @@ fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: 
     .clicked()
     {
         engine.refresh_devices();
+        state.sync_from_engine(engine);
     }
 
     if device_changed {
         state.passthrough_enabled = false;
-        let res = engine.switch_devices(
+        match engine.switch_devices(
             Some(state.selected_input.clone()),
             Some(state.selected_output.clone()),
-        );
-        state.error_banner = res.err().map(|err| err.to_string());
+        ) {
+            Ok(()) => {
+                state.sync_from_engine(engine);
+                state.error_banner = None;
+            }
+            Err(err) => {
+                state.selected_input = prev_input;
+                state.selected_output = prev_output;
+                state.sync_from_engine(engine);
+                state.error_banner = Some(err.to_string());
+            }
+        }
     }
 }
 
@@ -247,13 +268,14 @@ fn render_live_input_controls(
 }
 
 fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut TopBarState) {
-    let playing = engine.is_file_playing();
+    let has_file = engine.file_info().is_some();
+    let playing = has_file && engine.is_file_playing();
     let play_icon = if playing {
         PixelIcon::Pause
     } else {
         PixelIcon::Play
     };
-    if icon_button(ui, play_icon, Vec2::new(26.0, 22.0), playing, SIGNAL_OK).clicked() {
+    if icon_button(ui, play_icon, Vec2::new(26.0, 22.0), playing, SIGNAL_OK).clicked() && has_file {
         engine.set_file_playing(!playing);
     }
 
@@ -273,7 +295,7 @@ fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mu
     if let Some(info) = engine.file_info().cloned() {
         let pos = engine.file_position_secs();
         let dur = info.duration_secs.unwrap_or(0.0).max(0.01);
-        let mut seek_pos = pos.clamp(0.0, dur);
+        let mut seek_pos = state.pending_seek_sec.unwrap_or(pos).clamp(0.0, dur);
         ui.label(
             RichText::new(format!(
                 "{} · {} {}ch {} Hz",
@@ -290,18 +312,25 @@ fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mu
         let seek_slider = Slider::new(&mut seek_pos, 0.0..=dur)
             .show_value(false)
             .trailing_fill(true);
-        if ui.add(seek_slider).changed() {
+        let resp = ui.add(seek_slider);
+        if resp.dragged() {
+            state.pending_seek_sec = Some(seek_pos);
+        } else if resp.drag_stopped() || resp.changed() {
+            let target = state.pending_seek_sec.take().unwrap_or(seek_pos);
             state.error_banner = engine
-                .seek_file_seconds(seek_pos)
+                .seek_file_seconds(target)
                 .err()
                 .map(|e| e.to_string());
         }
+        let display_pos = state.pending_seek_sec.unwrap_or(pos);
         ui.label(
-            RichText::new(format!("{pos:.1} / {dur:.1} s"))
+            RichText::new(format!("{display_pos:.1} / {dur:.1} s"))
                 .monospace()
                 .size(FONT_MICRO)
                 .color(TEXT_SECONDARY),
         );
+    } else {
+        state.pending_seek_sec = None;
     }
 
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

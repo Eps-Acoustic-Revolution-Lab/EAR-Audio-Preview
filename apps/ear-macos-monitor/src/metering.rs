@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 
 use ear_analysis::{LoudnessConfig, LoudnessProfile, StreamingLoudnessAnalyzer};
@@ -124,23 +125,34 @@ impl Default for ChannelTracker {
 
 impl ChannelTracker {
     fn update(&mut self, block_peak_lin: f32, block_rms_lin: f32, dt_sec: f32) {
+        let dt = if dt_sec.is_finite() {
+            dt_sec.clamp(0.0, 10.0)
+        } else {
+            0.0
+        };
         if block_peak_lin >= 0.9999 {
             self.clipped = true;
         }
         let peak_db = linear_to_db(block_peak_lin);
         let rms_db = linear_to_db(block_rms_lin);
-        let decay = 32.0 * dt_sec;
+        let decay = 32.0 * dt;
         self.peak_db = peak_db.max(self.peak_db - decay).max(-120.0);
-        let rms_alpha = (1.0 - (-dt_sec / 0.12).exp()).clamp(0.05, 1.0);
+        let rms_alpha = (1.0 - (-dt / 0.12).exp()).clamp(0.0, 1.0);
         self.rms_db = (self.rms_db + rms_alpha * (rms_db - self.rms_db)).max(-120.0);
 
         if peak_db >= self.peak_hold_db {
             self.peak_hold_db = peak_db;
             self.hold_remaining_sec = PEAK_HOLD_SECONDS;
         } else if self.hold_remaining_sec > 0.0 {
-            self.hold_remaining_sec = (self.hold_remaining_sec - dt_sec).max(0.0);
+            if dt <= self.hold_remaining_sec {
+                self.hold_remaining_sec -= dt;
+            } else {
+                let decay_dt = dt - self.hold_remaining_sec;
+                self.hold_remaining_sec = 0.0;
+                self.peak_hold_db = (self.peak_hold_db - 18.0 * decay_dt).max(self.peak_db);
+            }
         } else {
-            self.peak_hold_db = (self.peak_hold_db - 18.0 * dt_sec).max(self.peak_db);
+            self.peak_hold_db = (self.peak_hold_db - 18.0 * dt).max(self.peak_db);
         }
     }
 
@@ -162,6 +174,7 @@ impl ChannelTracker {
 
 struct LogBinRange {
     center_hz: f32,
+    center_bin: f32,
     lo_bin: usize,
     hi_bin: usize,
 }
@@ -183,10 +196,13 @@ fn build_log_ranges<const N: usize>(
         let f0 = min_hz * ratio.powf(t0);
         let f1 = min_hz * ratio.powf(t1);
         let fc = min_hz * ratio.powf(tc);
-        let lo_bin = ((f0 / bin_hz).floor() as usize).clamp(1, max_bin);
-        let hi_bin = ((f1 / bin_hz).ceil() as usize).clamp(lo_bin, max_bin);
+        let center_bin = ((fc / bin_hz) as f32).clamp(0.0, max_bin as f32);
+        let lo_bin = ((f0 / bin_hz).round() as usize).clamp(1, max_bin);
+        let hi_raw = ((f1 / bin_hz).round() as usize).saturating_sub(1);
+        let hi_bin = hi_raw.clamp(lo_bin, max_bin);
         LogBinRange {
             center_hz: fc as f32,
+            center_bin,
             lo_bin,
             hi_bin,
         }
@@ -212,6 +228,8 @@ fn sanitize_tp_db(lin: f64) -> f32 {
 pub struct MeteringEngine {
     sample_rate_hz: u32,
     ebur: EbuR128,
+    cached_loudness: Cell<LoudnessReading>,
+    loudness_dirty: Cell<bool>,
     fft_engine: RealFftEngine,
     fft_scratch_l: RealFftScratch,
     fft_scratch_r: RealFftScratch,
@@ -221,8 +239,12 @@ pub struct MeteringEngine {
     fft_write_pos: usize,
     fft_frame_l: [f32; FFT_SIZE],
     fft_frame_r: [f32; FFT_SIZE],
+    frames_since_fft: usize,
+    fft_hop_frames: usize,
+    fft_dt_acc_sec: f32,
     spectrum_ranges: [LogBinRange; SPECTRUM_BANDS],
     phase_ranges: [LogBinRange; PHASE_BANDS],
+    spectrum_offset_db: [f32; SPECTRUM_BANDS],
     spectrum_db: [f32; SPECTRUM_BANDS],
     spectrum_peak_db: [f32; SPECTRUM_BANDS],
     spectrum_hold_sec: [f32; SPECTRUM_BANDS],
@@ -240,12 +262,18 @@ pub struct MeteringEngine {
     history_hop_frames: usize,
     total_frames_processed: u64,
     drain_scratch: Vec<f32>,
+    sanitized_scratch: Vec<f32>,
     limiter_gr_db: f32,
 }
 
 impl MeteringEngine {
     pub fn new(sample_rate_hz: u32) -> Result<Self, MeteringError> {
-        let sr = sample_rate_hz.clamp(8_000, 192_000);
+        if !(8_000..=384_000).contains(&sample_rate_hz) {
+            return Err(MeteringError::Loudness(format!(
+                "invalid sample rate: {sample_rate_hz} Hz (expected 8000..=384000)"
+            )));
+        }
+        let sr = sample_rate_hz;
         let mode = Mode::M | Mode::S | Mode::I | Mode::LRA | Mode::TRUE_PEAK;
         let ebur = EbuR128::new(2, sr, mode).map_err(|e| MeteringError::Loudness(e.to_string()))?;
         let fft_engine =
@@ -258,10 +286,14 @@ impl MeteringEngine {
             build_log_ranges::<SPECTRUM_BANDS>(f64::from(sr), FFT_SIZE, 20.0, 20_000.0);
         let phase_ranges = build_log_ranges::<PHASE_BANDS>(f64::from(sr), FFT_SIZE, 20.0, 20_000.0);
         let history_hop_frames = ((sr as f64) * 0.1).round() as usize;
+        let fft_hop_frames = (((sr as f64) * 0.025).round() as usize).clamp(512, FFT_SIZE);
+        let drain_cap = ((sr as usize) / 2).max(16_384) * 2;
 
-        Ok(Self {
+        let mut engine = Self {
             sample_rate_hz: sr,
             ebur,
+            cached_loudness: Cell::new(LoudnessReading::default()),
+            loudness_dirty: Cell::new(false),
             fft_engine,
             fft_scratch_l,
             fft_scratch_r,
@@ -271,8 +303,12 @@ impl MeteringEngine {
             fft_write_pos: 0,
             fft_frame_l: [0.0; FFT_SIZE],
             fft_frame_r: [0.0; FFT_SIZE],
+            frames_since_fft: 0,
+            fft_hop_frames,
+            fft_dt_acc_sec: 0.0,
             spectrum_ranges,
             phase_ranges,
+            spectrum_offset_db: [0.0; SPECTRUM_BANDS],
             spectrum_db: [-120.0; SPECTRUM_BANDS],
             spectrum_peak_db: [-120.0; SPECTRUM_BANDS],
             spectrum_hold_sec: [0.0; SPECTRUM_BANDS],
@@ -289,13 +325,30 @@ impl MeteringEngine {
             frames_since_history: 0,
             history_hop_frames: history_hop_frames.max(1),
             total_frames_processed: 0,
-            drain_scratch: Vec::with_capacity(8192),
+            drain_scratch: Vec::with_capacity(drain_cap),
+            sanitized_scratch: Vec::with_capacity(drain_cap),
             limiter_gr_db: 0.0,
-        })
+        };
+        engine.rebuild_spectrum_offset_lut();
+        Ok(engine)
+    }
+
+    fn rebuild_spectrum_offset_lut(&mut self) {
+        let sr = f64::from(self.sample_rate_hz);
+        for idx in 0..SPECTRUM_BANDS {
+            let hz = self.spectrum_ranges[idx].center_hz;
+            let tilt_db = self.tilt_db_per_oct * (hz / 1000.0).log2();
+            let weight_db = weighting_db(f64::from(hz), self.weighting, sr).unwrap_or(0.0) as f32;
+            self.spectrum_offset_db[idx] = tilt_db + weight_db;
+        }
     }
 
     pub fn set_tilt_db_per_oct(&mut self, tilt: f32) {
+        if !tilt.is_finite() {
+            return;
+        }
         self.tilt_db_per_oct = tilt.clamp(0.0, 6.0);
+        self.rebuild_spectrum_offset_lut();
     }
 
     pub fn tilt_db_per_oct(&self) -> f32 {
@@ -304,6 +357,7 @@ impl MeteringEngine {
 
     pub fn set_weighting(&mut self, weighting: WeightingKind) {
         self.weighting = weighting;
+        self.rebuild_spectrum_offset_lut();
     }
 
     pub fn weighting(&self) -> WeightingKind {
@@ -311,7 +365,9 @@ impl MeteringEngine {
     }
 
     pub fn set_limiter_gr_db(&mut self, gr_db: f32) {
-        self.limiter_gr_db = gr_db;
+        if gr_db.is_finite() {
+            self.limiter_gr_db = gr_db;
+        }
     }
 
     pub fn clear_clips(&mut self) {
@@ -320,12 +376,15 @@ impl MeteringEngine {
         self.ms_trackers[0].clear_clip();
         self.ms_trackers[1].clear_clip();
         self.spectrum_peak_db = self.spectrum_db;
+        self.spectrum_hold_sec = [0.0; SPECTRUM_BANDS];
     }
 
     pub fn reset_loudness(&mut self) -> Result<(), MeteringError> {
         let mode = Mode::M | Mode::S | Mode::I | Mode::LRA | Mode::TRUE_PEAK;
         self.ebur = EbuR128::new(2, self.sample_rate_hz, mode)
             .map_err(|e| MeteringError::Loudness(e.to_string()))?;
+        self.cached_loudness.set(LoudnessReading::default());
+        self.loudness_dirty.set(false);
         for v in &mut self.loudness_history_m {
             *v = -70.0;
         }
@@ -333,20 +392,15 @@ impl MeteringEngine {
             *v = -70.0;
         }
         self.frames_since_history = 0;
+        self.total_frames_processed = 0;
+        self.broadband_correlation = 0.0;
+        self.phase_band_corr = [0.0; PHASE_BANDS];
         Ok(())
     }
 
     pub fn drain_ring(&mut self, consumer: &mut StereoRingConsumer, max_frames: usize) -> usize {
         self.drain_scratch.clear();
-        let mut count = 0_usize;
-        while count < max_frames {
-            let Some((l, r)) = consumer.pop_frame() else {
-                break;
-            };
-            self.drain_scratch.push(l);
-            self.drain_scratch.push(r);
-            count += 1;
-        }
+        let count = consumer.pop_into_interleaved(max_frames, &mut self.drain_scratch);
         if count > 0 {
             let frames = std::mem::take(&mut self.drain_scratch);
             self.ingest_interleaved(&frames);
@@ -361,8 +415,61 @@ impl MeteringEngine {
             return;
         }
         let valid_slice = &stereo_interleaved[..frames * 2];
-        let _ = self.ebur.add_frames_f32(valid_slice);
+        let all_finite = valid_slice.iter().all(|s| s.is_finite());
+        let mut owned_clean = Vec::new();
+        let clean_slice: &[f32] = if all_finite {
+            valid_slice
+        } else {
+            let mut buf = std::mem::take(&mut self.sanitized_scratch);
+            buf.clear();
+            buf.reserve(valid_slice.len());
+            for &s in valid_slice {
+                buf.push(if s.is_finite() { s } else { 0.0 });
+            }
+            owned_clean = buf;
+            &owned_clean
+        };
 
+        self.ingest_ebur_with_hops(clean_slice, frames);
+        self.ingest_meters_and_rings(clean_slice, frames);
+
+        if !owned_clean.is_empty() {
+            self.sanitized_scratch = owned_clean;
+        }
+    }
+
+    fn ingest_ebur_with_hops(&mut self, clean_slice: &[f32], frames: usize) {
+        let mut cursor = 0_usize;
+        while cursor < frames {
+            let remain_to_hop = self
+                .history_hop_frames
+                .saturating_sub(self.frames_since_history)
+                .max(1);
+            let step = (frames - cursor).min(remain_to_hop);
+            let sub = &clean_slice[cursor * 2..(cursor + step) * 2];
+            let _ = self.ebur.add_frames_f32(sub);
+            cursor += step;
+            self.frames_since_history += step;
+            if self.frames_since_history >= self.history_hop_frames {
+                self.frames_since_history = 0;
+                let m_now =
+                    sanitize_lufs(self.ebur.loudness_momentary().unwrap_or(f64::NEG_INFINITY));
+                let s_now =
+                    sanitize_lufs(self.ebur.loudness_shortterm().unwrap_or(f64::NEG_INFINITY));
+                self.loudness_history_m.rotate_left(1);
+                self.loudness_history_s.rotate_left(1);
+                if let Some(last) = self.loudness_history_m.last_mut() {
+                    *last = m_now;
+                }
+                if let Some(last) = self.loudness_history_s.last_mut() {
+                    *last = s_now;
+                }
+            }
+        }
+        self.loudness_dirty.set(true);
+    }
+
+    fn ingest_meters_and_rings(&mut self, clean_slice: &[f32], frames: usize) {
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
         let mut peak_m = 0.0_f32;
@@ -372,7 +479,7 @@ impl MeteringEngine {
         let mut sum_sq_m = 0.0_f64;
         let mut sum_sq_s = 0.0_f64;
 
-        for pair in valid_slice.as_chunks::<2>().0 {
+        for pair in clean_slice.as_chunks::<2>().0 {
             let l = pair[0];
             let r = pair[1];
             let m = 0.5 * (l + r);
@@ -401,34 +508,73 @@ impl MeteringEngine {
         self.ms_trackers[0].update(peak_m, (sum_sq_m * inv_n).sqrt() as f32, dt_sec);
         self.ms_trackers[1].update(peak_s, (sum_sq_s * inv_n).sqrt() as f32, dt_sec);
 
-        self.total_frames_processed += frames as u64;
-        self.frames_since_history += frames;
-        if self.frames_since_history >= self.history_hop_frames {
-            self.frames_since_history %= self.history_hop_frames;
-            let m_now = sanitize_lufs(self.ebur.loudness_momentary().unwrap_or(f64::NEG_INFINITY));
-            let s_now = sanitize_lufs(self.ebur.loudness_shortterm().unwrap_or(f64::NEG_INFINITY));
-            self.loudness_history_m.rotate_left(1);
-            self.loudness_history_s.rotate_left(1);
-            if let Some(last) = self.loudness_history_m.last_mut() {
-                *last = m_now;
-            }
-            if let Some(last) = self.loudness_history_s.last_mut() {
-                *last = s_now;
-            }
+        self.total_frames_processed = self.total_frames_processed.saturating_add(frames as u64);
+        self.frames_since_fft = self.frames_since_fft.saturating_add(frames);
+        self.fft_dt_acc_sec += dt_sec;
+        if self.frames_since_fft >= self.fft_hop_frames {
+            let fft_dt = self.fft_dt_acc_sec;
+            self.frames_since_fft = 0;
+            self.fft_dt_acc_sec = 0.0;
+            self.update_fft_and_phase(fft_dt);
         }
+    }
 
-        self.update_fft_and_phase(dt_sec);
+    fn current_loudness(&self) -> LoudnessReading {
+        if !self.loudness_dirty.replace(false) {
+            return self.cached_loudness.get();
+        }
+        let m = sanitize_lufs(self.ebur.loudness_momentary().unwrap_or(f64::NEG_INFINITY));
+        let s = sanitize_lufs(self.ebur.loudness_shortterm().unwrap_or(f64::NEG_INFINITY));
+        let i = sanitize_lufs(self.ebur.loudness_global().unwrap_or(f64::NEG_INFINITY));
+        let lra_raw = self.ebur.loudness_range().unwrap_or(0.0);
+        let lra = if lra_raw.is_finite() {
+            lra_raw as f32
+        } else {
+            0.0
+        };
+        let tp_l = sanitize_tp_db(self.ebur.true_peak(0).unwrap_or(0.0));
+        let tp_r = sanitize_tp_db(self.ebur.true_peak(1).unwrap_or(0.0));
+        let tp_max = tp_l.max(tp_r);
+        let plr = if i > -69.5 && tp_max > -119.5 {
+            (tp_max - i).max(0.0)
+        } else {
+            0.0
+        };
+        let reading = LoudnessReading {
+            momentary_lufs: m,
+            short_term_lufs: s,
+            integrated_lufs: i,
+            lra_lu: lra,
+            true_peak_l_dbtp: tp_l,
+            true_peak_r_dbtp: tp_r,
+            true_peak_max_dbtp: tp_max,
+            plr_lu: plr,
+        };
+        self.cached_loudness.set(reading);
+        reading
     }
 
     fn update_fft_and_phase(&mut self, dt_sec: f32) {
-        let mut dot_lr = 0.0_f64;
-        let mut energy_l = 0.0_f64;
-        let mut energy_r = 0.0_f64;
-
+        let mut sum_l = 0.0_f64;
+        let mut sum_r = 0.0_f64;
         for i in 0..FFT_SIZE {
             let idx = (self.fft_write_pos + i) % FFT_SIZE;
             let l = self.fft_ring_l[idx];
             let r = self.fft_ring_r[idx];
+            self.fft_frame_l[i] = l;
+            self.fft_frame_r[i] = r;
+            sum_l += f64::from(l);
+            sum_r += f64::from(r);
+        }
+        let mean_l = (sum_l / (FFT_SIZE as f64)) as f32;
+        let mean_r = (sum_r / (FFT_SIZE as f64)) as f32;
+
+        let mut dot_lr = 0.0_f64;
+        let mut energy_l = 0.0_f64;
+        let mut energy_r = 0.0_f64;
+        for i in 0..FFT_SIZE {
+            let l = self.fft_frame_l[i] - mean_l;
+            let r = self.fft_frame_r[i] - mean_r;
             self.fft_frame_l[i] = l;
             self.fft_frame_r[i] = r;
             dot_lr += f64::from(l) * f64::from(r);
@@ -442,7 +588,8 @@ impl MeteringEngine {
         } else {
             0.0
         };
-        let corr_alpha = (1.0 - (-dt_sec / 0.08).exp()).clamp(0.1, 1.0);
+        let dt = dt_sec.clamp(0.0, 10.0);
+        let corr_alpha = (1.0 - (-dt / 0.08).exp()).clamp(0.0, 1.0);
         self.broadband_correlation += corr_alpha * (inst_corr - self.broadband_correlation);
 
         let window = self.window_lut.coeffs();
@@ -465,29 +612,29 @@ impl MeteringEngine {
         let spec_r = &self.fft_scratch_r.spectrum;
         let scale = 2.0 / (self.window_lut.coherent_sum() as f32).max(1.0);
         let scale_sq = scale * scale;
-        let release = 26.0 * dt_sec;
+        let release = 26.0 * dt;
 
         for idx in 0..SPECTRUM_BANDS {
             let range = &self.spectrum_ranges[idx];
-            let band_power = average_stereo_bin_power(spec_l, spec_r, range.lo_bin, range.hi_bin);
+            let band_power = stereo_band_peak_power(spec_l, spec_r, range);
             let raw_db = 10.0 * (band_power * scale_sq).max(1e-12).log10();
-            let tilt_db = self.tilt_db_per_oct * (range.center_hz / 1000.0).log2();
-            let weight_db = weighting_db(
-                f64::from(range.center_hz),
-                self.weighting,
-                f64::from(self.sample_rate_hz),
-            )
-            .unwrap_or(0.0) as f32;
-            let total_db = (raw_db + tilt_db + weight_db).clamp(-110.0, 6.0);
+            let total_db = (raw_db + self.spectrum_offset_db[idx]).clamp(-110.0, 6.0);
             self.spectrum_db[idx] = total_db.max(self.spectrum_db[idx] - release).max(-110.0);
             if total_db >= self.spectrum_peak_db[idx] {
                 self.spectrum_peak_db[idx] = total_db;
                 self.spectrum_hold_sec[idx] = 1.6;
             } else if self.spectrum_hold_sec[idx] > 0.0 {
-                self.spectrum_hold_sec[idx] = (self.spectrum_hold_sec[idx] - dt_sec).max(0.0);
+                if dt <= self.spectrum_hold_sec[idx] {
+                    self.spectrum_hold_sec[idx] -= dt;
+                } else {
+                    let decay_dt = dt - self.spectrum_hold_sec[idx];
+                    self.spectrum_hold_sec[idx] = 0.0;
+                    self.spectrum_peak_db[idx] =
+                        (self.spectrum_peak_db[idx] - 14.0 * decay_dt).max(self.spectrum_db[idx]);
+                }
             } else {
                 self.spectrum_peak_db[idx] =
-                    (self.spectrum_peak_db[idx] - 14.0 * dt_sec).max(self.spectrum_db[idx]);
+                    (self.spectrum_peak_db[idx] - 14.0 * dt).max(self.spectrum_db[idx]);
             }
         }
 
@@ -499,74 +646,88 @@ impl MeteringEngine {
     }
 
     pub fn snapshot(&self) -> TelemetrySnapshot {
-        let m = sanitize_lufs(self.ebur.loudness_momentary().unwrap_or(f64::NEG_INFINITY));
-        let s = sanitize_lufs(self.ebur.loudness_shortterm().unwrap_or(f64::NEG_INFINITY));
-        let i = sanitize_lufs(self.ebur.loudness_global().unwrap_or(f64::NEG_INFINITY));
-        let lra_raw = self.ebur.loudness_range().unwrap_or(0.0);
-        let lra = if lra_raw.is_finite() {
-            lra_raw as f32
-        } else {
-            0.0
+        let mut snap = TelemetrySnapshot {
+            lr_meters: [ChannelMeterReading::default(); 2],
+            ms_meters: [ChannelMeterReading::default(); 2],
+            loudness: LoudnessReading::default(),
+            loudness_history_m: Vec::with_capacity(LOUDNESS_HISTORY_LEN),
+            loudness_history_s: Vec::with_capacity(LOUDNESS_HISTORY_LEN),
+            spectrum_freqs_hz: [0.0; SPECTRUM_BANDS],
+            spectrum_db: [-120.0; SPECTRUM_BANDS],
+            spectrum_peak_db: [-120.0; SPECTRUM_BANDS],
+            phase_band_freqs_hz: [0.0; PHASE_BANDS],
+            phase_band_corr: [0.0; PHASE_BANDS],
+            broadband_correlation: 0.0,
+            goniometer_points: Vec::with_capacity(GONIOMETER_POINTS),
+            limiter_gr_db: 0.0,
+            total_frames_processed: 0,
         };
-        let tp_l = sanitize_tp_db(self.ebur.true_peak(0).unwrap_or(0.0));
-        let tp_r = sanitize_tp_db(self.ebur.true_peak(1).unwrap_or(0.0));
-        let tp_max = tp_l.max(tp_r);
-        let plr = if i > -69.5 && tp_max > -119.5 {
-            (tp_max - i).max(0.0)
-        } else {
-            0.0
-        };
+        self.snapshot_into(&mut snap);
+        snap
+    }
 
-        let spectrum_freqs_hz = std::array::from_fn(|idx| self.spectrum_ranges[idx].center_hz);
-        let phase_band_freqs_hz = std::array::from_fn(|idx| self.phase_ranges[idx].center_hz);
+    pub fn snapshot_into(&self, dst: &mut TelemetrySnapshot) {
+        dst.lr_meters = [self.lr_trackers[0].reading(), self.lr_trackers[1].reading()];
+        dst.ms_meters = [self.ms_trackers[0].reading(), self.ms_trackers[1].reading()];
+        dst.loudness = self.current_loudness();
 
-        TelemetrySnapshot {
-            lr_meters: [self.lr_trackers[0].reading(), self.lr_trackers[1].reading()],
-            ms_meters: [self.ms_trackers[0].reading(), self.ms_trackers[1].reading()],
-            loudness: LoudnessReading {
-                momentary_lufs: m,
-                short_term_lufs: s,
-                integrated_lufs: i,
-                lra_lu: lra,
-                true_peak_l_dbtp: tp_l,
-                true_peak_r_dbtp: tp_r,
-                true_peak_max_dbtp: tp_max,
-                plr_lu: plr,
-            },
-            loudness_history_m: self.loudness_history_m.clone(),
-            loudness_history_s: self.loudness_history_s.clone(),
-            spectrum_freqs_hz,
-            spectrum_db: self.spectrum_db,
-            spectrum_peak_db: self.spectrum_peak_db,
-            phase_band_freqs_hz,
-            phase_band_corr: self.phase_band_corr,
-            broadband_correlation: self.broadband_correlation,
-            goniometer_points: self.goniometer_ring.clone(),
-            limiter_gr_db: self.limiter_gr_db,
-            total_frames_processed: self.total_frames_processed,
+        dst.loudness_history_m.clear();
+        dst.loudness_history_m
+            .extend_from_slice(&self.loudness_history_m);
+        dst.loudness_history_s.clear();
+        dst.loudness_history_s
+            .extend_from_slice(&self.loudness_history_s);
+
+        for idx in 0..SPECTRUM_BANDS {
+            dst.spectrum_freqs_hz[idx] = self.spectrum_ranges[idx].center_hz;
         }
+        dst.spectrum_db = self.spectrum_db;
+        dst.spectrum_peak_db = self.spectrum_peak_db;
+
+        for idx in 0..PHASE_BANDS {
+            dst.phase_band_freqs_hz[idx] = self.phase_ranges[idx].center_hz;
+        }
+        dst.phase_band_corr = self.phase_band_corr;
+        dst.broadband_correlation = self.broadband_correlation;
+
+        dst.goniometer_points.clear();
+        let split = self.goniometer_write.min(self.goniometer_ring.len());
+        dst.goniometer_points
+            .extend_from_slice(&self.goniometer_ring[split..]);
+        dst.goniometer_points
+            .extend_from_slice(&self.goniometer_ring[..split]);
+
+        dst.limiter_gr_db = self.limiter_gr_db;
+        dst.total_frames_processed = self.total_frames_processed;
     }
 }
 
-fn average_stereo_bin_power(
-    spec_l: &[Complex32],
-    spec_r: &[Complex32],
-    lo_bin: usize,
-    hi_bin: usize,
-) -> f32 {
-    let mut sum = 0.0_f32;
-    let mut count = 0_usize;
-    for k in lo_bin..=hi_bin.min(spec_l.len().saturating_sub(1)) {
-        let pl = spec_l[k].re * spec_l[k].re + spec_l[k].im * spec_l[k].im;
-        let pr = spec_r[k].re * spec_r[k].re + spec_r[k].im * spec_r[k].im;
-        sum += 0.5 * (pl + pr);
-        count += 1;
+#[inline]
+fn stereo_bin_power(spec_l: &[Complex32], spec_r: &[Complex32], k: usize) -> f32 {
+    let pl = spec_l[k].re * spec_l[k].re + spec_l[k].im * spec_l[k].im;
+    let pr = spec_r[k].re * spec_r[k].re + spec_r[k].im * spec_r[k].im;
+    0.5 * (pl + pr)
+}
+
+fn stereo_band_peak_power(spec_l: &[Complex32], spec_r: &[Complex32], range: &LogBinRange) -> f32 {
+    let max_idx = spec_l.len().saturating_sub(1);
+    if max_idx == 0 {
+        return 0.0;
     }
-    if count == 0 {
-        0.0
-    } else {
-        sum / (count as f32)
+    if range.lo_bin == range.hi_bin {
+        let b0 = (range.center_bin.floor() as usize).min(max_idx);
+        let b1 = (b0 + 1).min(max_idx);
+        let frac = (range.center_bin - (b0 as f32)).clamp(0.0, 1.0);
+        let p0 = stereo_bin_power(spec_l, spec_r, b0);
+        let p1 = stereo_bin_power(spec_l, spec_r, b1);
+        return p0 * (1.0 - frac) + p1 * frac;
     }
+    let mut peak = 0.0_f32;
+    let end = range.hi_bin.min(max_idx);
+    for k in range.lo_bin..=end {
+        peak = peak.max(stereo_bin_power(spec_l, spec_r, k));
+    }
+    peak
 }
 
 fn compute_band_phase_corr(

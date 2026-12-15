@@ -29,6 +29,7 @@ pub struct MatrixBarState {
     pub eq_listen_match: bool,
     pub eq_profile_name: String,
     pub eq_preset_text: Option<String>,
+    pub eq_error: Option<String>,
     pub polar_stage: PolarStageState,
     pub band_deck: BandDeckState,
 }
@@ -50,6 +51,7 @@ impl Default for MatrixBarState {
             eq_listen_match: true,
             eq_profile_name: "Flat".to_string(),
             eq_preset_text: None,
+            eq_error: None,
             polar_stage: PolarStageState::default(),
             band_deck: BandDeckState::default(),
         }
@@ -257,25 +259,34 @@ fn render_eq_row(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut Matri
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let is_harman = state.eq_enabled && state.eq_profile_name.contains("Harman");
                 if segmented_pill(ui, "Harman", is_harman).clicked() {
-                    let _ = state.load_eq_preset_text(
+                    match state.load_eq_preset_text(
                         engine,
                         builtin_harman_preset_text(),
                         Some("Harman-Ref.txt"),
-                    );
+                    ) {
+                        Ok(()) => state.eq_error = None,
+                        Err(err) => state.eq_error = Some(err),
+                    }
                 }
                 let is_vocal = state.eq_enabled && state.eq_profile_name.contains("Vocal");
                 if segmented_pill(ui, "Vocal", is_vocal).clicked() {
-                    let _ = state.load_eq_preset_text(
+                    match state.load_eq_preset_text(
                         engine,
                         builtin_vocal_check_preset_text(),
                         Some("Vocal-Check.txt"),
-                    );
+                    ) {
+                        Ok(()) => state.eq_error = None,
+                        Err(err) => state.eq_error = Some(err),
+                    }
                 }
                 if segmented_pill(ui, "Match", state.eq_listen_match).clicked() {
                     state.eq_listen_match = !state.eq_listen_match;
                     if let Some(text) = state.eq_preset_text.clone() {
                         let name = state.eq_profile_name.clone();
-                        let _ = state.load_eq_preset_text(engine, &text, Some(&name));
+                        match state.load_eq_preset_text(engine, &text, Some(&name)) {
+                            Ok(()) => state.eq_error = None,
+                            Err(err) => state.eq_error = Some(err),
+                        }
                     }
                 }
             });
