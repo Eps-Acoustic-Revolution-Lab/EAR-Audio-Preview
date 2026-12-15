@@ -1,0 +1,19 @@
+[package]
+name = "ear-stft"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+ear-dsp = { path = "../ear-dsp" }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
