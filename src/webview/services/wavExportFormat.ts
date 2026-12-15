@@ -103,6 +103,14 @@ export async function renderMix(
   }
 }
 
+function scaleChannel(channel: Float32Array, gain: number): Float32Array {
+  const scaled = new Float32Array(channel.length);
+  for (let i = 0; i < channel.length; i++) {
+    scaled[i] = channel[i] * gain;
+  }
+  return scaled;
+}
+
 export async function encodeRenderedWav(
   buffer: AudioBuffer,
   format: WavExportFormat,
@@ -119,12 +127,17 @@ export async function encodeRenderedWav(
   let depth =
     format.bitDepth === "auto" ? defaultBitDepth(sourceDepth) : format.bitDepth;
   let peak = 0;
-  for (const channel of samples) {
-    for (const sample of channel) {
+  for (let ch = 0; ch < samples.length; ch++) {
+    const channel = samples[ch];
+    for (let i = 0; i < channel.length; i++) {
+      const sample = channel[i];
       if (!Number.isFinite(sample)) {
         throw new Error("Cannot export non-finite audio samples");
       }
-      peak = Math.max(peak, Math.abs(sample));
+      const abs = sample < 0 ? -sample : sample;
+      if (abs > peak) {
+        peak = abs;
+      }
     }
   }
   let gain = 1;
@@ -148,8 +161,6 @@ export async function encodeRenderedWav(
   const data =
     gain === 1
       ? samples
-      : samples.map((channel) =>
-          Float32Array.from(channel, (value) => value * gain),
-        );
+      : samples.map((channel) => scaleChannel(channel, gain));
   return encodeToWav(data, output.sampleRate, output.numberOfChannels, depth);
 }

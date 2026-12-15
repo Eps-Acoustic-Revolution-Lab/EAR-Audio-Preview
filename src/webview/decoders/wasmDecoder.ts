@@ -1,7 +1,8 @@
 import {
-  sequentialOggOpusStreams,
-  singleOggOpusLength,
-  trimSingleOggOpus,
+  expectedOggOpusLength,
+  sequentialOggOpusStreamInfos,
+  trimValidatedOggOpus,
+  type ValidatedOggOpusStream,
 } from "./oggOpusLength";
 import { IAudioDecoder } from "./audioDecoderInterface";
 import { parseFlacBitsPerSample } from "../utils/audioFileBitDepth";
@@ -37,23 +38,29 @@ async function decodeAndFree(
 }
 
 async function decodeOggOpus(data: Uint8Array): Promise<WasmDecoderResult> {
-  const streams = sequentialOggOpusStreams(data) ?? [data];
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- External codec export.
-  const { OggOpusDecoderWebWorker } = await import("ogg-opus-decoder");
+  const validatedStreams = sequentialOggOpusStreamInfos(data);
+  const streams: Array<{
+    bytes: Uint8Array;
+    validated: ValidatedOggOpusStream | null;
+  }> = validatedStreams
+    ? validatedStreams.map((validated) => ({
+        bytes: validated.bytes,
+        validated,
+      }))
+    : [{ bytes: data, validated: null }];
+  const opusModule = await import("ogg-opus-decoder");
   const decoded: WasmDecoderResult[] = [];
-  for (const stream of streams) {
-    const decoder = new OggOpusDecoderWebWorker();
-    const result = trimSingleOggOpus(
-      stream,
-      await decodeAndFree(decoder as unknown as DecoderWorker, stream, () =>
-        decoder.decodeFile(stream),
-      ),
+  for (const { bytes, validated } of streams) {
+    const decoder = new opusModule.OggOpusDecoderWebWorker();
+    const raw = await decodeAndFree(
+      decoder as unknown as DecoderWorker,
+      bytes,
+      () => decoder.decodeFile(bytes),
     );
-    const expected = singleOggOpusLength(
-      stream,
-      result.sampleRate,
-      result.channelData.length,
-    );
+    const expected = validated
+      ? expectedOggOpusLength(validated, raw.sampleRate, raw.channelData.length)
+      : null;
+    const result = trimValidatedOggOpus(expected, raw);
     if (expected !== null && result.samplesDecoded !== expected) {
       throw new Error("Incomplete Ogg Opus stream");
     }
@@ -80,9 +87,9 @@ async function decodeOggOpus(data: Uint8Array): Promise<WasmDecoderResult> {
   );
   let offset = 0;
   for (const result of decoded) {
-    result.channelData.forEach((channel, index) =>
-      channelData[index].set(channel, offset),
-    );
+    for (let index = 0; index < result.channelData.length; index++) {
+      channelData[index].set(result.channelData[index], offset);
+    }
     offset += result.samplesDecoded;
   }
   return { sampleRate: decoded[0].sampleRate, samplesDecoded, channelData };

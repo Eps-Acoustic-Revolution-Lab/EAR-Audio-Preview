@@ -2,8 +2,11 @@
 import fs from "fs";
 import path from "path";
 import {
+  expectedOggOpusLength,
   singleOggOpusLength,
   trimSingleOggOpus,
+  trimValidatedOggOpus,
+  sequentialOggOpusStreamInfos,
   sequentialOggOpusStreams,
 } from "./oggOpusLength";
 const fixture = (name = "reference-mono-48000.opus") =>
@@ -106,4 +109,24 @@ test("concurrent logical streams are rejected instead of treated as a sequential
     offset += part.length;
   }
   expect(() => sequentialOggOpusStreams(multiplexed)).toThrow(/Multiplexed/);
+});
+
+test("validated stream infos compute expected length and trim without re-scanning", () => {
+  const chain = fixture("reference-chained-mono-48000.opus");
+  const infos = sequentialOggOpusStreamInfos(chain);
+  expect(infos).toHaveLength(2);
+  expect(expectedOggOpusLength(infos[0], 48000, 1)).toBe(10000);
+  expect(expectedOggOpusLength(infos[0], 24000, 1)).toBe(5000);
+  expect(expectedOggOpusLength(infos[0], 48000, 2)).toBeNull();
+  const decoded = {
+    channelData: [new Float32Array(10248)],
+    samplesDecoded: 10248,
+    sampleRate: 48000,
+  };
+  const trimmed = trimValidatedOggOpus(
+    expectedOggOpusLength(infos[0], 48000, 1),
+    decoded,
+  );
+  expect(trimmed.samplesDecoded).toBe(10000);
+  expect(trimmed.channelData[0].length).toBe(10000);
 });

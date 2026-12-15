@@ -2,12 +2,140 @@ import type { IAudioDecoder } from "./audioDecoderInterface";
 
 type HeaderField = { type: string; value: string };
 
-/** Uncompressed, interleaved signed PCM in a NIST SPHERE container. */
+function decodeAscii(data: Uint8Array): string {
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] > 127) {
+      throw new Error("Invalid SPHERE ASCII header");
+    }
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < data.length; i += 8192) {
+    chunks.push(
+      String.fromCharCode(...data.subarray(i, Math.min(i + 8192, data.length))),
+    );
+  }
+  return chunks.join("");
+}
+
+function decodePcm8(
+  data: Uint8Array,
+  offset: number,
+  samples: Float32Array[],
+  count: number,
+  channels: number,
+): void {
+  const scale = 1 / 128;
+  for (let frame = 0; frame < count; frame++) {
+    for (let ch = 0; ch < channels; ch++) {
+      samples[ch][frame] = ((data[offset++] << 24) >> 24) * scale;
+    }
+  }
+}
+
+function decodePcm16(
+  data: Uint8Array,
+  offset: number,
+  samples: Float32Array[],
+  count: number,
+  channels: number,
+  littleEndian: boolean,
+): void {
+  const scale = 1 / 32768;
+  if (littleEndian) {
+    for (let frame = 0; frame < count; frame++) {
+      for (let ch = 0; ch < channels; ch++) {
+        const raw = data[offset] | (data[offset + 1] << 8);
+        samples[ch][frame] = ((raw << 16) >> 16) * scale;
+        offset += 2;
+      }
+    }
+    return;
+  }
+  for (let frame = 0; frame < count; frame++) {
+    for (let ch = 0; ch < channels; ch++) {
+      const raw = (data[offset] << 8) | data[offset + 1];
+      samples[ch][frame] = ((raw << 16) >> 16) * scale;
+      offset += 2;
+    }
+  }
+}
+
+function decodePcm24(
+  data: Uint8Array,
+  offset: number,
+  samples: Float32Array[],
+  count: number,
+  channels: number,
+  littleEndian: boolean,
+): void {
+  const scale = 1 / 8388608;
+  if (littleEndian) {
+    for (let frame = 0; frame < count; frame++) {
+      for (let ch = 0; ch < channels; ch++) {
+        const raw =
+          (data[offset] << 8) |
+          (data[offset + 1] << 16) |
+          (data[offset + 2] << 24);
+        samples[ch][frame] = (raw >> 8) * scale;
+        offset += 3;
+      }
+    }
+    return;
+  }
+  for (let frame = 0; frame < count; frame++) {
+    for (let ch = 0; ch < channels; ch++) {
+      const raw =
+        (data[offset] << 24) |
+        (data[offset + 1] << 16) |
+        (data[offset + 2] << 8);
+      samples[ch][frame] = (raw >> 8) * scale;
+      offset += 3;
+    }
+  }
+}
+
+function decodePcm32(
+  data: Uint8Array,
+  offset: number,
+  samples: Float32Array[],
+  count: number,
+  channels: number,
+  littleEndian: boolean,
+): void {
+  const scale = 1 / 2147483648;
+  if (littleEndian) {
+    for (let frame = 0; frame < count; frame++) {
+      for (let ch = 0; ch < channels; ch++) {
+        const raw =
+          data[offset] |
+          (data[offset + 1] << 8) |
+          (data[offset + 2] << 16) |
+          (data[offset + 3] << 24);
+        samples[ch][frame] = raw * scale;
+        offset += 4;
+      }
+    }
+    return;
+  }
+  for (let frame = 0; frame < count; frame++) {
+    for (let ch = 0; ch < channels; ch++) {
+      const raw =
+        (data[offset] << 24) |
+        (data[offset + 1] << 16) |
+        (data[offset + 2] << 8) |
+        data[offset + 3];
+      samples[ch][frame] = raw * scale;
+      offset += 4;
+    }
+  }
+}
+
 export class SphereDecoder implements IAudioDecoder {
   private _samples: Float32Array[] = [];
   private _sampleRate = 0;
   private _length = 0;
   private _bitDepth = 0;
+  private _decoded = false;
 
   constructor(private readonly _data: Uint8Array) {}
 
@@ -41,23 +169,14 @@ export class SphereDecoder implements IAudioDecoder {
   get samples(): Float32Array[] {
     return this._samples;
   }
-  readAudioInfo(): void {
-    /* Available after decode(). */
-  }
+  readAudioInfo(): void {}
 
   decode(): void {
+    if (this._decoded) {
+      return;
+    }
     this.dispose();
-    const ascii = (data: Uint8Array): string => {
-      let text = "";
-      for (const byte of data) {
-        if (byte > 127) {
-          throw new Error("Invalid SPHERE ASCII header");
-        }
-        text += String.fromCharCode(byte);
-      }
-      return text;
-    };
-    const prefix = ascii(this._data.subarray(0, 16));
+    const prefix = decodeAscii(this._data.subarray(0, 16));
     if (!/^NIST_1A\n *[0-9]+\n$/.test(prefix)) {
       throw new Error("Invalid NIST SPHERE signature");
     }
@@ -71,7 +190,7 @@ export class SphereDecoder implements IAudioDecoder {
     ) {
       throw new Error("Invalid SPHERE header size");
     }
-    const lines = ascii(this._data.subarray(16, headerSize)).split("\n");
+    const lines = decodeAscii(this._data.subarray(16, headerSize)).split("\n");
     const fields = new Map<string, HeaderField>();
     let ended = false;
     for (const line of lines) {
@@ -170,25 +289,41 @@ export class SphereDecoder implements IAudioDecoder {
       () => new Float32Array(count),
     );
     const littleEndian = order === ascending;
-    const sign = 2 ** (bits - 1);
-    const modulus = 2 ** bits;
-    let offset = headerSize;
-    for (let frame = 0; frame < count; frame++) {
-      for (let channel = 0; channel < channels; channel++) {
-        let value = 0;
-        for (let byte = 0; byte < bytes; byte++) {
-          const index = littleEndian ? byte : bytes - byte - 1;
-          value += this._data[offset + byte] * 2 ** (index * 8);
-        }
-        samples[channel][frame] =
-          (value >= sign ? value - modulus : value) / sign;
-        offset += bytes;
-      }
+    if (bytes === 1) {
+      decodePcm8(this._data, headerSize, samples, count, channels);
+    } else if (bytes === 2) {
+      decodePcm16(
+        this._data,
+        headerSize,
+        samples,
+        count,
+        channels,
+        littleEndian,
+      );
+    } else if (bytes === 3) {
+      decodePcm24(
+        this._data,
+        headerSize,
+        samples,
+        count,
+        channels,
+        littleEndian,
+      );
+    } else {
+      decodePcm32(
+        this._data,
+        headerSize,
+        samples,
+        count,
+        channels,
+        littleEndian,
+      );
     }
     this._samples = samples;
     this._sampleRate = rate;
     this._length = count;
     this._bitDepth = bits;
+    this._decoded = true;
   }
 
   dispose(): void {
@@ -196,5 +331,6 @@ export class SphereDecoder implements IAudioDecoder {
     this._sampleRate = 0;
     this._length = 0;
     this._bitDepth = 0;
+    this._decoded = false;
   }
 }

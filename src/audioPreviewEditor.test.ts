@@ -261,6 +261,38 @@ test("active synchronous transport failures are reported", async () => {
   );
 });
 
+test.each([
+  ["Uint8Array", () => new Uint8Array([10, 20, 30, 40, 50])],
+  ["Node Buffer", () => Buffer.from([10, 20, 30, 40, 50])],
+])(
+  "DATA slices %s into an exact-length standalone ArrayBuffer",
+  async (_kind, makeBytes) => {
+    const h = harness();
+    jest
+      .mocked(vscode.workspace.fs.readFile)
+      .mockResolvedValueOnce(makeBytes());
+    await h.open();
+    await h.receive({
+      type: WebviewMessageType.DATA,
+      data: { start: 1, end: 4 },
+    });
+    const sent = (h.webview.postMessage.mock.calls[0] as unknown[])[0] as {
+      type: ExtMessageType;
+      data: {
+        samples: ArrayBuffer;
+        start: number;
+        end: number;
+        wholeLength: number;
+      };
+    };
+    expect(sent.type).toBe(ExtMessageType.DATA);
+    expect(sent.data.samples).toBeInstanceOf(ArrayBuffer);
+    expect(sent.data.samples.byteLength).toBe(3);
+    expect(Array.from(new Uint8Array(sent.data.samples))).toEqual([20, 30, 40]);
+    expect(sent.data.wholeLength).toBe(5);
+  },
+);
+
 test.each(["success", "failure"])(
   "late AutoEq %s after close is dropped and cannot reach a reopened panel",
   async (result) => {

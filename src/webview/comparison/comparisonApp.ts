@@ -86,6 +86,50 @@ import { setLoudnessWorkletModuleUrl } from "../utils/loudnessWorkletLoader";
 import { colorStftColumns } from "./stftColor";
 import { ComparisonAlignment } from "./comparisonAlignment";
 
+function drawProfileSeries(
+  ctx: CanvasRenderingContext2D,
+  times: Float32Array,
+  values: Float32Array,
+  bounds: {
+    start: number;
+    end: number;
+    width: number;
+    height: number;
+    feature: string | undefined;
+    onsetMax: number;
+  },
+): void {
+  const { start, end, width, height, feature, onsetMax } = bounds;
+  const span = Math.max(0.001, end - start),
+    f0Scale = Math.log2(4000 / 50),
+    plotHeight = height - 8;
+  ctx.beginPath();
+  let drawing = false;
+  for (let i = 0; i < times.length; i++) {
+    const time = times[i],
+      value = values[i];
+    if (time < start || time > end || !Number.isFinite(value)) {
+      drawing = false;
+      continue;
+    }
+    const x = ((time - start) / span) * width;
+    const normalized =
+      feature === "lufs"
+        ? (value + 70) / 70
+        : feature === "f0"
+          ? Math.log2(Math.max(50, value) / 50) / f0Scale
+          : value / onsetMax;
+    const y = height - Math.max(0, Math.min(1, normalized)) * plotHeight;
+    if (drawing) {
+      ctx.lineTo(x, y);
+    } else {
+      ctx.moveTo(x, y);
+      drawing = true;
+    }
+  }
+  ctx.stroke();
+}
+
 export class ComparisonApp {
   private readonly _alignment: ComparisonAlignment;
   private readonly _rpc = new PageRpcClient((message) => {
@@ -1755,96 +1799,50 @@ export class ComparisonApp {
   }
   private drawProfiles(): void {
     this.updateLoudnessSummary();
-    const view = this.session.view;
-    for (const canvas of this._root.querySelectorAll<HTMLCanvasElement>(
-      "canvas[data-feature]",
-    )) {
-      const { ctx, width, height } = canvasContext(canvas, 155);
-      const oscTheme = getOscilloscopeTheme();
-      ctx.fillStyle = oscTheme.canvasBg;
-      ctx.fillRect(0, 0, width, height);
-      fillDotMatrixBackdrop(ctx, 0, 0, width, height, 1, oscTheme.dotGrid);
-      const feature = canvas.dataset.feature;
-      const onsetMax = Math.max(
-        1,
-        ...this.session.activeTracks.map((t) => {
-          let max = 1;
-          for (const value of this._profiles.get(t.id)?.sequence?.onsetFlux ??
-            []) {
-            max = Math.max(max, value);
-          }
-          return max;
-        }),
-      );
-      for (const track of this.session.activeTracks) {
-        const profile = this._profiles.get(track.id);
-        if (!profile) {
-          continue;
-        }
-        const times =
-          feature === "lufs"
-            ? profile.loudness?.timeSec
-            : profile.sequence?.timeSec;
-        const series =
-          feature === "lufs"
-            ? [profile.loudness?.shortTermLufs]
-            : feature === "f0"
-              ? [profile.sequence?.f0Hz]
-              : [profile.sequence?.onsetFlux];
-        if (!times) {
-          continue;
-        }
-        const variants = themeVariants(track.color);
-        for (const values of series) {
-          if (!values) {
-            continue;
-          }
-          ctx.strokeStyle =
-            feature === "lufs"
-              ? variants.lufsS
-              : feature === "f0"
-                ? variants.f0
-                : variants.onset;
-          ctx.globalAlpha = feature === "onset" ? 0.65 : 0.95;
-          ctx.lineWidth = feature === "lufs" ? 2 : 1.3;
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          let drawing = false;
-          for (let i = 0; i < times.length; i++) {
-            const time = times[i],
-              value = values[i];
-            if (
-              time < view.start ||
-              time > view.end ||
-              !Number.isFinite(value)
-            ) {
-              drawing = false;
-              continue;
-            }
-            const x =
-              ((time - view.start) / Math.max(0.001, view.end - view.start)) *
-              width;
-            const normalized =
-              feature === "lufs"
-                ? (value + 70) / 70
-                : feature === "f0"
-                  ? Math.log2(Math.max(50, value) / 50) / Math.log2(4000 / 50)
-                  : value / onsetMax;
-            const y =
-              height - Math.max(0, Math.min(1, normalized)) * (height - 8);
-            if (drawing) {
-              ctx.lineTo(x, y);
-            } else {
-              ctx.moveTo(x, y);
-              drawing = true;
-            }
-          }
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-          ctx.setLineDash([]);
+    let onsetMax = 1;
+    for (const track of this.session.activeTracks) {
+      const flux = this._profiles.get(track.id)?.sequence?.onsetFlux;
+      for (let i = 0; flux && i < flux.length; i++) {
+        if (flux[i] > onsetMax) {
+          onsetMax = flux[i];
         }
       }
     }
+    for (const canvas of this._root.querySelectorAll<HTMLCanvasElement>(
+      "canvas[data-feature]",
+    )) {
+      this.drawProfileCanvas(canvas, onsetMax);
+    }
+  }
+  private drawProfileCanvas(canvas: HTMLCanvasElement, onsetMax: number): void {
+    const { ctx, width, height } = canvasContext(canvas, 155);
+    const { canvasBg, dotGrid } = getOscilloscopeTheme();
+    ctx.fillStyle = canvasBg;
+    ctx.fillRect(0, 0, width, height);
+    fillDotMatrixBackdrop(ctx, 0, 0, width, height, 1, dotGrid);
+    const feature = canvas.dataset.feature;
+    const { start, end } = this.session.view;
+    const bounds = { start, end, width, height, feature, onsetMax };
+    ctx.setLineDash([]);
+    for (const track of this.session.activeTracks) {
+      const p = this._profiles.get(track.id);
+      const isLufs = feature === "lufs";
+      const times = isLufs ? p?.loudness?.timeSec : p?.sequence?.timeSec;
+      const values = isLufs
+        ? p?.loudness?.shortTermLufs
+        : feature === "f0"
+          ? p?.sequence?.f0Hz
+          : p?.sequence?.onsetFlux;
+      if (!times || !values) {
+        continue;
+      }
+      const v = themeVariants(track.color);
+      ctx.strokeStyle = isLufs ? v.lufsS : feature === "f0" ? v.f0 : v.onset;
+      ctx.globalAlpha = feature === "onset" ? 0.65 : 0.95;
+      ctx.lineWidth = isLufs ? 2 : 1.3;
+      drawProfileSeries(ctx, times, values, bounds);
+    }
+    ctx.globalAlpha = 1;
   }
   private mountTimelineOverlay(host: HTMLElement): void {
     if (!host) {
