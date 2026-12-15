@@ -1,3 +1,4 @@
+import { checkBinaryIpc } from "./check-binary-ipc.mjs";
 import { checkFileLines } from "./check-file-lines.mjs";
 import { checkLayerBoundaries } from "./check-layer-boundaries.mjs";
 import { checkLoopDepth } from "./check-loop-depth.mjs";
@@ -25,6 +26,7 @@ export function runAllGuards(options = {}) {
     checkZeroComments(sharedOpts),
     checkPerfAntipatterns(sharedOpts),
     checkLayerBoundaries(sharedOpts),
+    checkBinaryIpc(sharedOpts),
   ];
 
   const ok = results.every((r) => r.ok);

@@ -2,7 +2,7 @@
   "fileLines": {
     "src/webview/bridge/standaloneHostBridge.ts": 1182,
     "src/webview/comparison/comparisonApp.test.ts": 1615,
-    "src/webview/comparison/comparisonApp.ts": 2399,
+    "src/webview/comparison/comparisonApp.ts": 2397,
     "src/webview/components/analyzeSettings/analyzeSettingsComponent.ts": 1244,
     "src/webview/components/curveCorrection/curveCorrectionOverlayComponent.ts": 1240,
     "src/webview/components/liveMeters/goniometerComponent.ts": 1251,
@@ -10,7 +10,7 @@
     "src/webview/components/liveMeters/liveMonitoringBarComponent.ts": 1799,
     "src/webview/components/liveMeters/spectralAnalyzerComponent.ts": 1078,
     "src/webview/components/webview/webview.test.ts": 1052,
-    "src/webview/components/webview/webview.ts": 1451,
+    "src/webview/components/webview/webview.ts": 1448,
     "src/webview/services/analyzeSettingsService.test.ts": 1080,
     "src/webview/services/analyzeSettingsService.ts": 1544,
     "src/webview/services/playerService.ts": 1882,
@@ -19,7 +19,6 @@
   "loopDepth": {
     "src/shared/audioAlignment.test.ts": 4,
     "src/shared/comparisonDsp.test.ts": 5,
-    "src/webview/comparison/comparisonApp.ts": 4,
     "src/webview/utils/stereoPolarField.test.ts": 5
   },
   "comments": {
@@ -29,7 +28,7 @@
     "src/__mocks__/loudness-worklet.ts": 2,
     "src/__mocks__/styleMock.js": 1,
     "src/audioPreviewEditor.test.ts": 5,
-    "src/audioPreviewEditor.ts": 20,
+    "src/audioPreviewEditor.ts": 19,
     "src/comparison/comparisonEqHost.test.ts": 2,
     "src/comparison/comparisonEqHost.ts": 1,
     "src/comparison/comparisonHost.test.ts": 2,
@@ -80,7 +79,7 @@
     "src/webview/bridge/standaloneHostBridge.test.ts": 5,
     "src/webview/bridge/standaloneHostBridge.ts": 6,
     "src/webview/bridge/vscodeHostBridge.test.ts": 2,
-    "src/webview/comparison/alignmentClient.ts": 4,
+    "src/webview/comparison/alignmentClient.ts": 3,
     "src/webview/comparison/analysisClient.ts": 2,
     "src/webview/comparison/analysisWorker.ts": 2,
     "src/webview/comparison/comparisonAlignment.ts": 2,
@@ -167,7 +166,7 @@
     "src/webview/components/webview/viewportWaterLoader.test.ts": 3,
     "src/webview/components/webview/viewportWaterLoader.ts": 13,
     "src/webview/components/webview/webview.test.ts": 20,
-    "src/webview/components/webview/webview.ts": 35,
+    "src/webview/components/webview/webview.ts": 29,
     "src/webview/decoders/aac.integration.test.ts": 3,
     "src/webview/decoders/aacDecodeCore.ts": 2,
     "src/webview/decoders/aacDecoder.ts": 1,
@@ -178,13 +177,11 @@
     "src/webview/decoders/m4aPresentation.ts": 1,
     "src/webview/decoders/ogg.integration.test.ts": 3,
     "src/webview/decoders/oggOpusLength.test.ts": 1,
-    "src/webview/decoders/oggOpusLength.ts": 4,
     "src/webview/decoders/sphere.integration.test.ts": 1,
     "src/webview/decoders/sphereDecoder.test.ts": 1,
-    "src/webview/decoders/sphereDecoder.ts": 2,
     "src/webview/decoders/wasmDecoder.integration.test.ts": 1,
     "src/webview/decoders/wasmDecoder.test.ts": 3,
-    "src/webview/decoders/wasmDecoder.ts": 9,
+    "src/webview/decoders/wasmDecoder.ts": 8,
     "src/webview/decoders/webAudioDecoder.ts": 2,
     "src/webview/encoder.test.ts": 17,
     "src/webview/encoder.ts": 18,
@@ -209,7 +206,7 @@
     "src/webview/services/headphoneEqSettingsService.ts": 2,
     "src/webview/services/loudnessRestartRace.test.ts": 18,
     "src/webview/services/loudnessService.test.ts": 17,
-    "src/webview/services/loudnessService.ts": 43,
+    "src/webview/services/loudnessService.ts": 38,
     "src/webview/services/offlineMonitorProgramService.test.ts": 48,
     "src/webview/services/offlineMonitorProgramService.ts": 47,
     "src/webview/services/pageRpcClient.ts": 3,
@@ -280,9 +277,6 @@
     "src/webview/utils/volumeMapping.ts": 2
   },
   "perfAntipatterns": {
-    "src/audioPreviewEditor.ts": {
-      "uint8-double-copy": 1
-    },
     "src/comparison/comparisonHost.ts": {
       "node-buffer-slice-buffer": 1
     },
@@ -302,9 +296,6 @@
     "src/shared/stftEssentiaCompute.ts": {
       "essentia-per-frame": 2
     },
-    "src/webview/comparison/alignmentClient.ts": {
-      "unbudgeted-settimeout-zero": 1
-    },
     "src/webview/comparison/comparisonApp.ts": {
       "unbudgeted-settimeout-zero": 2
     },
@@ -315,15 +306,6 @@
       "typed-array-from": 1
     },
     "src/webview/components/liveMeters/phaseCorrelationSpectrumComponent.ts": {
-      "typed-array-from": 1
-    },
-    "src/webview/components/webview/webview.ts": {
-      "typed-array-from": 1
-    },
-    "src/webview/decoders/sphereDecoder.ts": {
-      "pow2-in-loop": 1
-    },
-    "src/webview/services/wavExportFormat.ts": {
       "typed-array-from": 1
     }
   },
