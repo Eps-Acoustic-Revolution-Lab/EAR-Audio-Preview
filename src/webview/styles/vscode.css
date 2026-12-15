@@ -11,8 +11,8 @@ body {
   color: var(--vscode-foreground);
   font-size: var(--vscode-font-size);
   font-weight: var(--vscode-font-weight);
-  font-family: var(--vscode-font-family);
-  background-color: var(--vscode-editor-background);
+  font-family: var(--font-ui, var(--vscode-font-family));
+  background-color: var(--surface-0, var(--vscode-editor-background));
 }
 
 ol,
@@ -41,76 +41,77 @@ a:active {
 
 code {
   font-size: var(--vscode-editor-font-size);
-  font-family: var(--vscode-editor-font-family);
+  font-family: var(--font-mono, var(--vscode-editor-font-family));
 }
 
-/* Flat solid matte-black button base (zero dot-grid noise behind text) */
 button {
-  border: 1px solid var(--pill-border, #2a2f2d);
-  border-radius: var(--r-2, 2px);
+  border: 1px solid var(--pill-border, #2a302e);
+  border-radius: var(--r-1, 6px);
   padding: var(--input-padding-vertical) var(--input-padding-horizontal);
   width: 100%;
   text-align: center;
   outline: 1px solid transparent;
   outline-offset: 2px !important;
-  color: var(--text-primary, #eaeff0);
-  background-color: var(--surface-1, #0b0c0c);
+  color: var(--text-primary, #edf1f0);
+  background-color: var(--surface-1, #0c0e0e);
   background-image: none;
   font-family: var(--font-ui, system-ui, sans-serif);
   box-shadow: none;
   transition:
-    background-color var(--dur-1, 120ms) var(--ease-swift, ease),
-    border-color var(--dur-1, 120ms) var(--ease-swift, ease),
-    color var(--dur-1, 120ms) var(--ease-swift, ease),
-    box-shadow var(--dur-1, 120ms) var(--ease-swift, ease);
+    background-color var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--dur-1, 150ms) var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 button:hover {
   cursor: pointer;
-  background-color: var(--surface-2, #121413);
-  border-color: #3d4441;
+  background-color: var(--surface-2, #141717);
+  border-color: var(--edge-line-strong, #333a38);
 }
 
 button:focus-visible {
   outline: none;
-  border-color: var(--accent, #3ca86e);
+  border-color: var(--accent, #cfd6d3);
   box-shadow: var(--accent-ring-subtle);
 }
 
 button.secondary {
-  color: var(--text-secondary, #a4afa9);
-  background-color: var(--surface-0, #070808);
+  color: var(--text-secondary, #a5b0aa);
+  background-color: var(--surface-0, #070809);
 }
 
 button.secondary:hover {
-  background-color: var(--surface-2, #121413);
-  color: var(--text-primary, #eaeff0);
+  background-color: var(--surface-2, #141717);
+  color: var(--text-primary, #edf1f0);
 }
 
 input:not([type="checkbox"]):not([type="range"]),
 textarea {
   box-sizing: border-box;
-  border: solid 1px var(--edge-line, #232726);
-  border-radius: var(--r-2, 2px);
+  border: solid 1px var(--edge-line, #232827);
+  border-radius: var(--r-1, 6px);
   font-family: var(--font-ui, system-ui, sans-serif);
   padding: var(--input-padding-vertical) var(--input-padding-horizontal);
-  color: var(--text-primary, #eaeff0);
-  outline-color: var(--accent, #3ca86e);
-  background-color: var(--surface-0, #070808);
+  color: var(--text-primary, #edf1f0);
+  outline-color: var(--accent, #cfd6d3);
+  background-color: var(--surface-0, #070809);
   box-shadow: none;
 }
 
 select {
-  border: solid 1px var(--edge-line, #232726);
-  border-radius: var(--r-2, 2px);
+  border: solid 1px var(--edge-line, #232827);
+  border-radius: var(--r-1, 6px);
   font-family: var(--font-ui, system-ui, sans-serif);
-  color: var(--text-primary, #eaeff0);
-  outline-color: var(--accent, #3ca86e);
-  background-color: var(--surface-0, #070808);
+  color: var(--text-primary, #edf1f0);
+  outline-color: var(--accent, #cfd6d3);
+  background-color: var(--surface-0, #070809);
   box-shadow: none;
 }
 
-/* Crisp pixel square checkbox: matte black + green core + green ring when checked */
 input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
@@ -118,25 +119,29 @@ input[type="checkbox"] {
   height: 15px;
   padding: 0;
   box-sizing: border-box;
-  background: var(--surface-0, #070808);
-  border: 1px solid #353b38;
-  border-radius: var(--r-1, 2px);
+  background: var(--surface-0, #070809);
+  border: 1px solid var(--edge-line-strong, #333a38);
+  border-radius: 4px;
   box-shadow: none;
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    border-color var(--dur-1, 120ms) ease,
-    box-shadow var(--dur-1, 120ms) ease;
+    border-color var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow var(--dur-1, 150ms)
+      var(--ease-swift, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 input[type="checkbox"]:hover:not(:checked) {
-  border-color: #4b5450;
+  border-color: var(--text-faint, #7d8882);
 }
 
 input[type="checkbox"]:checked {
-  background: #090b0a;
-  border-color: var(--accent, #3ca86e);
+  background: rgba(var(--accent-rgb, 207, 214, 211), 0.14);
+  border-color: var(--accent, #cfd6d3);
   box-shadow: var(--accent-ring-subtle);
 }
 
@@ -144,11 +149,18 @@ input[type="checkbox"]:checked::after {
   content: "";
   position: absolute;
   inset: 3px;
-  background: var(--accent, #3ca86e);
-  border-radius: 1px;
+  background: var(--accent, #cfd6d3);
+  border-radius: 2px;
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--text-faint, #7c8680);
+  color: var(--text-faint, #7d8882);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  input[type="checkbox"] {
+    transition: none;
+  }
 }

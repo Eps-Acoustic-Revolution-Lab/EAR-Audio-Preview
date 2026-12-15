@@ -61,12 +61,20 @@ export interface KnobOptions {
 const PLAY_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
 const PAUSE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`;
 
-/** Resolve the theme accent token so knob arcs follow --accent. */
+let cachedAccentThemeId: string | null = null;
+let cachedAccentValue = "";
+
 function resolveAccentColor(): string {
+  const theme = getActiveUiTheme();
+  if (cachedAccentThemeId === theme.id && cachedAccentValue) {
+    return cachedAccentValue;
+  }
   const value = getComputedStyle(document.documentElement)
     .getPropertyValue("--accent")
     .trim();
-  return value || getActiveUiTheme().accent;
+  cachedAccentThemeId = theme.id;
+  cachedAccentValue = value || theme.accent;
+  return cachedAccentValue;
 }
 
 export default class KnobComponent extends Component {

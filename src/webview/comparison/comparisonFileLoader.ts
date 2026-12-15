@@ -290,7 +290,7 @@ export class ComparisonFileLoader {
       this.session.notify("loaded");
       this.status(
         [
-          `${this.session.tracks.length} / ${comparisonTrackLimit} audio files · analysis uses original decoded signals`,
+          `${this.session.tracks.length} / ${comparisonTrackLimit} audio files`,
           ...errors,
         ].join(" · "),
       );

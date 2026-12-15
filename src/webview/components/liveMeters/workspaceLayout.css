@@ -1,0 +1,471 @@
+#mainVisualizer {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.mainVisualizer__vizColumn {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.workspaceChrome {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--edge-line);
+  background: var(--chrome-bg);
+  overflow: hidden;
+}
+
+.workspaceChrome__tabs {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workspacePane__tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+button.workspacePane__tab:hover,
+button.workspacePane__tab:focus {
+  color: var(--text-primary);
+  background: transparent;
+}
+
+.workspacePane__tab--active,
+.workspacePane__tab[aria-selected="true"] {
+  color: var(--accent-strong);
+  background: transparent;
+  border-color: transparent;
+}
+
+.workspaceChrome__meterToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  margin-left: auto;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  text-align: center;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.workspaceChrome__meterToggle:hover {
+  background-color: var(--surface-2);
+  border-color: var(--edge-line);
+  color: var(--text-primary);
+}
+
+.workspaceChrome__meterToggle--on,
+.workspaceChrome__meterToggle--on:hover {
+  color: var(--accent-strong);
+  background-color: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  box-shadow: var(--edge-specular);
+}
+
+.workspaceChrome__meterToggle:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+.workspaceChrome__settingsBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  margin-left: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: center;
+  transition:
+    color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift),
+    background-color var(--dur-1) var(--ease-swift),
+    box-shadow var(--dur-1) var(--ease-swift),
+    transform var(--dur-press) var(--ease-swift);
+}
+
+.workspaceChrome__settingsIcon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.workspaceChrome__settingsBtn:hover {
+  background-color: var(--surface-2);
+  border-color: var(--edge-line);
+  color: var(--text-primary);
+}
+
+.workspaceChrome__settingsBtn[aria-expanded="true"] {
+  background-color: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  box-shadow: var(--edge-specular);
+  color: var(--accent-strong);
+}
+
+.workspaceChrome__settingsBtn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-ring-subtle);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspaceChrome__settingsBtn:active:not(:disabled),
+  .workspaceChrome__meterToggle:active:not(:disabled),
+  .workspacePane__tab:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+#graphDeck {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+  position: relative;
+}
+
+html[data-workspace-pane="liveSpec"] #graphDeck,
+html[data-workspace-pane="edit"] #graphDeck,
+html[data-workspace-pane="loudness"] #graphDeck {
+  flex: 1 1 0;
+}
+
+@keyframes earPaneEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.graphDeck__pane {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: visible;
+  border-top: 1px solid var(--edge-line);
+  background: var(--surface-1);
+  box-shadow: none;
+}
+
+.graphDeck__pane:not([hidden]) {
+  animation: earPaneEnter var(--dur-1) var(--ease-swift);
+}
+
+.graphDeck__pane--stft {
+  min-height: min(52vh, 720px);
+}
+
+.graphDeck__pane--live {
+  flex: 1 1 0;
+  min-height: min(58vh, 820px);
+}
+
+.graphDeck__pane--edit {
+  flex: 1 1 0;
+  min-height: 12rem;
+}
+
+.graphDeck__pane--edit .graphDeck__body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphDeck__pane--edit .graphDeck__graph {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.graphDeck__pane--loudness {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphDeck__pane--loudness .graphDeck__body {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.graphDeck__pane--loudness .graphDeck__graph {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphDeck__pane[hidden] {
+  display: none !important;
+}
+
+.graphDeck__body {
+  flex: 1 1 auto;
+  min-height: min(48vh, 640px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: visible;
+}
+
+.graphDeck__pane--live .graphDeck__body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphDeck__pane--live .graphDeck__graph {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphDeck__pane--live #liveAnalysisInner {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.graphDeck__body--placeholder {
+  flex: 1 1 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  text-align: center;
+}
+
+.graphDeck__graph {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: min(40vh, 560px);
+  min-width: 0;
+  overflow: visible;
+}
+
+#stftGraphMount {
+  overflow: hidden;
+}
+
+.graphDeck__graph[hidden] {
+  display: none !important;
+}
+
+.workspacePane__idle {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  text-align: center;
+  min-height: 8rem;
+}
+
+.workspacePane__idle[hidden] {
+  display: none !important;
+}
+
+.workspacePane__hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.workspacePane__cta {
+  padding: 0.35rem 0.75rem;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  border-radius: var(--r-1);
+  border: 1px solid var(--edge-line);
+  background-color: var(--surface-2);
+  box-shadow: var(--edge-specular);
+  color: var(--text-primary);
+  transition:
+    background-color var(--dur-1) var(--ease-swift),
+    border-color var(--dur-1) var(--ease-swift);
+}
+
+.workspacePane__cta:hover {
+  background-color: var(--surface-3);
+  border-color: var(--edge-line-strong);
+}
+
+.workspacePane__graph {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: visible;
+}
+
+.workspacePane__graph[hidden] {
+  display: none !important;
+}
+
+#waveBand {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+  border-bottom: 1px solid var(--edge-line);
+  padding: 6px 4px 2px;
+  background: var(--surface-0);
+}
+
+.waveBand__channels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.waveBand__resizeHandle {
+  flex: 0 0 6px;
+  margin-top: 2px;
+  cursor: ns-resize;
+  border-radius: var(--r-full);
+  background: transparent;
+  transition: background-color var(--dur-1) var(--ease-swift);
+}
+
+.waveBand__resizeHandle:hover {
+  background-color: rgba(var(--accent-rgb), 0.38);
+}
+
+.waveBand__channel {
+  min-height: 0;
+  border-radius: var(--r-1);
+  overflow: hidden;
+  box-shadow: var(--well-inset);
+  contain: layout style paint;
+}
+
+#liveMetersRight {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-self: stretch;
+  overflow: hidden;
+  width: var(--meter-col-width);
+  min-width: 0;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  background: var(--surface-1);
+  border-left: 1px solid var(--edge-line);
+}
+
+.meterColumnResizeHandle {
+  flex: 0 0 5px;
+  align-self: stretch;
+  cursor: ew-resize;
+  background: transparent;
+  transition: background-color var(--dur-1) var(--ease-swift);
+}
+
+.meterColumnResizeHandle:hover {
+  background-color: rgba(var(--accent-rgb), 0.38);
+}
+
+.meterColumnResizeHandle[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graphDeck__pane:not([hidden]) {
+    animation: none;
+  }
+
+  .workspacePane__tab,
+  .workspaceChrome__meterToggle,
+  .workspaceChrome__settingsBtn,
+  .waveBand__resizeHandle,
+  .meterColumnResizeHandle {
+    transition: none;
+  }
+}

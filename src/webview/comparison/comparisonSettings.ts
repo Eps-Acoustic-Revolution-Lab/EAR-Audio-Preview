@@ -135,21 +135,18 @@ export class ComparisonSettings {
           <div class="settingTab__navGroup">
             <div class="settingTab__navHeading">Workspace</div>
             <button type="button" class="settingTab__navItem" data-compare-nav="stft" aria-current="page">
-              <span class="settingTab__navIndex">01</span>
               <span class="settingTab__navLabel">Spectrogram</span>
             </button>
             <button type="button" class="settingTab__navItem" data-compare-nav="view">
-              <span class="settingTab__navIndex">02</span>
               <span class="settingTab__navLabel">Waveform &amp; Time</span>
             </button>
             <button type="button" class="settingTab__navItem" data-compare-nav="appearance">
-              <span class="settingTab__navIndex">03</span>
               <span class="settingTab__navLabel">Color Theme</span>
             </button>
           </div>
           <div class="settingTab__navFooter">
             <button type="button" class="settingTab__navAllBtn" data-compare-nav="all">
-              :: All Sections
+              All sections
             </button>
           </div>
         </nav>
@@ -262,7 +259,6 @@ export class ComparisonSettings {
                     )
                     .join("")}
                 </div>
-                <span class="themePicker__stageTag">ACTIVE SIGNAL</span>
               </div>
               <div class="themePicker__grid" role="group" aria-label="Color theme">
                 ${themeCards}

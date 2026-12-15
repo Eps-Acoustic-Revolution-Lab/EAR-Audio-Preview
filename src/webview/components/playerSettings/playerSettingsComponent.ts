@@ -57,7 +57,6 @@ export default class PlayerSettingsComponent extends Component {
               </header>
               <div class="panelVisual playerSetting__filterVisual">
                 <canvas class="panelVisual__canvas js-playerSetting-filterCanvas" width="520" height="114" aria-label="Interactive high-pass and low-pass filter response"></canvas>
-                <span class="panelVisual__hint">Drag cutoffs · click HPF/LPF tags</span>
               </div>
               <div class="panelGrid">
                 <div class="panelRow panelRow--compact">
@@ -95,7 +94,6 @@ export default class PlayerSettingsComponent extends Component {
                   <input class="js-playerSetting-hearingProtectionEnabled" type="checkbox">
                 </label>
               </header>
-              <p class="panelCard__sub">Mutes playback when the level meter peak exceeds the ceiling threshold.</p>
               <div class="panelVisual playerSetting__peakVisual">
                 <canvas class="panelVisual__canvas js-playerSetting-peakCanvas" width="520" height="62" aria-label="Interactive hearing protection peak ceiling"></canvas>
               </div>
@@ -113,13 +111,9 @@ export default class PlayerSettingsComponent extends Component {
             <section class="panelCard">
               <header class="panelCard__head">
                 <h4 class="panelCard__title">First-Order Ambisonics Monitor</h4>
-                <span class="playerSetting__badge">4CH MANUAL</span>
+                <span class="playerSetting__badge">4ch</span>
               </header>
-              <p class="panelCard__sub">
-                Four channels are <strong>not</strong> assumed to be ambisonic — choose a
-                program to listen through it. Channel order and normalization describe
-                the file; FuMa is not supported (ACN/SN3D or ACN/N3D only).
-              </p>
+              <p class="panelCard__sub">Manual 4ch routing (not assumed to be ambisonic; FuMa is not supported).</p>
               <div class="playerSetting__foaRoute js-foaMonitorRoute" aria-live="polite"></div>
               <div class="panelGroup__items">
                 <div class="panelRow">
@@ -167,9 +161,6 @@ export default class PlayerSettingsComponent extends Component {
                     <button type="button" class="earEqPill js-foaMonitorRetry" title="Retry the binaural renderer" hidden>Retry binaural</button>
                   </div>
                 </div>
-                <p class="playerSetting__muted js-foaMonitorHint">
-                  Angles only affect Binaural. They are kept (and disabled) in Stereo.
-                </p>
               </div>
             </section>
           </div>
@@ -247,7 +238,9 @@ export default class PlayerSettingsComponent extends Component {
     const retryBtn = panel.querySelector(
       ".js-foaMonitorRetry",
     ) as HTMLButtonElement;
-    const hint = panel.querySelector(".js-foaMonitorHint") as HTMLElement;
+    const hint = panel.querySelector(
+      ".js-foaMonitorHint",
+    ) as HTMLElement | null;
     const routeEl = panel.querySelector(".js-foaMonitorRoute") as HTMLElement;
 
     const sync = (): void => {
@@ -279,9 +272,9 @@ export default class PlayerSettingsComponent extends Component {
       pitchInput.value = String(Math.round(s.pitchDeg));
       yawLabel.textContent = `${Math.round(s.yawDeg)}°`;
       pitchLabel.textContent = `${Math.round(s.pitchDeg)}°`;
-      hint.textContent = poseEnabled
-        ? "Angles apply to the binaural render. Drag to look around; the pose does not affect Stereo."
-        : "Angles only affect Binaural. They are kept (and disabled) in Stereo.";
+      if (hint) {
+        hint.textContent = poseEnabled ? "Binaural head pose active" : "";
+      }
 
       routeEl.textContent = this._foaRouteText(s);
       const route = this._playerService?.foaRoute ?? null;
