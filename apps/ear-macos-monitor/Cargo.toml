@@ -1,0 +1,37 @@
+[package]
+name = "ear-macos-monitor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+cpal = "0.15"
+ebur128 = "0.1"
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.29"
+png = "0.18"
+rtrb = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+ureq = { version = "2", default-features = false, features = ["tls", "json", "gzip"] }
+ear-core = { path = "../../rust/crates/ear-core" }
+ear-dsp = { path = "../../rust/crates/ear-dsp" }
+ear-codecs = { path = "../../rust/crates/ear-codecs" }
+ear-analysis = { path = "../../rust/crates/ear-analysis" }
+ear-spatial = { path = "../../rust/crates/ear-spatial" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

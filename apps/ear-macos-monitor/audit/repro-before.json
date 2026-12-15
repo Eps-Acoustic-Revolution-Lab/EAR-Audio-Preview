@@ -1,0 +1,812 @@
+{
+  "generatedAt": "2026-12-15T11:54:17.682939+00:00",
+  "mode": "baseline",
+  "filter": "ALL",
+  "summary": {
+    "total": 100,
+    "reproduced": 100,
+    "fixed": 0
+  },
+  "results": [
+    {
+      "id": "MAC-001",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "output_err_fn_noop",
+      "observed": "noop_err_callback=true",
+      "expected_fixed": "output stream error callback records atomic error counter/flag"
+    },
+    {
+      "id": "MAC-002",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "input_err_fn_noop",
+      "observed": "noop_err_callback=true",
+      "expected_fixed": "input stream error callback records atomic error counter/flag"
+    },
+    {
+      "id": "MAC-003",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "rt_output_finite_guard",
+      "observed": "guarded=false, nan_escaped_dsp=true",
+      "expected_fixed": "RT output callback sanitizes non-finite samples before DAC write"
+    },
+    {
+      "id": "MAC-004",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "i16_rounding_quantization",
+      "observed": "truncates_toward_zero=true, has_round=false",
+      "expected_fixed": "i16 output conversion uses rounded/dithered conversion instead of truncation"
+    },
+    {
+      "id": "MAC-005",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "i16_mono_mix_order",
+      "observed": "quantizes_before_average=true",
+      "expected_fixed": "mono downmix averages f32 stereo pair before i16 quantization"
+    },
+    {
+      "id": "MAC-006",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "output_sample_formats",
+      "observed": "supports_i32=false, supports_u16_or_f64=false",
+      "expected_fixed": "build_output_stream handles F32, I16, I32, and U16/F64 formats"
+    },
+    {
+      "id": "MAC-007",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "input_sample_formats",
+      "observed": "supports_i32=false, supports_u16_or_f64=false",
+      "expected_fixed": "build_input_stream handles F32, I16, I32, and U16/F64 formats"
+    },
+    {
+      "id": "MAC-008",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "source_toggle_declick_ramp",
+      "observed": "hard_step_toggle=true, has_declick_ramp=false",
+      "expected_fixed": "source/play/passthrough toggles apply short de-click gain ramp"
+    },
+    {
+      "id": "MAC-009",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "atomic_eq_profile_swap",
+      "observed": "non_atomic_27_cmd_push=true, mid_swap_sample=0.7078",
+      "expected_fixed": "apply_eq_profile swaps full EQ profile atomically in one RT command"
+    },
+    {
+      "id": "MAC-010",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "input_sanitize_and_multichannel",
+      "observed": "finite_sanitized=false, multich_routing=false",
+      "expected_fixed": "input callback sanitizes non-finite hardware samples and handles >2ch safely"
+    },
+    {
+      "id": "MAC-011",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "input_output_rate_mismatch_handling",
+      "observed": "handles_input_rate_mismatch=false",
+      "expected_fixed": "live input resamples or reconciles when input SR differs from output SR"
+    },
+    {
+      "id": "MAC-012",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "input_stream_init_error_visibility",
+      "observed": "input_init_err_swallowed_by_ok=true",
+      "expected_fixed": "input stream build failure updates status/error instead of silently returning None"
+    },
+    {
+      "id": "MAC-013",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "select_output_config_fallback",
+      "observed": "missing_fallback_when_config_err=true",
+      "expected_fixed": "software_fallback activates whenever output stream creation fails at any step"
+    },
+    {
+      "id": "MAC-014",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "switch_devices_preserves_dsp",
+      "observed": "restores_dsp_state=false, default_resets_mode=true",
+      "expected_fixed": "switch_devices replays full cached DSP state (mode/bands/HPF/LPF/gain/limiter/EQ)"
+    },
+    {
+      "id": "MAC-015",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "drop_streams_before_reopen",
+      "observed": "drops_old_streams_before_rebuild=false",
+      "expected_fixed": "switch_devices drops existing CoreAudio streams before opening replacement streams"
+    },
+    {
+      "id": "MAC-016",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "select_input_filters_format",
+      "observed": "filters_unsupported_formats=false",
+      "expected_fixed": "select_input_config filters out unsupported SampleFormats before scoring"
+    },
+    {
+      "id": "MAC-017",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "select_output_filters_format",
+      "observed": "filters_unsupported_formats=false",
+      "expected_fixed": "select_output_config filters out unsupported SampleFormats before scoring"
+    },
+    {
+      "id": "MAC-018",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "config_scoring_proximity_and_channels",
+      "observed": "binary_rate_only=true, flat_gt2_channels=true",
+      "expected_fixed": "config selection ranks sample-rate proximity and penalizes excess >2ch counts"
+    },
+    {
+      "id": "MAC-019",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "device_disambiguation_and_loopback_list",
+      "observed": "disambiguates_duplicate_names=false, missed_loopbacks=3",
+      "expected_fixed": "duplicate CoreAudio device names disambiguated and common virtual drivers recognized"
+    },
+    {
+      "id": "MAC-020",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "device_enumeration_redundancy",
+      "observed": "default_in_calls=2, default_out_calls=2, extra_rates=false, enum_ms=337.34, devs=7",
+      "expected_fixed": "inspect_device queries default configs once and covers 8k..384k rates"
+    },
+    {
+      "id": "MAC-021",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "atomic_stereo_pair_ring",
+      "observed": "uses_scalar_f32_ring=true",
+      "expected_fixed": "stereo ring stores (f32, f32) frames atomically to prevent L/R channel swap"
+    },
+    {
+      "id": "MAC-022",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "bulk_ring_push_chunk",
+      "observed": "per_frame_push=true, 500x1024_us=1340.2, pushed=512000",
+      "expected_fixed": "push_interleaved uses rtrb::write_chunk_uninit bulk transfer"
+    },
+    {
+      "id": "MAC-023",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "file_ring_underflow_counter",
+      "observed": "tracks_file_underflow=false",
+      "expected_fixed": "file ring underflow increments atomic counter and exposes xrun telemetry"
+    },
+    {
+      "id": "MAC-024",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "live_input_underflow_telemetry",
+      "observed": "raw_zero_unwrap=true, has_counter=false",
+      "expected_fixed": "live input ring underflow tracks atomic xruns and handles jitter smoothly"
+    },
+    {
+      "id": "MAC-025",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "live_input_overflow_counter",
+      "observed": "silent_push_drop=true, tracks_overflow=false",
+      "expected_fixed": "input callback counts overflow drops via AtomicU64"
+    },
+    {
+      "id": "MAC-026",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "flush_stale_input_on_source_switch",
+      "observed": "drains_input_ring_on_switch=false, simulated_stale_frames=128",
+      "expected_fixed": "switching to LiveInput clears stale pre-buffered input frames"
+    },
+    {
+      "id": "MAC-027",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "telemetry_overflow_counter",
+      "observed": "silent_telemetry_drop=true, tracks_drops=false",
+      "expected_fixed": "RT callback tracks dropped telemetry frames via AtomicU64"
+    },
+    {
+      "id": "MAC-028",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "command_ring_overflow_handling",
+      "observed": "silently_discards_cmd_push_err=true",
+      "expected_fixed": "send_command tracks or queues commands when RT command ring is full"
+    },
+    {
+      "id": "MAC-029",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "background_file_decode_thread",
+      "observed": "has_decode_thread=false, decodes_on_ui_thread=true",
+      "expected_fixed": "local file decode/resample runs on a dedicated worker thread with clean join"
+    },
+    {
+      "id": "MAC-030",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "sample_rate_scaled_telemetry_drain",
+      "observed": "hardcoded_8192_drain_cap=true",
+      "expected_fixed": "telemetry drain budget scales with sample_rate_hz to sustain 192 kHz"
+    },
+    {
+      "id": "MAC-031",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "limiter_gr_atomic_min_latch",
+      "observed": "overwrites_per_callback=true, atomic_latch=false",
+      "expected_fixed": "limiter GR uses atomic min-latch + UI swap-reset so transient hits are never missed"
+    },
+    {
+      "id": "MAC-032",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "software_fallback_dt_and_file_source",
+      "observed": "hardcoded_800_frames=true, ignores_local_file=true",
+      "expected_fixed": "software_fallback paces by elapsed dt * sample_rate and supports LocalFile source"
+    },
+    {
+      "id": "MAC-033",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "refresh_devices_err_and_unplug_detection",
+      "observed": "ignores_enum_err=true, checks_selected_unplug=false",
+      "expected_fixed": "refresh_devices reports enumeration failures and flags unplugged active devices"
+    },
+    {
+      "id": "MAC-034",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "sample_rate_scaled_ring_capacities",
+      "observed": "hardcoded_ring_capacities=true",
+      "expected_fixed": "ring buffer frame capacities scale proportionally with sample_rate_hz"
+    },
+    {
+      "id": "MAC-035",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "crossover_sum_flatness_db",
+      "observed": "max_ripple_db=2.79 at 240 Hz",
+      "expected_fixed": "4-band/5-band crossover sum stays within +/-1.0 dB across 60/240/900 Hz"
+    },
+    {
+      "id": "MAC-036",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "crossover_stale_state_discharge",
+      "observed": "stale_discharge_peak=0.58602",
+      "expected_fixed": "unsoloing/resoloing band does not discharge stale biquad energy (<1e-4)"
+    },
+    {
+      "id": "MAC-037",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "butterworth_edge_stability",
+      "observed": "nan_coeffs=true, panicked_on_low_sr=true",
+      "expected_fixed": "butterworth_hpf/lpf_coeffs never panic and return finite identity on invalid inputs"
+    },
+    {
+      "id": "MAC-038",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "denormal_decay_flush",
+      "observed": "hit_subnormal_f32=true, has_flush_guard=false",
+      "expected_fixed": "IIR filters and smoothers flush subnormals cleanly to 0.0"
+    },
+    {
+      "id": "MAC-039",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "nan_inf_state_poisoning",
+      "observed": "state_permanently_poisoned=true",
+      "expected_fixed": "single NaN/Inf sample is sanitized without poisoning IIR filter states"
+    },
+    {
+      "id": "MAC-040",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "limiter_true_peak_overshoot_dbtp",
+      "observed": "true_peak_dbtp=+2.81 (ceiling=-0.30 dB)",
+      "expected_fixed": "limiter enforces true-peak ceiling <= 0.0 dBTP on hot 12 kHz inter-sample peaks"
+    },
+    {
+      "id": "MAC-041",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "limiter_lookahead_or_smooth_attack",
+      "observed": "has_lookahead_or_attack=false, max_sample_step=0.1462",
+      "expected_fixed": "limiter uses lookahead or smooth attack envelope to prevent hard-clipping kinks"
+    },
+    {
+      "id": "MAC-042",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "limiter_per_sample_log10",
+      "observed": "calls_linear_to_db_per_sample=true, 1s_limiting_us=371.4",
+      "expected_fixed": "process_frame tracks linear min gain and computes log10 once per block/query"
+    },
+    {
+      "id": "MAC-043",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "nan_parameter_silent_mute",
+      "observed": "out_after_nan_gain=0.0000, out_after_nan_ceiling=0.0000",
+      "expected_fixed": "NaN gain/limiter/preamp parameters are rejected without muting audio to 0.0"
+    },
+    {
+      "id": "MAC-044",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "unstable_biquad_pole_guard",
+      "observed": "exploded=true, max_abs=8.39e5",
+      "expected_fixed": "set_eq_band_coeffs rejects non-finite or unstable poles (|a2|>=1 or |a1|>=1+a2)"
+    },
+    {
+      "id": "MAC-045",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "hpf_lpf_sweep_zipper_click",
+      "observed": "single_sample_step_jump=0.0668, guards_nan=false, smooths=false",
+      "expected_fixed": "HPF/LPF frequency sweeps interpolate smoothly without large step clicks (<0.08) and reject NaN"
+    },
+    {
+      "id": "MAC-046",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "eq_preamp_only_and_smoothing",
+      "observed": "out_peak_with_neg12db_preamp=0.5000 (expected ~0.1256)",
+      "expected_fixed": "EQ preamp applies even when band_count == 0 and smooths gain transitions"
+    },
+    {
+      "id": "MAC-047",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "eq_toggle_stale_state_discharge",
+      "observed": "stale_eq_discharge_peak=0.17489",
+      "expected_fixed": "set_eq_enabled(false) resets EQ biquad states so re-enabling produces no pop"
+    },
+    {
+      "id": "MAC-048",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "eq_enabled_band_count_after_disabled",
+      "observed": "loaded_bands=14 (expected 20 enabled bands)",
+      "expected_fixed": "PreparedEqProfile filters enabled bands before taking MAX_EQ_BANDS"
+    },
+    {
+      "id": "MAC-049",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "listen_match_nyquist_upper_bound",
+      "observed": "lm_16k=-2.02 dB, lm_48k=-2.02 dB",
+      "expected_fixed": "compute_listen_match_db clamps upper frequency to sample_rate_hz * 0.45"
+    },
+    {
+      "id": "MAC-050",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "gain_taper_continuity_db",
+      "observed": "jump_at_0.001=36.09 dB, roundtrip_err_at_neg60=36.00 dB",
+      "expected_fixed": "gain taper is continuous without a 36 dB cliff at t=0.001"
+    },
+    {
+      "id": "MAC-051",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "db_linear_floor_symmetry",
+      "observed": "lin(-95.9)=1.60e-5, lin(-96.0)=0.00e0, rt(-100)=-120.0 dB",
+      "expected_fixed": "db_to_linear and linear_to_db share a consistent -120 dB floor"
+    },
+    {
+      "id": "MAC-052",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "process_frame_mask_cache_and_f64_headroom",
+      "observed": "recomputes_mask_per_sample=true, f32_before_limiter=true",
+      "expected_fixed": "MonitorDsp caches effective_band_mask and keeps f64 headroom through limiter"
+    },
+    {
+      "id": "MAC-053",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "pink_noise_rms_calibration_db",
+      "observed": "measured_rms=-32.53 dBFS at target -18.0 dBFS (err=14.53 dB)",
+      "expected_fixed": "PinkNoise RMS calibrates within +/-3.0 dB of configured level_db"
+    },
+    {
+      "id": "MAC-054",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "generator_level_clamp_and_nan",
+      "observed": "peak_at_plus60db=1000.00, stored_nan_level=true",
+      "expected_fixed": "SignalGenerator::new clamps level_db <= 0 dBFS and rejects NaN level_db"
+    },
+    {
+      "id": "MAC-055",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "spectrum_weighting_tilt_lut",
+      "observed": "recomputes_weighting_per_frame=true, 200xK_us=7286.1",
+      "expected_fixed": "MeteringEngine caches 96-band tilt+weighting offset LUT instead of recomputing per ingest"
+    },
+    {
+      "id": "MAC-056",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "hop_gated_fft_scheduling",
+      "observed": "unconditional_fft_every_ingest=true, 300x64f_us=2914.0",
+      "expected_fixed": "FFT executes on a bounded hop schedule rather than every tiny ingest call"
+    },
+    {
+      "id": "MAC-057",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "dc_offset_leak_and_corr_bias",
+      "observed": "corr_anti_phase_plus_dc=+0.966, band0_db=-9.1",
+      "expected_fixed": "DC mean is removed before FFT and correlation so anti-phase AC reads <-0.5"
+    },
+    {
+      "id": "MAC-058",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "metering_nan_ebur128_poisoning",
+      "observed": "lufs_m_after_nan_then_1.2s_sine=-70.00 LUFS",
+      "expected_fixed": "non-finite samples are sanitized before EBU R128 and FFT ingestion"
+    },
+    {
+      "id": "MAC-059",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "goniometer_chronological_order",
+      "observed": "chronological=false, first=0.837, last=0.835",
+      "expected_fixed": "snapshot exports goniometer_points unwrapped from oldest to newest"
+    },
+    {
+      "id": "MAC-060",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "snapshot_heap_clones_per_frame",
+      "observed": "vec_clones_in_snapshot=3, 2000_snapshots_us=317435.3",
+      "expected_fixed": "MeteringEngine provides zero-allocation snapshot_into or fixed-array TelemetrySnapshot"
+    },
+    {
+      "id": "MAC-061",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "drain_scratch_capacity",
+      "observed": "under_allocated_8192_floats=true",
+      "expected_fixed": "drain_scratch pre-allocates >= 16384 floats (or matches max_frames * 2)"
+    },
+    {
+      "id": "MAC-062",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "spectrum_high_freq_tone_droop_db",
+      "observed": "peak_1k=-17.27 dB, peak_12k=-26.08 dB, diff=8.81 dB",
+      "expected_fixed": "equal-amplitude 1 kHz and 12 kHz tones display within 3.0 dB (peak/sum pooling)"
+    },
+    {
+      "id": "MAC-063",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "spectrum_low_bin_collapse_and_overlap",
+      "observed": "overlapping_floor_ceil=true, identical_low_bands_at_192k=22",
+      "expected_fixed": "log spectrum avoids bin overlap and improves low-frequency resolution (larger FFT or interpolation)"
+    },
+    {
+      "id": "MAC-064",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "ballistics_block_size_invariance_db",
+      "observed": "rms_64f=-11.41 dB vs rms_960f=-57.26 dB (diff=45.85 dB)",
+      "expected_fixed": "RMS and correlation smoothing alphas are time-constant invariant without 0.05/0.1 floor clamps"
+    },
+    {
+      "id": "MAC-065",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "peak_hold_dt_clamping_and_rollover",
+      "observed": "clamps_dt=false, hold_after_3s_silence_db=-0.92",
+      "expected_fixed": "ChannelTracker clamps dt_sec and decays peak_hold_db once 2.0s hold expires within a batch"
+    },
+    {
+      "id": "MAC-066",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "loudness_history_multi_hop_ingest",
+      "observed": "history_points_for_1s_batch=1 (expected ~6..10)",
+      "expected_fixed": "1-second batch advances loudness history across all 100ms hops instead of only 1 point"
+    },
+    {
+      "id": "MAC-067",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "metering_sample_rate_validation",
+      "observed": "accepts_sr_0=true, accepts_384k=true, silently_clamps=true",
+      "expected_fixed": "MeteringEngine::new rejects invalid sample_rate_hz (0) instead of silently clamping"
+    },
+    {
+      "id": "MAC-068",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "clear_clips_and_reset_completeness",
+      "observed": "clears_spectrum_hold=false, resets_loudness_counters=false",
+      "expected_fixed": "clear_clips resets spectrum_hold_sec timers and reset_loudness resets stale state"
+    },
+    {
+      "id": "MAC-069",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "chunked_resampler_phase_continuity",
+      "observed": "chunked_frames=2230 vs ref=2229, boundary_err=0.0943, stateful=false",
+      "expected_fixed": "stateful streaming resampler preserves fractional phase across chunks without drift"
+    },
+    {
+      "id": "MAC-070",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "downsample_antialiasing_db",
+      "observed": "30kHz_at_96k_aliased_to_48k_rms=-3.01 dBFS",
+      "expected_fixed": "downsampling attenuates ultrasonic content above dst Nyquist by >= 24 dB"
+    },
+    {
+      "id": "MAC-071",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "upsample_ring_overflow_truncation",
+      "observed": "fixed_2048_check_drops_excess=true, 1024f_44k_to_192k_expands_to=4458f",
+      "expected_fixed": "file pump sizes decode chunks or retains overflow remainder so upsampled frames are never dropped"
+    },
+    {
+      "id": "MAC-072",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "seek_flushes_ring_and_resets_state",
+      "observed": "seek_flushes_stale_ring_and_dsp=false",
+      "expected_fixed": "seek_file_seconds flushes buffered file frames and resets DSP/loudness states"
+    },
+    {
+      "id": "MAC-073",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "open_file_flushes_prev_track",
+      "observed": "open_audio_file_resets_ring_and_r128=false",
+      "expected_fixed": "open_audio_file flushes old file ring and resets DSP/EBU R128 states"
+    },
+    {
+      "id": "MAC-074",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "non_looping_eof_drain_tail",
+      "observed": "stops_immediately_at_decoder_eof=true, drains_buffered_tail=false",
+      "expected_fixed": "non-looping playback lets RT consumer drain remaining file_ring frames before stopping"
+    },
+    {
+      "id": "MAC-075",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "midstream_decode_error_reporting",
+      "observed": "silently_breaks_on_decode_err=true",
+      "expected_fixed": "mid-stream decode error halts playback and reports error to last_status"
+    },
+    {
+      "id": "MAC-076",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "audible_playhead_cursor_accuracy",
+      "observed": "accounts_for_buffered_ring_latency=false",
+      "expected_fixed": "file_position_secs tracks audible played frames instead of read-ahead decoder cursor"
+    },
+    {
+      "id": "MAC-077",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "foa_chunk_scratch_reuse",
+      "observed": "allocates_two_vecs_per_foa_chunk=true",
+      "expected_fixed": "4ch FOA fold-down reuses pre-allocated scratch buffers on LocalAudioFileSource"
+    },
+    {
+      "id": "MAC-078",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "multichannel_downmix_and_foa_opt_in",
+      "observed": "6ch_center_channel_energy_in_stereo=0.0000, foa_configurable=false",
+      "expected_fixed": "5.1/6ch downmix preserves Center/LFE/Surrounds and 4ch FOA decoding is configurable"
+    },
+    {
+      "id": "MAC-079",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "seek_frame_oob_position_clamp",
+      "observed": "position_frames_after_seek_999999=999999 (total=2048)",
+      "expected_fixed": "seek_frame clamps position_frames to actual total_frames instead of storing OOB value"
+    },
+    {
+      "id": "MAC-080",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "test_stream_builders_zero_sr_and_overflow",
+      "observed": "wav_sr_for_0=0, sph_wrote_sr_0=true",
+      "expected_fixed": "WAV/SPHERE builders clamp sample_rate >= 1 and use checked u32 byte-size arithmetic"
+    },
+    {
+      "id": "MAC-081",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "ui_idle_minimized_repaint_throttle",
+      "observed": "unconditional_60fps_repaint=true",
+      "expected_fixed": "update() throttles repaint rate when window is minimized/occluded or paused/idle"
+    },
+    {
+      "id": "MAC-082",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "spectrum_view_clones_and_log_const",
+      "observed": "clones_polyline_vecs=true, recomputes_log_span_per_band=true",
+      "expected_fixed": "spectrum_view avoids cloning polyline Vecs and precomputes log frequency span constant"
+    },
+    {
+      "id": "MAC-083",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "goniometer_polar_trig_and_arc_batching",
+      "observed": "per_point_atan2_sin_cos=true, per_step_arc_line_segments=true",
+      "expected_fixed": "polar scope uses algebraic projection without atan2/sin/cos and batches arcs/dots"
+    },
+    {
+      "id": "MAC-084",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "goniometer_polar_0dbfs_headroom",
+      "observed": "unnormalized_polar_mag_clips_above_neg3dbfs=true",
+      "expected_fixed": "polar dome scales sqrt(l^2+r^2) by FRAC_1_SQRT_2 so 0 dBFS stereo maps to radius=1.0"
+    },
+    {
+      "id": "MAC-085",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "top_bar_per_frame_device_vec_clones",
+      "observed": "clones_device_lists_60fps=true",
+      "expected_fixed": "render_device_selectors caches device labels instead of cloning Vec<String> every frame"
+    },
+    {
+      "id": "MAC-086",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "loudness_view_dup_galley_and_trace_clone",
+      "observed": "duplicate_label_galley_layout=true, clones_trace_vecs=true",
+      "expected_fixed": "loudness_view reuses measured label width once and avoids per-frame trace Vec clones"
+    },
+    {
+      "id": "MAC-087",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "level_meter_static_ticks_and_mesh_batch",
+      "observed": "formats_static_ticks=true, per_cell_rect_filled=true",
+      "expected_fixed": "level_meter uses static tick labels and batches LED cells into a mesh"
+    },
+    {
+      "id": "MAC-088",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "pixel_canvas_mesh_and_dashed_batching",
+      "observed": "per_dash_line_segment=true, copies_scratch_into_new_mesh=true",
+      "expected_fixed": "pixel_canvas builds Mesh directly without extra slice copy and batches dashed strokes"
+    },
+    {
+      "id": "MAC-089",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "dropped_preset_file_size_guard",
+      "observed": "unbounded_read_to_string=true",
+      "expected_fixed": "load_dropped_path enforces max file size before reading dropped .txt/.json presets"
+    },
+    {
+      "id": "MAC-090",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "seek_slider_throttle_and_empty_play_guard",
+      "observed": "seeks_every_drag_frame=true, allows_play_without_file=true",
+      "expected_fixed": "seek slider commits on drag release/throttle and play button guards empty file_info"
+    },
+    {
+      "id": "MAC-091",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "device_switch_rollback_and_eq_err_surface",
+      "observed": "rolls_back_failed_device_select=false, swallows_eq_load_err=true",
+      "expected_fixed": "failed device switch restores UI selection and EQ load errors surface instead of let _ ="
+    },
+    {
+      "id": "MAC-092",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "shortcut_modifier_guard_and_layout_clamp",
+      "observed": "checks_modifiers=false, narrow_width_overflow=true",
+      "expected_fixed": "Num1..6 shortcuts ignore modifier chords and CentralPanel widths sum <= avail_w"
+    },
+    {
+      "id": "MAC-093",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "cli_unknown_flag_and_macos_psn",
+      "observed": "handles_macos_psn=false, rejects_unknown_flags=false",
+      "expected_fixed": "main() ignores macOS -psn_* args and exits non-zero on unknown --flags"
+    },
+    {
+      "id": "MAC-094",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "cli_version_flag_and_extra_arg_check",
+      "observed": "has_version_flag=false, validates_arg_count=false",
+      "expected_fixed": "main() supports --version/-V and rejects unexpected extra CLI arguments"
+    },
+    {
+      "id": "MAC-095",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "bench_rt_multi_rate_and_dsp_isolation",
+      "observed": "sweeps_multiple_rates=false, isolates_generator_from_dsp_timing=false",
+      "expected_fixed": "--bench-rt benchmarks multiple sample rates/buffer sizes and excludes generator from DSP timing"
+    },
+    {
+      "id": "MAC-096",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "bundle_script_plutil_and_codesign_verify",
+      "observed": "swallows_codesign=true, runs_plutil=false, verifies_codesign=false",
+      "expected_fixed": "bundle-macos-app.sh validates Info.plist via plutil -lint and verifies codesign strictly"
+    },
+    {
+      "id": "MAC-097",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "info_plist_macos_hygiene_keys",
+      "observed": "icon=false, category=false, auto_gpu=false, principal=false",
+      "expected_fixed": "Info.plist includes CFBundleIconFile, LSApplicationCategoryType, NSSupportsAutomaticGraphicsSwitching, NSPrincipalClass"
+    },
+    {
+      "id": "MAC-098",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "bundle_dynamic_version_and_audio_extensions",
+      "observed": "hardcoded_version_0_1_0=true, declares_sph_extensions=false",
+      "expected_fixed": "bundle script derives CFBundleShortVersionString from Cargo.toml and declares audio/sph extensions"
+    },
+    {
+      "id": "MAC-099",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "bundle_xattr_and_ds_store_hygiene",
+      "observed": "cleans_xattr=false, cleans_ds_store=false, ds_store_in_tree=true",
+      "expected_fixed": "bundle script strips .DS_Store and extended attributes (xattr -cr) before codesign"
+    },
+    {
+      "id": "MAC-100",
+      "status": "REPRODUCED",
+      "fixed": false,
+      "metric": "release_strip_and_sustained_stream_check",
+      "observed": "release_strip_symbols=false, sustained_stream_selftest=false",
+      "expected_fixed": "Cargo.toml strips release symbols and --self-test verifies sustained streaming without unbounded growth"
+    }
+  ]
+}
