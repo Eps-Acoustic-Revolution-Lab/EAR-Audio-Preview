@@ -24,11 +24,12 @@ ear-core (units, EarError, ScratchArena, ChunkRingBuffer, CancellationToken, Pla
   ├── ear-codecs (header probe, symphonia streaming decoder, SPHERE, Ogg Opus)
   ├── ear-export (chunked gain/peak attenuation, streaming 16/24/32f WAV writer, mixdown/M-S/trim)
   └── ear-spatial (ACN/SN3D FOA rotation & stereo cardioid decode)
+        └── Layer-3 adapters: ear-wasm (cdylib/wasm-bindgen) & ear-engine (EARB stdio sidecar + LRU tile cache)
 ```
 - No upward or cyclic crate dependencies (checked by `cargo run -p ear-xtask -- check-crate-dag rust/crates`).
 
 ### 3. Toolchain & Code Constraints (Zero Exceptions)
-- **Toolchain / MSRV**: Require `rustc >= 1.85` (current default `1.100.1` via `PATH="$HOME/.cargo/bin:$PATH"`) so crates.io transitive dependencies using `edition2024` (e.g. `indexmap`) resolve cleanly, with `edition = "2021"` for workspace crates and targets `aarch64-apple-darwin` + `wasm32-unknown-unknown`.
+- **Toolchain / MSRV Alignment**: Require `rustc >= 1.88` (current default `1.100.1` via `PATH="$HOME/.cargo/bin:$PATH"`) and keep `[workspace.package] rust-version = "1.88"` aligned across all standalone and workspace manifests (`edition = "2021"`, targets `aarch64-apple-darwin` + `wasm32-unknown-unknown`). A stale lower `rust-version` triggers `clippy::incompatible_msrv` on `is_multiple_of` (1.87) / `slice::as_chunks_mut` (1.88), while raising to `1.88` enables `clippy::manual_is_multiple_of` and `clippy::chunks_exact_to_as_chunks`; prune unused workspace/crate dependencies cleanly under Cargo 1.100.
 - **Rustup Rollback Recovery**: If an in-place `rustup update stable` rolls back on missing `share/doc/...` files, never wipe active toolchains mid-build — install side-by-side instead:
   ```bash
   rustup toolchain install <ver> --target wasm32-unknown-unknown --component clippy --component rustfmt
