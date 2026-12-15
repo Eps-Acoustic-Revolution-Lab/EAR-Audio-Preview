@@ -15,12 +15,69 @@ import {
   toNonNegativeInt,
 } from "./rustEngineClient";
 
+const LIVE_WINDOW_MARGIN_SAMPLES = 4;
+
+interface BoundedAudioPayload {
+  left: Float32Array;
+  right?: Float32Array;
+  origin: number;
+}
+
+function boundAudioPayloadForJob(job: AnalysisJob): BoundedAudioPayload {
+  const { left, right, sampleRate, origin } = job.audio;
+  if (
+    job.kind !== "live" ||
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0 ||
+    !Number.isFinite(job.time) ||
+    !Number.isFinite(origin) ||
+    !Number.isFinite(job.options.windowMs)
+  ) {
+    return { left, right, origin };
+  }
+  const count = Math.max(
+    8,
+    Math.min(65536, Math.round((job.options.windowMs * sampleRate) / 1000)),
+  );
+  const endIndex = Math.round((job.time - origin) * sampleRate);
+  const first = endIndex - count;
+  const maxLen = right ? Math.max(left.length, right.length) : left.length;
+  const sliceStart = Math.max(
+    0,
+    Math.min(maxLen, first - LIVE_WINDOW_MARGIN_SAMPLES),
+  );
+  const sliceEnd = Math.max(
+    sliceStart,
+    Math.min(maxLen, endIndex + LIVE_WINDOW_MARGIN_SAMPLES),
+  );
+  if (sliceStart === 0 && sliceEnd >= maxLen) {
+    return { left, right, origin };
+  }
+  const boundedLeft = left.subarray(
+    Math.min(sliceStart, left.length),
+    Math.min(sliceEnd, left.length),
+  );
+  const boundedRight = right
+    ? right.subarray(
+        Math.min(sliceStart, right.length),
+        Math.min(sliceEnd, right.length),
+      )
+    : undefined;
+  const shiftedOrigin = job.time - (endIndex - sliceStart) / sampleRate;
+  return {
+    left: boundedLeft,
+    right: boundedRight,
+    origin: shiftedOrigin,
+  };
+}
+
 async function analyzeComparisonViaRust(
   job: AnalysisJob,
   shouldCancel: () => boolean,
 ): Promise<AnalysisReply | null> {
-  const leftBytes = float32ToLeBytes(job.audio.left);
-  const rightBytes = job.audio.right ? float32ToLeBytes(job.audio.right) : null;
+  const bounded = boundAudioPayloadForJob(job);
+  const leftBytes = float32ToLeBytes(bounded.left);
+  const rightBytes = bounded.right ? float32ToLeBytes(bounded.right) : null;
   const binaryChunks = rightBytes ? [leftBytes, rightBytes] : [leftBytes];
   const meta = buildWireRecord([
     ["op", "compute_comparison_job"],
@@ -33,7 +90,7 @@ async function analyzeComparisonViaRust(
         : null,
     ],
     ["sample_rate", toNonNegativeInt(job.audio.sampleRate)],
-    ["origin", job.audio.origin],
+    ["origin", bounded.origin],
     ["duration", job.audio.duration ?? null],
     ["time", job.time],
     ["end", job.end ?? null],
