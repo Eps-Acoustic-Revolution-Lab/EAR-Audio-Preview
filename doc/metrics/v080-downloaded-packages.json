@@ -3,28 +3,28 @@
   "method": "Actual downloaded pinned VSIX packages; all ZIP entries CRC checked. InstalledArchiveBytes sums every entry uncompressed size. Code/WASM metric includes shipped js/cjs/mjs/wasm files, each gzip level9 separately; excludes source maps, editor RAM, and post-install lazy assets.",
   "rustEngineNativeBinary": {
     "path": "rust/target/release/ear-engine",
-    "bytes": 5264368,
-    "sha256": "41a2ae34060e40d6b9d64ebe0fa51b63834dd26e65086333d6ad5d0b8c9af045",
+    "bytes": 5312224,
+    "sha256": "7facc783bde9d71d8563bde27e785c7d2ae7c1a26da0bdf307a75b86ea8efced",
     "note": "Optional platform-native Rust sidecar binary (not bundled inside the universal VSIX archive)."
   },
   "packages": [
     {
       "id": "Eps-Acoustic-Revolution-Lab.ear-audio-preview",
       "version": "0.8.0",
-      "archiveBytes": 2863056,
-      "archiveSha256": "0297c7e8432276882b429c9423ad00e3a3d9b13b86e214c09940870272db9d9a",
-      "installedArchiveBytes": 8828636,
-      "fileCount": 37,
-      "codeAndWasmBytes": 8418178,
-      "codeAndWasmGzipBytes": 2534046,
+      "archiveBytes": 2532496,
+      "archiveSha256": "14ea696fca43cde274f4bb7798ef0b2403d79bc84c2fefa1ac6e9c9658790803",
+      "installedArchiveBytes": 8035829,
+      "fileCount": 57,
+      "codeAndWasmBytes": 7624586,
+      "codeAndWasmGzipBytes": 2201662,
       "codeAndWasmFiles": [
         {
           "path": "extension/dist/stftWorker.js",
-          "bytes": 192128
+          "bytes": 191196
         },
         {
           "path": "extension/dist/sequenceWorker.js",
-          "bytes": 195771
+          "bytes": 194302
         },
         {
           "path": "extension/dist/loudness.worklet.js",
@@ -32,7 +32,7 @@
         },
         {
           "path": "extension/dist/extension.js",
-          "bytes": 2644370
+          "bytes": 76109
         },
         {
           "path": "extension/dist/essentia-wasm.web.wasm",
@@ -40,7 +40,7 @@
         },
         {
           "path": "extension/dist/comparisonWorker.js",
-          "bytes": 85710
+          "bytes": 22706
         },
         {
           "path": "extension/dist/comparisonLoudnessWorker.js",
@@ -48,31 +48,127 @@
         },
         {
           "path": "extension/dist/comparison.js",
-          "bytes": 1343112
+          "bytes": 858648
         },
         {
           "path": "extension/dist/audioPreview.js",
-          "bytes": 1503782
+          "bytes": 440386
         },
         {
           "path": "extension/dist/aacDecoderWorker.js",
-          "bytes": 124882
+          "bytes": 124054
         },
         {
-          "path": "extension/dist/4062d505493786e728bb.module.wasm",
+          "path": "extension/dist/995.chunk.js",
+          "bytes": 13745
+        },
+        {
+          "path": "extension/dist/994.chunk.js",
+          "bytes": 73018
+        },
+        {
+          "path": "extension/dist/96a0be188633381d2661.module.wasm",
           "bytes": 87519
         },
         {
-          "path": "extension/third-party/aac/ics.js",
-          "bytes": 13325
+          "path": "extension/dist/967.chunk.js",
+          "bytes": 27218
+        },
+        {
+          "path": "extension/dist/877.chunk.js",
+          "bytes": 4130
+        },
+        {
+          "path": "extension/dist/784.chunk.js",
+          "bytes": 5541
+        },
+        {
+          "path": "extension/dist/756.chunk.js",
+          "bytes": 90634
+        },
+        {
+          "path": "extension/dist/721.chunk.js",
+          "bytes": 13893
+        },
+        {
+          "path": "extension/dist/655.chunk.js",
+          "bytes": 40063
+        },
+        {
+          "path": "extension/dist/623.chunk.js",
+          "bytes": 24400
+        },
+        {
+          "path": "extension/dist/601.chunk.js",
+          "bytes": 84889
+        },
+        {
+          "path": "extension/dist/593.chunk.js",
+          "bytes": 68061
+        },
+        {
+          "path": "extension/dist/587.chunk.js",
+          "bytes": 3100
+        },
+        {
+          "path": "extension/dist/585.chunk.js",
+          "bytes": 2480
+        },
+        {
+          "path": "extension/dist/561.chunk.js",
+          "bytes": 18582
+        },
+        {
+          "path": "extension/dist/559.chunk.js",
+          "bytes": 116084
+        },
+        {
+          "path": "extension/dist/460.chunk.js",
+          "bytes": 31234
+        },
+        {
+          "path": "extension/dist/454.chunk.js",
+          "bytes": 70301
+        },
+        {
+          "path": "extension/dist/445.extension.js",
+          "bytes": 106
+        },
+        {
+          "path": "extension/dist/433.extension.js",
+          "bytes": 2547529
+        },
+        {
+          "path": "extension/dist/385.chunk.js",
+          "bytes": 9909
+        },
+        {
+          "path": "extension/dist/317.chunk.js",
+          "bytes": 26254
+        },
+        {
+          "path": "extension/dist/316.chunk.js",
+          "bytes": 24963
+        },
+        {
+          "path": "extension/dist/267.chunk.js",
+          "bytes": 71754
+        },
+        {
+          "path": "extension/dist/121.chunk.js",
+          "bytes": 72610
         },
         {
           "path": "extension/third-party/omnitone/omnitone.min.js",
           "bytes": 46589
         },
         {
+          "path": "extension/third-party/aac/ics.js",
+          "bytes": 13325
+        },
+        {
           "path": "extension/dist/web/extension.js",
-          "bytes": 161590
+          "bytes": 109854
         }
       ]
     },

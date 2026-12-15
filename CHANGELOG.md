@@ -10,7 +10,7 @@
 ### Changed
 
 - **Unified single-file & multi-track comparison experience:** Brought multi-track comparison onto the same matte studio surface hierarchy and dot-matrix instrument language as single-file view, with a higher-resolution Sound Field goniometer and smoother idle playback behavior.
-- **Faster offline file loading and export:** Reduced memory spikes and overhead during audio loading, SPHERE/Ogg Opus decoding, EBU R128 loudness profiling, and WAV export.
+- **Faster file opening, lower editor memory, and leaner export:** Significantly cut single-file open-to-ready latency (**222.6 ms** cold first open, **86.7–87.4 ms** for 3–5 s files, **153.6 ms** for 60 s stereo spectrograms) and reduced webview V8 heap to **~2.3 MiB** (~8× lower), alongside memory and throughput improvements in SPHERE/Ogg Opus decoding, EBU R128 loudness profiling, and WAV export.
 
 ### Fixed
 
@@ -20,6 +20,7 @@
 ### Engineering & Internal
 
 - **11-crate Rust workspace (`rust/crates/*`), `ear-wasm`, and binary `EARB` stdio sidecar:** Pure-Rust (`#![forbid(unsafe_code)]`) chunked streaming DSP covering STFT/Mel (`ear-stft`), F0/onset/harmonic/loudness/alignment (`ear-analysis`), multi-format decoding (`ear-codecs`), WAV export (`ear-export`), FOA spatial (`ear-spatial`), and binary `EARB` IPC (`ear-protocol`, `ear-engine`). Switched `stftHost.ts`, `sequenceFeatureHost.ts`, and `comparisonAnalysisHost.ts` onto binary `EARB` stdio pipes with bounded live-window slicing and automatic Essentia fallback on `vscode.dev` (webworker) or when `EAR_ENGINE_DISABLE=1`.
+- **Open-to-ready loading pipeline optimization (`perf/load-ready-optimization`):** Added parallel Rust file-path STFT (`stft_file` overlapping with webview mount), a fused `PcmWavFastDecoder` combining PCM WAV decode with waveform overview extraction, direct binary `asWebviewUri` audio fetching bypassing base64 `postMessage` serialization, webpack lazy chunk splitting for non-initial panes/overlays (shrinking `audioPreview.js` from `1.50 MB` → `430 KiB` and universal VSIX from `2.73 MiB` → `2.42 MiB`), flat `Float32Array` STFT wire/texture transfer (cutting post-GC webview V8 heap from `18.87 MiB` → `2.30 MiB`), and a direct native WebGL2 spectrogram renderer replacing `twgl.js`.
 - **End-to-end Rust backend benchmark & stability verification ([`bench/rustBackendReport.json`](bench/rustBackendReport.json), [`bench/RUST_BACKEND_BENCHMARK.md`](bench/RUST_BACKEND_BENCHMARK.md)):** Measured on `darwin/arm64` (Node `v24.9.0`) against legacy Essentia/TS (`EAR_ENGINE_DISABLE=1`):
   - Comparison STFT tile: **81.82×** (`10s`: `252.83 → 3.09 ms`) and **113.42×** (`30s`: `740.62 → 6.53 ms`)
   - Sequence + Harmonic (Chroma & Melody): **43.82–45.66×** (`60s`: `5,341.15 → 117.08 ms`)

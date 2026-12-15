@@ -108,7 +108,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <!-- release:zh:start -->
 ## v0.8.0 更新
 
-- **原生 Rust 离线分析引擎（最高提速 113×，长音频恒定低内存）。** 打开长音频、并行对比多条音轨，以及计算 STFT 时频谱图、基频（$F_0$）、起音点与谐波时间线的响应速度大幅提升——实测多轨对比 STFT 提速高达 **113×**，谐波分析提速 **45×**，3 分钟时频谱图提速 **40×**；处理 5 分钟音频时工作内存稳定在约 **5.5 MB**（对比旧版 277 MB 降低约 **49×**），并在 VS Code 网页端自动兼容回退。
+- **原生 Rust 离线分析引擎与极速开文件体验（最高提速 113×，超低内存占用）。** 打开音频文件、并行对比多条音轨，以及计算 STFT 时频谱图、基频（$F_0$）、起音点与谐波时间线的响应速度大幅提升——实测多轨对比 STFT 提速高达 **113×**，谐波分析提速 **45×**，3 分钟时频谱图提速 **40×**；常规单文件打开仅约 **87 ms**（60 秒立体声频谱图约 **154 ms**，界面堆内存仅约 **2.3 MiB**），处理 5 分钟音频时工作内存稳定在约 **5.5 MB**（对比旧版 277 MB 降低约 **49×**），并在 VS Code 网页端自动兼容回退。
 - **全新独立原生 macOS 监听应用（`EAR Monitor.app`）。** 无需打开 VS Code，即可在 macOS 上随时监听音频——支持通过 CoreAudio 与 BlackHole 实时采集系统、DAW 或浏览器声音，也支持外接声卡、本地音频文件播放及校准测试信号。完整内置 60 Hz 实时仪表套件（频谱、立体声场、相位相关性、EBU R128 响度、通道监控与五段分频）、AutoEq 耳机频响校准（`Cmd+Shift+E`）以及原生设置面板（`Cmd+,`），全链路实时回调仅占不到 **0.5%** 的音频预算。
 <!-- release:zh:end -->
 
@@ -156,7 +156,7 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 
 > *说明：以上数据在 Apple Silicon（`macOS / arm64`）上实测，实际倍率随硬件与音频时长略有差异；频谱结果与旧版误差在 `< 0.03 dB` 以内，后台分析进程异常退出时可自动恢复。完整测试方法与原始数据见下方性能测试报告。*
 >
-> **跨插件实测对比（v0.8.0）：** 在 3 秒至 60 秒等参数 STFT 时频谱图负载（48 kHz、FFT 1024、hop 80）下，EAR v0.8.0 的 Rust 引擎较原版 `audio-preview 2.6.0` 快 **7.38×–14.25×**（含冷启动快 **4.50×–10.12×**），且无尾端无效帧。在 6 款音频扩展的 VS Code 实机工作流测试中，EAR v0.8.0（Rust）打开 60 秒立体声频谱图较 `audio-preview 2.6.0` 快 **6.53×**（**209.8 ms** 对比 **1,369.7 ms**），较旧版 WASM 引擎快 **2.27×**（**476.3 ms**），同时保持流畅播放（帧间隔 p95 **10.0 ms**）——完整六款插件实测、包体积与口径说明详见[详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)。
+> **跨插件实测对比（v0.8.0）：** 在 3 秒至 60 秒等参数 STFT 时频谱图负载（48 kHz、FFT 1024、hop 80）下，EAR v0.8.0 的 Rust 引擎较原版 `audio-preview 2.6.0` 快 **8.07×–13.80×**（含冷启动快 **4.38×–9.77×**），且无尾端无效帧。在 6 款音频扩展的 VS Code 实机工作流测试中，EAR v0.8.0（Rust）首次打开仅需 **222.6 ms**（较 `audio-preview 2.6.0` 快 **3.08×**），打开 60 秒立体声频谱图仅需 **153.6 ms**——较 `audio-preview 2.6.0`（**1,369.7 ms**）快 **8.92×**、较旧版 WASM 引擎（**412.9 ms**）快 **2.69×**——同时保持流畅播放（帧间隔 p95 **9.3 ms**）与轻量内存占用（V8 堆 **2.30 MiB**）。完整六款插件实测、包体积与口径说明详见[详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)。
 
 📊 [完整 Rust 后端性能测试报告](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/RUST_BACKEND_BENCHMARK.md) · 🔬 [与 6 款音频插件的详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)
 
