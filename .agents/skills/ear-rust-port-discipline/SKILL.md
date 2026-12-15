@@ -53,9 +53,12 @@ Every ported module MUST ship automated tests against analytical reference signa
 | WAV 16/24/32f Export | Reference RIFF header + PCM bytes | Bit-exact |
 | FOA Rotation & Cardioid Matrix | `src/webview/utils/foaMath.ts` | `<= 1e-6` |
 
-### Known Legacy TS Parity Nuances
+### Known Legacy TS & Codec Parity Nuances
 - **IEC 61672 A-weighting pole precision**: `src/shared/aWeighting.ts` uses rounded poles (`20.6/107.7/737.9/12194` + `+2.0 dB`), whereas `src/webview/utils/frequencyWeightedRms.ts` uses exact IEC 61672-1 poles (`20.598997/107.65265/737.86223/12194.217` normalized at 1 kHz, differing by `0.0023 dB` at 100 Hz). Rust exposes both exact (`a_weighting_db`) and approximate (`a_weighting_approx_db`); parity tests targeting `<= 1e-6 dB` must explicitly declare which formula they compare against.
 - **Modified Akima tiny knot sets (`n == 2` / `n == 3`)**: `src/webview/utils/modifiedAkima.ts` reads `mExt[3]`/`mExt[4]` before `mExt[n+1]` is populated; handle `n == 2` linearly and compute `m_ext[1]` before `m_ext[0]` in Rust to avoid distorted boundary slopes.
+- **JS `Math.round` vs Rust `f64::round` WAV quantization**: JS `Math.round(x)` rounds half toward `+Infinity` (`(x + 0.5).floor()`), whereas Rust `f64::round()` rounds half away from zero; use `(scaled + 0.5).floor()` for bit-exact parity with `src/webview/encoder.ts` on 8-bit/24-bit WAV output.
+- **Symphonia M4A/AAC metadata priming**: `CodecParameters.channels` / `sample_rate` can be `None` on real FFmpeg M4A/ADTS AAC streams (`src/__fixtures__/codec-compatibility/reference-stereo-48000.m4a`) until packet 0 is decoded. Check `channel_layout` and decode at most one priming packet (buffering its PCM frames for subsequent reads) instead of failing or decoding the whole file.
+- **Symphonia packet-boundary accurate seek**: `FormatReader::seek(SeekMode::Accurate, ...)` lands on the preceding packet (`SeekedTo { actual_ts <= required_ts }`). After `decoder.reset()`, discard `required_ts.saturating_sub(actual_ts)` decoded frames for sample-accurate streaming seek.
 
 ## Verification Gate Checklist
 
