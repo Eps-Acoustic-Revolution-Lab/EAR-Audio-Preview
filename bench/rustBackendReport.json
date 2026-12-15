@@ -1,0 +1,421 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-15T10:15:23.771Z",
+    "nodeVersion": "v24.9.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "hostCommit": "a2064d5",
+    "engineCommit": "89fc5e1",
+    "engineBin": "ear-engine"
+  },
+  "speed": {
+    "rust": {
+      "mode": "rust",
+      "coldStart": {
+        "coldStartMs": 6.16,
+        "nodeRssMb": 206.34,
+        "childRssMb": 9.48,
+        "pid": 94500
+      },
+      "cases": {
+        "stft_5s": {
+          "meanMs": 2.64,
+          "medianMs": 2.64,
+          "p95Ms": 2.99,
+          "allocKb": 102,
+          "nodeRssMb": 217.52,
+          "childRssMb": 13.34,
+          "iters": 5
+        },
+        "stft_30s": {
+          "meanMs": 11.52,
+          "medianMs": 11.4,
+          "p95Ms": 13.72,
+          "allocKb": 280.9,
+          "nodeRssMb": 255.33,
+          "childRssMb": 48.34,
+          "iters": 5
+        },
+        "stft_60s": {
+          "meanMs": 24.7,
+          "medianMs": 26.14,
+          "p95Ms": 26.74,
+          "allocKb": 531.2,
+          "nodeRssMb": 332.48,
+          "childRssMb": 92.42,
+          "iters": 3
+        },
+        "stft_180s": {
+          "meanMs": 63.67,
+          "medianMs": 66.92,
+          "p95Ms": 67.31,
+          "allocKb": 1153.3,
+          "nodeRssMb": 574.58,
+          "childRssMb": 290.36,
+          "iters": 3
+        },
+        "seq_5s": {
+          "meanMs": 3.85,
+          "medianMs": 3.71,
+          "p95Ms": 4.6,
+          "allocKb": 33.1,
+          "nodeRssMb": 574.58,
+          "childRssMb": 292.7,
+          "iters": 5
+        },
+        "seq_30s": {
+          "meanMs": 16.88,
+          "medianMs": 16.55,
+          "p95Ms": 17.63,
+          "allocKb": 38,
+          "nodeRssMb": 574.66,
+          "childRssMb": 292.77,
+          "iters": 3
+        },
+        "seq_60s": {
+          "meanMs": 31.26,
+          "medianMs": 31.34,
+          "p95Ms": 31.52,
+          "allocKb": 42,
+          "nodeRssMb": 574.77,
+          "childRssMb": 292.86,
+          "iters": 3
+        },
+        "seq_harm_5s": {
+          "meanMs": 10.73,
+          "medianMs": 10.71,
+          "p95Ms": 10.87,
+          "allocKb": 38.1,
+          "nodeRssMb": 574.83,
+          "childRssMb": 293.3,
+          "iters": 3
+        },
+        "seq_harm_30s": {
+          "meanMs": 59.03,
+          "medianMs": 58.99,
+          "p95Ms": 59.07,
+          "allocKb": 46.4,
+          "nodeRssMb": 574.84,
+          "childRssMb": 293.34,
+          "iters": 2
+        },
+        "seq_harm_60s": {
+          "meanMs": 117.08,
+          "medianMs": 116.37,
+          "p95Ms": 117.8,
+          "allocKb": 52.5,
+          "nodeRssMb": 574.84,
+          "childRssMb": 293.41,
+          "iters": 2
+        },
+        "cmp_live_10s": {
+          "meanMs": 0.42,
+          "medianMs": 0.4,
+          "p95Ms": 0.48,
+          "allocKb": 50.1,
+          "nodeRssMb": 574.91,
+          "childRssMb": 293.64,
+          "iters": 10
+        },
+        "cmp_stft_10s": {
+          "meanMs": 3.09,
+          "medianMs": 3.06,
+          "p95Ms": 3.24,
+          "allocKb": 47.9,
+          "nodeRssMb": 574.91,
+          "childRssMb": 294.58,
+          "iters": 5
+        },
+        "cmp_live_30s": {
+          "meanMs": 0.37,
+          "medianMs": 0.33,
+          "p95Ms": 0.47,
+          "allocKb": 42.8,
+          "nodeRssMb": 574.91,
+          "childRssMb": 294.59,
+          "iters": 10
+        },
+        "cmp_stft_30s": {
+          "meanMs": 6.53,
+          "medianMs": 6.53,
+          "p95Ms": 6.58,
+          "allocKb": 55.8,
+          "nodeRssMb": 574.91,
+          "childRssMb": 294.63,
+          "iters": 3
+        }
+      }
+    },
+    "legacy": {
+      "mode": "legacy",
+      "coldStart": {
+        "coldStartMs": 133.05,
+        "nodeRssMb": 226.48,
+        "childRssMb": 0,
+        "pid": null
+      },
+      "cases": {
+        "stft_5s": {
+          "meanMs": 79.84,
+          "medianMs": 79.21,
+          "p95Ms": 85.29,
+          "allocKb": 13618.5,
+          "nodeRssMb": 231.55,
+          "childRssMb": 0,
+          "iters": 5
+        },
+        "stft_30s": {
+          "meanMs": 444.69,
+          "medianMs": 445.51,
+          "p95Ms": 455.63,
+          "allocKb": 14714.3,
+          "nodeRssMb": 288.88,
+          "childRssMb": 0,
+          "iters": 5
+        },
+        "stft_60s": {
+          "meanMs": 844.62,
+          "medianMs": 839.79,
+          "p95Ms": 855.09,
+          "allocKb": 6542.8,
+          "nodeRssMb": 375.63,
+          "childRssMb": 0,
+          "iters": 3
+        },
+        "stft_180s": {
+          "meanMs": 2581.33,
+          "medianMs": 2574.26,
+          "p95Ms": 2600.86,
+          "allocKb": 14394.5,
+          "nodeRssMb": 524.66,
+          "childRssMb": 0,
+          "iters": 3
+        },
+        "seq_5s": {
+          "meanMs": 84.37,
+          "medianMs": 83.68,
+          "p95Ms": 87.78,
+          "allocKb": 23763.9,
+          "nodeRssMb": 526.28,
+          "childRssMb": 0,
+          "iters": 5
+        },
+        "seq_30s": {
+          "meanMs": 490.2,
+          "medianMs": 489.66,
+          "p95Ms": 496.88,
+          "allocKb": 11275.4,
+          "nodeRssMb": 529.33,
+          "childRssMb": 0,
+          "iters": 3
+        },
+        "seq_60s": {
+          "meanMs": 995.7,
+          "medianMs": 992.57,
+          "p95Ms": 1002.34,
+          "allocKb": 44775.1,
+          "nodeRssMb": 529.69,
+          "childRssMb": 0,
+          "iters": 3
+        },
+        "seq_harm_5s": {
+          "meanMs": 470.24,
+          "medianMs": 470.88,
+          "p95Ms": 472.28,
+          "allocKb": 3148.4,
+          "nodeRssMb": 533.67,
+          "childRssMb": 0,
+          "iters": 3
+        },
+        "seq_harm_30s": {
+          "meanMs": 2695.13,
+          "medianMs": 2683.53,
+          "p95Ms": 2706.73,
+          "allocKb": 46460.4,
+          "nodeRssMb": 485.5,
+          "childRssMb": 0,
+          "iters": 2
+        },
+        "seq_harm_60s": {
+          "meanMs": 5341.15,
+          "medianMs": 5329.47,
+          "p95Ms": 5352.83,
+          "allocKb": 6722.1,
+          "nodeRssMb": 375.86,
+          "childRssMb": 0,
+          "iters": 2
+        },
+        "cmp_live_10s": {
+          "meanMs": 0.97,
+          "medianMs": 0.94,
+          "p95Ms": 1.2,
+          "allocKb": 1430.9,
+          "nodeRssMb": 376.05,
+          "childRssMb": 0,
+          "iters": 10
+        },
+        "cmp_stft_10s": {
+          "meanMs": 252.83,
+          "medianMs": 251.96,
+          "p95Ms": 255.41,
+          "allocKb": 29223.7,
+          "nodeRssMb": 384.08,
+          "childRssMb": 0,
+          "iters": 5
+        },
+        "cmp_live_30s": {
+          "meanMs": 0.83,
+          "medianMs": 0.84,
+          "p95Ms": 1.14,
+          "allocKb": 1536.7,
+          "nodeRssMb": 384.08,
+          "childRssMb": 0,
+          "iters": 10
+        },
+        "cmp_stft_30s": {
+          "meanMs": 740.62,
+          "medianMs": 741.09,
+          "p95Ms": 743.43,
+          "allocKb": 30632.3,
+          "nodeRssMb": 386.41,
+          "childRssMb": 0,
+          "iters": 3
+        }
+      }
+    }
+  },
+  "parity": {
+    "fixtureName": "reference-stereo-48000-12s.ogg",
+    "stft": {
+      "multiSine": {
+        "frameCountExact": true,
+        "binCountExact": true,
+        "rustShape": [
+          188,
+          1024
+        ],
+        "legacyShape": [
+          188,
+          1024
+        ],
+        "activeBins": 10499,
+        "maxAbsDbDiff": 0.0022,
+        "medianAbsDbDiff": 0,
+        "p95AbsDbDiff": 0.00014
+      },
+      "realFixture": {
+        "frameCountExact": true,
+        "binCountExact": true,
+        "rustShape": [
+          188,
+          2048
+        ],
+        "legacyShape": [
+          188,
+          2048
+        ],
+        "activeBins": 13323,
+        "maxAbsDbDiff": 0.00169,
+        "medianAbsDbDiff": 0.00001,
+        "p95AbsDbDiff": 0.00017
+      }
+    },
+    "sequenceF0": {
+      "multiSine220Hz": {
+        "frames": 123,
+        "voicedAgreementPct": 100,
+        "medianRelErrVsEssentiaPct": 0.1136,
+        "medianRelErrVsTruthRustPct": 0.0015,
+        "medianRelErrVsTruthEssentiaPct": 0.1152
+      },
+      "realFixture440Hz": {
+        "frames": 248,
+        "voicedAgreementPct": 100,
+        "medianRelErrVsEssentiaPct": 0.1012,
+        "medianRelErrVsTruthRustPct": 0.0127,
+        "medianRelErrVsTruthEssentiaPct": 0.1052
+      }
+    },
+    "onset": {
+      "rustMedianPeakErrMs": 2.67,
+      "legacyMedianPeakErrMs": 2.67,
+      "correlationVsEssentia": 1
+    },
+    "harmonic": {
+      "chordChroma": {
+        "frames": 60,
+        "topBinAccPct": 98.33,
+        "medianCosineSim": 1
+      },
+      "fixtureChroma": {
+        "frames": 80,
+        "topBinAccPct": 100,
+        "medianCosineSim": 1
+      },
+      "stepMelody220To440": {
+        "rust": {
+          "evalFrames": 524,
+          "accWithin3Pct": 100,
+          "medianRelErrPct": 0.1887
+        },
+        "legacy": {
+          "evalFrames": 524,
+          "accWithin3Pct": 50,
+          "medianRelErrPct": 0.0012
+        }
+      }
+    },
+    "comparison": {
+      "liveFrame": {
+        "activeBins": 42,
+        "maxAbsDbDiff": 0.0064,
+        "medianAbsDbDiff": 0.00002,
+        "p95AbsDbDiff": 0.00278
+      },
+      "stftTile": {
+        "activeBins": 2872,
+        "maxAbsDbDiff": 0.02408,
+        "medianAbsDbDiff": 0.00006,
+        "p95AbsDbDiff": 0.00397
+      }
+    }
+  },
+  "stability": {
+    "endurance": {
+      "requests": 100,
+      "errors": 0,
+      "samePid": true,
+      "nodeRssReq10Mb": 160.8,
+      "nodeRssReq100Mb": 179.72,
+      "nodeRssGrowthMb": 18.92,
+      "childRssReq10Mb": 6.95,
+      "childRssReq100Mb": 7.67,
+      "childRssGrowthMb": 0.72
+    },
+    "cancelStorm": {
+      "fired": 20,
+      "cancelRequested": 15,
+      "cancelledOrNull": 15,
+      "finalRequestAccurate": true,
+      "sidecarAlive": true
+    },
+    "fuzzing": {
+      "outcomes": {
+        "empty": "ok_94x1024",
+        "one_sample": "ok_94x1024",
+        "all_zeros": "ok_94x1024",
+        "nan_inf": "handled_null",
+        "invalid_sr_0": "handled_null"
+      },
+      "samePidAfterFuzz": true,
+      "subsequentValidOk": true
+    },
+    "crashRecovery": {
+      "pidBeforeKill": 96583,
+      "pidAfterKill": 96616,
+      "respawnedNewPid": true,
+      "postRecoveryAccurate": true,
+      "maxAbsDbDiffVsPreCrash": 0
+    }
+  }
+}
