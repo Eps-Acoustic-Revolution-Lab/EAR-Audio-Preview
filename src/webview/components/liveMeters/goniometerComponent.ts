@@ -43,24 +43,36 @@ const alphaMin = 0.02;
 const maxBufferPoints = 2048 * 12;
 const maxCanvasPx = 4096;
 const minCanvasCss = 24;
-const polarBinCount = 120;
-const scatterSampleStride = 10;
-const polarSampleStride = 5;
+const polarBinCount = 180;
+const scatterSampleStride = 4;
+const polarSampleStride = 2;
 const scatterUnitRadius = 0.92;
 const scatterPointAlpha = 0.65;
 const scatterDrawAlpha = 0.78;
 const polarSampleDrawAlpha = 0.86;
 /** Dot-matrix lattice resolution for Polar Sample / Polar Level upper semicircle. */
-const semiGridCols = 56;
-const semiGridRows = 28;
+const semiGridCols = 100;
+const semiGridRows = 50;
 const semiGridSize = semiGridCols * semiGridRows;
 /** Dot-matrix lattice resolution for Lissajous full circle. */
-const circleGridDim = 52;
+const circleGridDim = 96;
 const circleGridSize = circleGridDim * circleGridDim;
+const cellFillRatio = 0.64;
+const backdropDotRatio = 0.5;
+const polarLevelCrestBand = 0.045;
 /** Extra label size (pt-equivalent, scaled by dpr) for semicircle sound-field grid. */
 const soundFieldLabelPtBoost = 3;
 /** Polar Level: no neighbor spread (avoids pre-ballistics smear). */
 const polarLevelNeighborMix = 0;
+
+function resolveHitColor(hitColors: readonly string[]): string {
+  if (hitColors.length === 1) {
+    return hitColors[0];
+  }
+  return hitColors.length === 2
+    ? computePairOverlapHex(hitColors[0], hitColors[1])
+    : computeOverlapHex(hitColors);
+}
 
 function drawPixelCell(
   ctx: CanvasRenderingContext2D,
@@ -68,8 +80,50 @@ function drawPixelCell(
   y: number,
   sz: number,
 ): void {
-  const s = Math.max(1, Math.round(sz));
-  ctx.fillRect(Math.round(x), Math.round(y), s, s);
+  if (sz >= 1.5 && typeof ctx.roundRect === "function") {
+    ctx.beginPath();
+    ctx.roundRect(x, y, sz, sz, Math.min(sz * 0.3, 1.8));
+    ctx.fill();
+    return;
+  }
+  ctx.fillRect(x, y, sz, sz);
+}
+
+function paintDotBackdrop(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  smallPx: number,
+  dotGridStyle: string,
+  isCircle: boolean,
+): void {
+  const half = smallPx * 0.5;
+  const rows = isCircle ? circleGridDim : semiGridRows;
+  const cols = isCircle ? circleGridDim : semiGridCols;
+  const useRound = smallPx >= 1.5 && typeof ctx.roundRect === "function";
+  const r = Math.min(smallPx * 0.3, 1.8);
+  ctx.fillStyle = dotGridStyle;
+  ctx.beginPath();
+  for (let row = 0; row < rows; row++) {
+    const uy = isCircle
+      ? 1 - ((row + 0.5) / circleGridDim) * 2
+      : 1 - (row + 0.5) / semiGridRows;
+    const py = cy - uy * radius - half;
+    for (let col = 0; col < cols; col++) {
+      const ux = ((col + 0.5) / cols) * 2 - 1;
+      if (ux * ux + uy * uy > 1.0) {
+        continue;
+      }
+      const px = cx + ux * radius - half;
+      if (useRound) {
+        ctx.roundRect(px, py, smallPx, smallPx, r);
+      } else {
+        ctx.rect(px, py, smallPx, smallPx);
+      }
+    }
+  }
+  ctx.fill();
 }
 
 interface LissajousPoint {
@@ -109,6 +163,9 @@ export default class GoniometerComponent extends Component {
   private _polarSamplePeak: Float32Array = new Float32Array(polarBinCount);
   private _polarDisplayScale = 0;
   private _traceColor: string | null = null;
+  private _backdropCanvas: HTMLCanvasElement | null = null;
+  private _backdropKey = "";
+  private _hitColors: string[] = [];
   private _comparisonTraces = new Map<
     string,
     {
@@ -317,8 +374,7 @@ export default class GoniometerComponent extends Component {
       grid[i] = next < 0.015 ? 0 : next;
     }
 
-    const deposit = 0.42;
-    const neighborDeposit = 0.11;
+    const deposit = 0.34;
     for (let i = 0; i < fftSize; i += polarSampleStride) {
       const left = this._mixL[i];
       const right = this._mixR[i];
@@ -331,7 +387,10 @@ export default class GoniometerComponent extends Component {
       if (smoothMag < 1e-9) {
         continue;
       }
-      const r = polarSampleDisplayRadius(smoothMag, gamma);
+      const r = polarSampleDisplayRadius(
+        Math.min(mag, smoothMag * 1.45),
+        gamma,
+      );
       const ux = r * Math.cos(theta);
       const uy = r * Math.sin(theta);
       if (uy < -0.02) {
@@ -350,24 +409,6 @@ export default class GoniometerComponent extends Component {
       );
       const idx = row * semiGridCols + col;
       grid[idx] = Math.min(1, grid[idx] + deposit);
-      if (col > 0) {
-        grid[idx - 1] = Math.min(1, grid[idx - 1] + neighborDeposit);
-      }
-      if (col + 1 < semiGridCols) {
-        grid[idx + 1] = Math.min(1, grid[idx + 1] + neighborDeposit);
-      }
-      if (row > 0) {
-        grid[idx - semiGridCols] = Math.min(
-          1,
-          grid[idx - semiGridCols] + neighborDeposit,
-        );
-      }
-      if (row + 1 < semiGridRows) {
-        grid[idx + semiGridCols] = Math.min(
-          1,
-          grid[idx + semiGridCols] + neighborDeposit,
-        );
-      }
     }
   }
 
@@ -622,7 +663,6 @@ export default class GoniometerComponent extends Component {
     x: number,
     y: number,
     dpr: number,
-    color: string,
   ): void {
     const theme = getOscilloscopeTheme();
     const metrics = ctx.measureText(text);
@@ -644,7 +684,7 @@ export default class GoniometerComponent extends Component {
     }
     ctx.fillStyle = theme.canvasBg;
     ctx.fillRect(left, top, tw + padX * 2, fh + padY * 2);
-    ctx.fillStyle = color;
+    ctx.fillStyle = theme.axisText;
     ctx.fillText(text, x, y);
   }
 
@@ -690,14 +730,7 @@ export default class GoniometerComponent extends Component {
     ctx.font = font;
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    this._drawLabelPlate(
-      ctx,
-      "M",
-      cx,
-      cy - radius - 3 * dpr,
-      dpr,
-      theme.axisText,
-    );
+    this._drawLabelPlate(ctx, "M", cx, cy - radius - 3 * dpr, dpr);
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
     this._drawLabelPlate(
@@ -706,7 +739,6 @@ export default class GoniometerComponent extends Component {
       cx - radius * 0.78 - 4 * dpr,
       cy - radius * 0.78,
       dpr,
-      theme.axisText,
     );
     ctx.textAlign = "left";
     this._drawLabelPlate(
@@ -715,26 +747,11 @@ export default class GoniometerComponent extends Component {
       cx + radius * 0.78 + 4 * dpr,
       cy - radius * 0.78,
       dpr,
-      theme.axisText,
     );
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    this._drawLabelPlate(
-      ctx,
-      "−S",
-      cx - radius - 2 * dpr,
-      cy + 4 * dpr,
-      dpr,
-      theme.axisText,
-    );
-    this._drawLabelPlate(
-      ctx,
-      "+S",
-      cx + radius + 2 * dpr,
-      cy + 4 * dpr,
-      dpr,
-      theme.axisText,
-    );
+    this._drawLabelPlate(ctx, "−S", cx - radius - 2 * dpr, cy + 4 * dpr, dpr);
+    this._drawLabelPlate(ctx, "+S", cx + radius + 2 * dpr, cy + 4 * dpr, dpr);
   }
 
   private _soundFieldLabelFont(dpr: number, secondary = false): string {
@@ -785,7 +802,6 @@ export default class GoniometerComponent extends Component {
     radius: number,
     dpr: number,
   ) {
-    const theme = getOscilloscopeTheme();
     const labelInset = 10 * dpr;
     const lTip = polarFieldCanvasXY(cx, cy, radius, (3 * Math.PI) / 4, 1);
     const rTip = polarFieldCanvasXY(cx, cy, radius, Math.PI / 4, 1);
@@ -799,7 +815,6 @@ export default class GoniometerComponent extends Component {
       lTip.x - labelInset * 0.5,
       lTip.y - labelInset * 0.3,
       dpr,
-      theme.axisText,
     );
     this._drawLabelPlate(
       ctx,
@@ -807,17 +822,9 @@ export default class GoniometerComponent extends Component {
       rTip.x + labelInset * 0.5,
       rTip.y - labelInset * 0.3,
       dpr,
-      theme.axisText,
     );
     ctx.textBaseline = "bottom";
-    this._drawLabelPlate(
-      ctx,
-      "M",
-      cx,
-      cy - radius - 2 * dpr,
-      dpr,
-      theme.axisText,
-    );
+    this._drawLabelPlate(ctx, "M", cx, cy - radius - 2 * dpr, dpr);
     ctx.textBaseline = "top";
     ctx.font = this._soundFieldLabelFont(dpr, true);
     this._drawLabelPlate(
@@ -826,7 +833,6 @@ export default class GoniometerComponent extends Component {
       cx - radius + labelInset,
       cy + 3 * dpr,
       dpr,
-      theme.axisText,
     );
     this._drawLabelPlate(
       ctx,
@@ -834,7 +840,6 @@ export default class GoniometerComponent extends Component {
       cx + radius - labelInset * 2,
       cy + 3 * dpr,
       dpr,
-      theme.axisText,
     );
   }
 
@@ -914,52 +919,44 @@ export default class GoniometerComponent extends Component {
     return out;
   }
 
-  private _drawSemicircleDotBackdrop(
+  private _drawDotBackdrop(
     ctx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
     radius: number,
     cellPx: number,
     dotGridStyle: string,
+    isCircle: boolean,
   ): void {
-    const smallPx = Math.max(1.5, cellPx * 0.68);
-    const halfSmall = smallPx * 0.5;
-    ctx.fillStyle = dotGridStyle;
-    for (let row = 0; row < semiGridRows; row++) {
-      const uy = 1 - (row + 0.5) / semiGridRows;
-      const py = cy - uy * radius - halfSmall;
-      for (let col = 0; col < semiGridCols; col++) {
-        const ux = ((col + 0.5) / semiGridCols) * 2 - 1;
-        if (ux * ux + uy * uy > 1.0) {
-          continue;
+    const smallPx = Math.max(0.85, cellPx * backdropDotRatio);
+    const { width: w, height: h } = ctx.canvas;
+    const key = `${isCircle ? 1 : 0}:${w}:${h}:${radius.toFixed(1)}:${dotGridStyle}`;
+    if (typeof document !== "undefined") {
+      this._backdropCanvas ??= document.createElement("canvas");
+      if (this._backdropKey !== key) {
+        this._backdropCanvas.width = w;
+        this._backdropCanvas.height = h;
+        const bctx = this._backdropCanvas.getContext("2d");
+        if (bctx) {
+          bctx.clearRect(0, 0, w, h);
+          paintDotBackdrop(
+            bctx,
+            cx,
+            cy,
+            radius,
+            smallPx,
+            dotGridStyle,
+            isCircle,
+          );
+          this._backdropKey = key;
         }
-        drawPixelCell(ctx, cx + ux * radius - halfSmall, py, smallPx);
+      }
+      if (this._backdropKey === key) {
+        ctx.drawImage(this._backdropCanvas, 0, 0);
+        return;
       }
     }
-  }
-
-  private _drawCircleDotBackdrop(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    radius: number,
-    cellPx: number,
-    dotGridStyle: string,
-  ): void {
-    const smallPx = Math.max(1.5, cellPx * 0.68);
-    const halfSmall = smallPx * 0.5;
-    ctx.fillStyle = dotGridStyle;
-    for (let row = 0; row < circleGridDim; row++) {
-      const uy = 1 - ((row + 0.5) / circleGridDim) * 2;
-      const py = cy - uy * radius - halfSmall;
-      for (let col = 0; col < circleGridDim; col++) {
-        const ux = ((col + 0.5) / circleGridDim) * 2 - 1;
-        if (ux * ux + uy * uy > 1.0) {
-          continue;
-        }
-        drawPixelCell(ctx, cx + ux * radius - halfSmall, py, smallPx);
-      }
-    }
+    paintDotBackdrop(ctx, cx, cy, radius, smallPx, dotGridStyle, isCircle);
   }
 
   private _drawPolarSampleMatrix(
@@ -976,14 +973,14 @@ export default class GoniometerComponent extends Component {
       fillBrightnessPct,
     );
     const stepPx = (2 * radius) / semiGridCols;
-    const cellPx = Math.max(2, stepPx * 0.72);
+    const cellPx = Math.max(1, stepPx * cellFillRatio);
     const halfCell = cellPx * 0.5;
-    this._drawSemicircleDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid);
+    this._drawDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid, false);
 
     const compTraces = this._comparison
       ? this._collectComparisonTraces()
       : null;
-    const hitColors: string[] = [];
+    const hitColors = this._hitColors;
 
     for (let row = 0; row < semiGridRows; row++) {
       const uy = 1 - (row + 0.5) / semiGridRows;
@@ -1011,15 +1008,10 @@ export default class GoniometerComponent extends Component {
             continue;
           }
           const alpha = Math.min(
-            0.96,
-            (0.24 + 0.72 * Math.pow(maxEnergy, 0.75)) * brightnessScale,
+            0.98,
+            (0.24 + 0.74 * Math.pow(maxEnergy, 0.7)) * brightnessScale,
           );
-          const color =
-            hitColors.length === 1
-              ? hitColors[0]
-              : hitColors.length === 2
-                ? computePairOverlapHex(hitColors[0], hitColors[1])
-                : computeOverlapHex(hitColors);
+          const color = resolveHitColor(hitColors);
           ctx.fillStyle = traceColor(color, alpha, color);
           drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
         } else {
@@ -1030,14 +1022,14 @@ export default class GoniometerComponent extends Component {
           const theta = Math.atan2(uy, ux);
           const inPhase = isInPhaseStereoAngle(theta);
           const alpha = Math.min(
-            0.96,
-            (0.2 + 0.76 * Math.pow(e, 0.75)) * brightnessScale,
+            0.98,
+            (0.22 + 0.76 * Math.pow(e, 0.7)) * brightnessScale,
           );
           if (inPhase) {
-            const rgb = e > 0.65 ? theme.accentGlowRgb : theme.accentRgb;
+            const rgb = e > 0.52 ? theme.accentGlowRgb : theme.accentRgb;
             ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
           } else {
-            ctx.fillStyle = `rgba(226, 178, 86, ${(alpha * 0.92).toFixed(2)})`;
+            ctx.fillStyle = `rgba(226, 178, 86, ${(alpha * 0.94).toFixed(2)})`;
           }
           drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
         }
@@ -1053,9 +1045,9 @@ export default class GoniometerComponent extends Component {
   ): void {
     const theme = getOscilloscopeTheme();
     const stepPx = (2 * radius) / semiGridCols;
-    const cellPx = Math.max(2, stepPx * 0.72);
+    const cellPx = Math.max(1, stepPx * cellFillRatio);
     const halfCell = cellPx * 0.5;
-    this._drawSemicircleDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid);
+    this._drawDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid, false);
 
     const compTraces = this._comparison
       ? this._collectComparisonTraces()
@@ -1069,7 +1061,7 @@ export default class GoniometerComponent extends Component {
     const compNorms = compTraces
       ? compTraces.map((t) => polarLevelDrawNorm(t.state._polarDisplayScale))
       : null;
-    const hitColors: string[] = [];
+    const hitColors = this._hitColors;
 
     for (let row = 0; row < semiGridRows; row++) {
       const uy = 1 - (row + 0.5) / semiGridRows;
@@ -1099,7 +1091,9 @@ export default class GoniometerComponent extends Component {
             if (rNorm <= envNorm && envNorm > 0.02) {
               hitColors.push(compTraces[t].color);
               const edge =
-                envNorm - rNorm < 0.085 ? 1 : 0.4 + 0.45 * (rNorm / envNorm);
+                envNorm - rNorm < polarLevelCrestBand
+                  ? 1
+                  : 0.36 + 0.48 * (rNorm / envNorm);
               if (edge > maxEdgeFactor) {
                 maxEdgeFactor = edge;
               }
@@ -1108,13 +1102,8 @@ export default class GoniometerComponent extends Component {
           if (hitColors.length === 0) {
             continue;
           }
-          const color =
-            hitColors.length === 1
-              ? hitColors[0]
-              : hitColors.length === 2
-                ? computePairOverlapHex(hitColors[0], hitColors[1])
-                : computeOverlapHex(hitColors);
-          const alpha = Math.min(0.95, 0.25 + 0.68 * maxEdgeFactor);
+          const color = resolveHitColor(hitColors);
+          const alpha = Math.min(0.96, 0.24 + 0.7 * maxEdgeFactor);
           ctx.fillStyle = traceColor(color, alpha, color);
           drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
         } else {
@@ -1123,9 +1112,9 @@ export default class GoniometerComponent extends Component {
           if (rNorm > envNorm || envNorm <= 0.02) {
             continue;
           }
-          const isCrest = envNorm - rNorm < 0.085;
+          const isCrest = envNorm - rNorm < polarLevelCrestBand;
           const radialRatio = rNorm / Math.max(0.05, envNorm);
-          const alpha = isCrest ? 0.92 : 0.24 + 0.48 * radialRatio;
+          const alpha = isCrest ? 0.94 : 0.2 + 0.5 * radialRatio;
           const rgb = isCrest ? theme.accentGlowRgb : theme.accentRgb;
           ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
           drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
@@ -1166,9 +1155,9 @@ export default class GoniometerComponent extends Component {
   ): void {
     const theme = getOscilloscopeTheme();
     const stepPx = (2 * radius) / circleGridDim;
-    const cellPx = Math.max(2, stepPx * 0.72);
+    const cellPx = Math.max(1, stepPx * cellFillRatio);
     const halfCell = cellPx * 0.5;
-    this._drawCircleDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid);
+    this._drawDotBackdrop(ctx, cx, cy, radius, cellPx, theme.dotGrid, true);
 
     const compTraces = this._comparison
       ? this._collectComparisonTraces()
@@ -1181,7 +1170,7 @@ export default class GoniometerComponent extends Component {
           compTraces[t].state._lissajousGrid,
         );
       }
-      const hitColors: string[] = [];
+      const hitColors = this._hitColors;
       for (let row = 0; row < circleGridDim; row++) {
         const uy = 1 - ((row + 0.5) / circleGridDim) * 2;
         const py = cy - uy * radius - halfCell;
@@ -1205,13 +1194,8 @@ export default class GoniometerComponent extends Component {
           if (hitColors.length === 0) {
             continue;
           }
-          const color =
-            hitColors.length === 1
-              ? hitColors[0]
-              : hitColors.length === 2
-                ? computePairOverlapHex(hitColors[0], hitColors[1])
-                : computeOverlapHex(hitColors);
-          const alpha = Math.min(0.95, 0.25 + maxAlpha * scatterDrawAlpha);
+          const color = resolveHitColor(hitColors);
+          const alpha = Math.min(0.96, 0.25 + maxAlpha * scatterDrawAlpha);
           ctx.fillStyle = traceColor(color, alpha, color);
           drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
         }
@@ -1233,8 +1217,8 @@ export default class GoniometerComponent extends Component {
         if (a < alphaMin) {
           continue;
         }
-        const alpha = Math.min(0.96, 0.24 + a * scatterDrawAlpha);
-        const rgb = a > 0.45 ? theme.accentGlowRgb : theme.accentRgb;
+        const alpha = Math.min(0.98, 0.26 + a * scatterDrawAlpha);
+        const rgb = a > 0.42 ? theme.accentGlowRgb : theme.accentRgb;
         ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
         drawPixelCell(ctx, cx + ux * radius - halfCell, py, cellPx);
       }
@@ -1244,6 +1228,8 @@ export default class GoniometerComponent extends Component {
   override dispose() {
     this._sdkSuspended = true;
     this._stopRaf();
+    this._backdropCanvas = null;
+    this._backdropKey = "";
     this._comparisonTraces.clear();
     super.dispose();
   }
