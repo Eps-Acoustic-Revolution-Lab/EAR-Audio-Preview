@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EAR Audio Preview — Rust 底层重构客观汇报（ELI5 机制图解版）</title>
+<style>
+  :root {
+    --bg: #080e1a;
+    --bg-card: #0f172a;
+    --bg-soft: #141f38;
+    --border: #233252;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  a { color: var(--cyan); text-decoration: none; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.86em;
+    background: rgba(56, 189, 248, 0.1);
+    color: #bae6fd;
+    padding: 0.1em 0.4em;
+    border-radius: 5px;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(8, 14, 26, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 24px;
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .topbar strong { color: #fff; margin-right: 8px; }
+  .topbar a { color: var(--muted); padding: 4px 8px; border-radius: 6px; transition: 0.15s; }
+  .topbar a:hover { color: #fff; background: var(--bg-soft); }
+  .container { max-width: 1240px; margin: 0 auto; padding: 36px 24px 96px; }
+  .hero {
+    border: 1px solid var(--border);
+    background: linear-gradient(135deg, #0d1629 0%, #111f3d 100%);
+    border-radius: 18px;
+    padding: 34px 36px;
+    margin-bottom: 36px;
+  }
+  .hero-eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  .hero h1 { margin: 0 0 12px; font-size: clamp(24px, 3.2vw, 36px); line-height: 1.25; color: #fff; }
+  .hero-lead { margin: 0 0 24px; color: #cbd5e1; font-size: 16px; max-width: 920px; }
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  .kpi { background: rgba(8, 14, 26, 0.65); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .kpi-val { font-size: 26px; font-weight: 700; color: #fff; margin-bottom: 4px; }
+  .kpi-val.cyan { color: var(--cyan); }
+  .kpi-val.amber { color: var(--amber); }
+  .kpi-val.emerald { color: var(--emerald); }
+  .kpi-val.rose { color: var(--rose); }
+  .kpi-sub { font-size: 13px; color: var(--muted); }
+  .verdict-banner {
+    margin-top: 20px;
+    padding: 14px 18px;
+    border-radius: 10px;
+    border-left: 4px solid var(--amber);
+    background: rgba(251, 191, 36, 0.08);
+    color: #fef3c7;
+    font-size: 14px;
+  }
+  .module-section {
+    margin-bottom: 48px;
+    padding: 28px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
+  .section-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
+  .sec-num {
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--cyan);
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 10px;
+    padding: 6px 12px;
+    line-height: 1;
+  }
+  .sec-tag { font-size: 12px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; }
+  .section-head h2 { margin: 2px 0 0; font-size: clamp(19px, 2.2vw, 24px); color: #fff; }
+  .tldr { margin: 0 0 18px; font-size: 15px; color: #cbd5e1; padding: 10px 14px; background: var(--bg-soft); border-radius: 10px; }
+  .diagram-frame { margin: 0 0 18px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: #060b14; }
+  .diagram-frame img { display: block; width: 100%; height: auto; cursor: zoom-in; }
+  .diagram-frame figcaption { padding: 9px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); text-align: right; }
+  .restate-box {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    background: rgba(20, 31, 56, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  .restate-box h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--cyan); }
+  .restate-box p { margin: 0 0 8px; color: #cbd5e1; }
+  .restate-box p:last-child { margin-bottom: 0; }
+  .anchor-list { margin: 0; padding-left: 16px; color: #cbd5e1; }
+  .anchor-list li { margin-bottom: 5px; }
+  .quad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .q-card { border-radius: 12px; padding: 16px; border: 1px solid var(--border); background: rgba(8, 14, 26, 0.7); font-size: 13.5px; }
+  .q-card h3 { margin: 0 0 10px; font-size: 14px; letter-spacing: 0.02em; }
+  .q-card ul { margin: 0; padding-left: 18px; }
+  .q-card li { margin-bottom: 6px; }
+  .q-card p { margin: 0; }
+  .q-problem { border-top: 3px solid var(--rose); }
+  .q-problem h3 { color: var(--rose); }
+  .q-rust { border-top: 3px solid var(--cyan); }
+  .q-rust h3 { color: var(--cyan); }
+  .q-gain { border-top: 3px solid var(--emerald); }
+  .q-gain h3 { color: var(--emerald); }
+  .q-caveat { border-top: 3px solid var(--amber); }
+  .q-caveat h3 { color: var(--amber); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--bg-soft); color: #fff; font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .num-wasm { color: var(--cyan); font-weight: 600; }
+  .num-native { color: var(--emerald); font-weight: 600; }
+  .reality-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .reality-card { background: rgba(251, 113, 133, 0.06); border: 1px solid rgba(251, 113, 133, 0.3); border-radius: 12px; padding: 16px; font-size: 13.5px; }
+  .reality-card h3 { margin: 0 0 8px; color: var(--rose); font-size: 15px; }
+  .reality-card p { margin: 0; color: #e2e8f0; }
+  .qw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+  .qw-item { display: flex; flex-direction: column; gap: 6px; background: rgba(52, 211, 153, 0.06); border: 1px solid rgba(52, 211, 153, 0.3); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .qw-gain { color: var(--emerald); font-weight: 600; font-size: 12.5px; }
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+  .filters select, .filters input { background: var(--bg-soft); color: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .filters input { flex: 1; min-width: 220px; }
+  .count-pill { font-size: 13px; color: var(--cyan); padding: 6px 10px; background: rgba(56, 189, 248, 0.1); border-radius: 8px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; letter-spacing: 0.04em; width: fit-content; }
+  .badge.p0 { background: rgba(251, 113, 133, 0.18); color: #fda4af; }
+  .badge.p1 { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+  .badge.p2 { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+  .badge.measured { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+  .badge.code { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+  .issue-list { display: grid; gap: 10px; max-height: 760px; overflow-y: auto; padding-right: 4px; }
+  .issue-row { background: rgba(8, 14, 26, 0.72); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .issue-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .issue-title { font-weight: 600; color: #fff; }
+  .issue-meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .issue-detail { display: grid; gap: 4px; font-size: 12.5px; color: #cbd5e1; }
+  .issue-detail strong { color: #e2e8f0; }
+  .lightbox { position: fixed; inset: 0; background: rgba(4, 8, 16, 0.94); display: none; align-items: center; justify-content: center; z-index: 100; padding: 24px; cursor: zoom-out; }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 96vw; max-height: 92vh; border-radius: 12px; border: 1px solid var(--border); }
+  footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <strong>EAR Audio Preview · Rust 评估汇报</strong>
+  <a href="#sec-memory">01 内存与 IPC</a>
+  <a href="#sec-stft">02 STFT 与谐波</a>
+  <a href="#sec-loudness">03 响度与解码</a>
+  <a href="#sec-export">04 导出与对齐</a>
+  <a href="#sec-arch">05 双目标与边界</a>
+  <a href="#sec-governance">06 代码治理</a>
+  <a href="#sec-matrix">9 大模块总表</a>
+  <a href="#sec-reality">冷静评估与免费提速</a>
+  <a href="#sec-issues">100 项问题库</a>
+</nav>
+
+<main class="container">
+  <header class="hero">
+    <div class="hero-eyebrow">ELI5 Technical Briefing · Commit 6330a9a (v0.7.1) · Node v24.9.0 (darwin/arm64)</div>
+    <h1>EAR Audio Preview 到底卡在哪里？Rust 能解决什么、解决不了什么？</h1>
+    <p class="hero-lead">
+      这份汇报用 6 张对照真实源码的机制图，逐个地方讲清当前版本的真实性能账单、Rust 双目标架构（<code>ear-core</code> + <code>ear-engine</code> / <code>ear-wasm</code>）如何拆弹、<strong>保守客观的提效区间</strong>，以及<strong>不要高估 Rust</strong> 的硬边界与工程成本。
+    </p>
+    <div class="kpi-row">
+      <div class="kpi">
+        <div class="kpi-val rose">100 项</div>
+        <div class="kpi-sub">已核验离线性能问题（71 项实测 / 29 项代码核验；P0=44, P1=49, P2=7）</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val cyan">78 用例</div>
+        <div class="kpi-sub">可复现 Node 离线压测（含真实 Essentia WASM、ebur128-wasm、解码与导出）</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val amber">194 文件</div>
+        <div class="kpi-sub">全仓 53,783 行非测试 TS 100% 盘点（11 个文件 &gt;1000 行，1 处 4 层循环，3,134 行注释）</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val emerald">58 / 194</div>
+        <div class="kpi-sub">建议进 Rust 的核心模块（54 核心算法 + 4 Sidecar 调度）；其余 115 个保留为瘦身 TS 壳层</div>
+      </div>
+    </div>
+    <div class="verdict-banner">
+      <strong>先说冷静结论：</strong>Rust 对「大文件内存膨胀（-60% ~ -85%）、Essentia 跨界慢（4x–20x）、流式导出不卡 UI、崩溃隔离」收益极真实；但<strong>不要把它当万能药</strong>——至少 6 个实测 2x–30x 的大坑纯粹是现有 TS 写法问题（改几行 TS 立刻见效），而实时播放、DOM/Canvas 渲染、多平台 VSIX 打包成本和算法数值对齐都是 Rust 无法自动免除的。
+    </div>
+  </header>
+
+  
+      <section class="module-section" id="sec-memory">
+        <div class="section-head">
+          <span class="sec-num">01</span>
+          <div>
+            <div class="sec-tag">内存倍增与 IPC 传输</div>
+            <h2>大文件为什么越开越卡？一份音频被反复复印了 5–7 份</h2>
+          </div>
+        </div>
+        <p class="tldr">现在打开音频像搬家时把整栋楼复制 6 份再一箱箱搬过走廊；Rust 改成文件留在原地按需切小块，前端只拿屏幕看得到的那一小片。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_01_memory_ipc.jpg" alt="内存拷贝与 EARB 流式传输机制对比图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>src/audioPreviewEditor.ts:49-72 (AudioPreviewDocument.readFile 全量常驻 _documentData)</code></li><li><code>src/audioPreviewEditor.ts:409-421 (dd.slice 再套 new Uint8Array 双拷贝)</code></li><li><code>src/webview/components/webview/webview.ts:734-742 (Float32Array.from 全量再拷贝)</code></li><li><code>src/comparison/comparisonHost.ts:362-403 (多轨对比每轨整文件常驻)</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>现状路径：磁盘文件先经 fs.readFile 整份驻留在 Node Extension Host 的 AudioPreviewDocument._documentData；每次传 3 MB 分块给 Webview 时，dd.slice() 又外包一层 new Uint8Array() 形成双拷贝；Webview 拼回完整 Uint8Array 后解码成 PCM，再经 Float32Array.from() 复制进 AudioBuffer 与分析 Worker，且 retainContextWhenHidden: true 让切走的标签页继续占内存。</p><p>Rust 路径：本地或 Remote SSH 侧的 ear-engine Sidecar 直接 mmap / symphonia 流式 seek 读盘，配合有界 LRU 缓存，只通过紧凑二进制帧 EARB 向 Webview 发送波形 LOD 峰值、当前视口 STFT 瓦片和播放分片。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>实测 50 MB 双拷贝比单拷贝慢 2.72x（5.25 ms / +78.1 MB RSS vs 1.93 ms / +21.6 MB RSS，PERF-001）。</li><li>实测 300s 立体声 Float32Array.from() 拷贝比 TypedArray.slice 慢 1.78x，RSS 暴涨 +214 MB（PERF-006）。</li><li>多轨对比最多 8 轨叠加 + 隐藏标签不释放，100 MB 音频常膨胀到 500 MB–1 GB+（PERF-002/003）。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>ear-engine（原生 Sidecar）按需流式解码与 seek，Node 侧不再持有 _documentData 全量字节。</li><li>波形概览由 Rust 预先生成多级 LOD 金字塔（几十 KB），频谱按视口切瓦片传二进制 EARB 帧。</li><li>单份有界 LRU（默认 64 MiB）统一管缓存，关闭标签立即 Drop 归还操作系统内存。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>大文件峰值内存（Phase 2 Sidecar）：预计下降 60%–85%（由与文件时长线性正比变为近常量 + 播放缓冲）；IPC 拷贝耗时预计下降 70%–90%。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>若仅停留在 Phase 1（纯 WASM），浏览器仍需接收文件数据，内存降幅保守仅 30%–50%；且其中双拷贝（PERF-001）与 Float32Array.from（PERF-006）其实先改几行 TS 就能立减一半开销。</p>
+          </div>
+        </div>
+      </section>
+    
+
+      <section class="module-section" id="sec-stft">
+        <div class="section-head">
+          <span class="sec-num">02</span>
+          <div>
+            <div class="sec-tag">STFT / 序列特征 / 谐波分析</div>
+            <h2>Essentia WASM 为什么比纯 JS 还慢 6 倍？过桥费比干活还贵</h2>
+          </div>
+        </div>
+        <p class="tldr">现在每一帧都要在 JS 和 WASM 之间反复打包、拆包、手动释放 3–6 次；Rust 把整段循环放进同一侧内存里复用缓冲区一口气算完。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_02_essentia_stft.jpg" alt="Essentia 每帧跨界开销与 Rust 零分配管线对比图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>src/shared/stftEssentiaCompute.ts:80-95 (每帧 arrayToVector / Windowing / Spectrum / vectorToArray / free)</code></li><li><code>src/shared/sequenceFeatureCompute.ts:126-193 (YIN-FFT + Flux 每帧 4 次跨界)</code></li><li><code>src/shared/harmonicFeatureCompute.ts:142-260 (整段未分块 Melodia + 每帧 6 次跨界)</code></li><li><code>src/webview/services/analyzeService.ts (Ooura 路径每帧新分配数组 + 稠密 Mel 矩阵)</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>现状路径：JS 外层循环遍历每一帧，每帧把 Float32Array 拷贝成 Embind Vector，调用 Essentia 的 Windowing()（每帧重算窗权重）和 Spectrum()，再拷回 JS Float32Array 并手动 free；Emscripten 堆只涨不还。谐波分析还会整段未分块阻塞 4.78 秒。</p><p>Rust 路径：外部只跨界调用 1 次；内部用预计算窗函数 LUT、线程局部 ScratchArena（零每帧堆分配）、realfft SIMD128/AVX2/NEON 与 Rayon 多核并行算完，一次性返回扁平 dB 瓦片或特征曲线。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>实测 60s STFT（W=4096, H=1024）：Essentia 耗时 880.29 ms（+43.8 MB RSS），比同输入纯 JS Ooura（145.40 ms）慢 6.05x（PERF-025/026）。</li><li>实测 60s 谐波分析（HPCP + Melodia）：耗时 4,779.43 ms（较 5s 放大 11.85x，PERF-041/042）。</li><li>实测 60s 序列特征（F0 + Onset）：耗时 1,000.81 ms，分配 15.9 MB（PERF-045）。</li><li>实测 30s Ooura Mel 频谱比线性频谱慢 1.62x（稠密零矩阵乘法，PERF-033）。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>crates/ear-dsp 统一采用 realfft + rustfft 淘汰 4 套重复 FFT，预计算窗 LUT 与稀疏 Mel 三角区间。</li><li>crates/ear-core::arena 提供线程局部 ScratchArena，STFT/F0/Onset/HPCP 全程零每帧堆分配。</li><li>Native Sidecar 用 Rayon 按时间列多核并行；Web 端编译为单一 ear-wasm 池化 Worker（支持取消）。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>相对当前 Essentia WASM：Native Sidecar 预计提速 8x–20x，WASM 预计提速 4x–8x。但客观对照当前纯 JS Ooura（145 ms）：Native 多核预计提速 2.5x–6x，单线程 WASM SIMD 预计仅 1.3x–2.5x。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>PitchMelodia 与 HPCP 属于复杂音乐信息检索算法，纯 Rust 重写存在数值微差风险，必须用现有黄金测试集对齐阈值；且 WebGL2 纹理上传与浏览器帧率上限不由 Rust 决定。</p>
+          </div>
+        </div>
+      </section>
+    
+
+      <section class="module-section" id="sec-loudness">
+        <div class="section-head">
+          <span class="sec-num">03</span>
+          <div>
+            <div class="sec-tag">响度扫描与 6 路解码碎片</div>
+            <h2>响度被主线程重复扫 3 遍，解码器拼了 6 套各管各的</h2>
+          </div>
+        </div>
+        <p class="tldr">同一首歌在主线程里算完单声道左、单声道右又算立体声，Ogg Opus 还把全文件 CRC 校验跑三遍；Rust 统一成单流解码 + 单遍响度引擎。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_03_loudness_decoders.jpg" alt="碎片化解码器与三遍响度扫描对比图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>src/webview/services/loudnessService.ts:290-310, 407-414 (UI 线程冗余三遍 ebur128 扫描)</code></li><li><code>src/webview/components/figureInteraction/figureInteractionComponent.ts:331-363 (悬停每帧同步跑三遍 WASM)</code></li><li><code>src/webview/decoders/decoderFactory.ts:22-26 &amp; sphereDecoder.ts:176-187 (SPHERE 同步解码 2 次 + 逐字节幂运算)</code></li><li><code>src/webview/decoders/wasmDecoder.ts:39-56 (Ogg Opus 全文件跑 3 遍 CRC-32)</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>现状路径：decoderFactory.ts 拼了 6 套解码路径（mpg123、flac、ogg-vorbis、ogg-opus 三遍 CRC、aac、sphereDecoder 双次同步解码）；响度服务在 OfflineAudioContext 跑完后，又在 UI 主线程对同一 PCM 同步跑 Mono L、Mono R、Stereo LR 三遍 ebur128-wasm，悬停读数也每帧同步跑三遍。</p><p>Rust 路径：crates/ear-codecs 用 symphonia + Opus + 纯 Rust sphere.rs 统一流式单遍解码与单遍 CRC；crates/ear-analysis::loudness 用流式 ebur128 在后台一次遍历同时产出 LUFS-M/S/I、LRA 和 4x True Peak。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>实测 300s 立体声冗余三遍 ebur128：耗时 2,038.94 ms、RSS +175.78 MB；60s 为纯立体声单遍的 2.16x（PERF-053/054）。</li><li>实测悬停读数 60 帧耗时 162.45 ms（每帧鼠标移动卡住 UI 2.71 ms，PERF-057）。</li><li>实测 10 MB Ogg Opus 三遍 CRC 耗时 64.55 ms vs 单遍 21.39 ms（慢 3.02x，PERF-016）。</li><li>实测 30s 4ch 32-bit SPHERE 单次 157.82 ms，打开被同步解码 2 次即冻结 UI ~316 ms（PERF-013/014）。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>crates/ear-codecs 统一管理全部 8 种格式解析与流式 seek，彻底移除 4 个第三方 WASM 解码器与 Aurora/AAC JS。</li><li>crates/ear-analysis::loudness 后台单遍流式扫描，同时给出各声道与立体声 True Peak、LUFS 曲线与 LRA，内存恒定在几十 MB。</li><li>悬停读数直接查预计算块级峰值缓存或异步节流查询，不再阻塞 mousemove。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>离线响度总耗时预计下降 60%–85%（单遍算法去重占 ~2x，脱离 OfflineAudioContext + 原生 SIMD 再贡献 ~2–3x）；SPHERE 解码预计提速 10x–20x（去掉双解码 + 移位替代 2**(i*8)）；Ogg CRC 直接提速 ~3x。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>symphonia 对极少数非标 M4A/AAC 变体或损坏头的容错可能与浏览器原生 decodeAudioData 存在差异，需保留 codec-compatibility 全套回归夹具并在 Web 端保留兜底策略。</p>
+          </div>
+        </div>
+      </section>
+    
+
+      <section class="module-section" id="sec-export">
+        <div class="section-head">
+          <span class="sec-num">04</span>
+          <div>
+            <div class="sec-tag">WAV 导出与多轨对比对齐</div>
+            <h2>导出衰减靠 JS 回调跑 576 万次，对比对齐每 26 万点强行睡觉</h2>
+          </div>
+        </div>
+        <p class="tldr">导出时把整首歌一次性塞进大数组再逐样本回调，对齐缓冲又强行频繁 setTimeout(0) 空等；Rust 用分块流式量化和后台多核消除主线程卡顿。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_04_export_comparison.jpg" alt="导出阻塞与对比对齐瓶颈对比图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>src/webview/services/wavExportFormat.ts:148-154 (Float32Array.from(ch, v =&gt; v * gain))</code></li><li><code>src/webview/encoder.ts:58-115 (UI 线程整文件 ArrayBuffer + 逐样本 DataView 写入)</code></li><li><code>src/webview/comparison/alignmentClient.ts:146-163 (每 262k 样本强制 setTimeout(0))</code></li><li><code>src/shared/audioAlignment.ts:106-144, 360-415 (3 遍残差扫描 + 重复构建 193-tap 核 + 第 4 套 FFT)</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>现状路径：过载保护导出用 Float32Array.from 带回调做增益缩放，随后 encoder.ts 在 UI 主线程一次性申请整文件 ArrayBuffer 并逐样本 DataView 写入；多轨对齐在复制缓冲时每 262k 样本强制让出事件循环，残差计算重复读内存 3 遍。</p><p>Rust 路径：crates/ear-export 在后台分块原地 SIMD 增益并直接流式写盘（零 UI 阻塞、极小峰值内存）；crates/ear-analysis::alignment 复用统一 realfft 做 GCC-PHAT、单遍融合算残差、直接切片位移。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>实测 60s 立体声过载衰减导出：403.26 ms、堆峰 379.63 MB、RSS +157.72 MB（PERF-077）。</li><li>实测 300s 立体声 16/24-bit WAV 编码：176.32 ms / 143.19 ms，RSS +164.81 MB，全程卡住 UI 线程（PERF-078/079）。</li><li>实测 60s 对齐缓冲强制让出：26.73 ms vs 直接拷贝 0.89 ms（慢 29.92x，PERF-082）。</li><li>实测 300s 残差 3 遍扫描耗时 65.64 ms（8,640 万次读取，PERF-064）；10s 对比 Essentia STFT 瓦片 133.37 ms（PERF-069）。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>crates/ear-export 分块（例如 64 KB/块）原地 SIMD 缩放与 16/24/32f 量化，Sidecar 模式直接流式写目标文件，无需回传整包 ArrayBuffer。</li><li>crates/ear-analysis::alignment 合并为单遍残差与统一 realfft GCC-PHAT，长音频大延迟搜索放进 Rayon 后台线程。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>过载衰减 + WAV 编码预计提速 6x–15x，导出峰值内存下降 80%–95%（流式写盘）；对齐计算预计提速 3x–6x，且 UI 线程卡顿归零。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>实话实说：PERF-077（改成普通 for 循环）和 PERF-082（去掉无谓 setTimeout(0)）在 TypeScript 里花 10 分钟就能拿到 10x–29x 收益；Rust 在这里的真正不可替代价值是「后台流式写盘不撑爆 Webview 内存」。</p>
+          </div>
+        </div>
+      </section>
+    
+
+      <section class="module-section" id="sec-arch">
+        <div class="section-head">
+          <span class="sec-num">05</span>
+          <div>
+            <div class="sec-tag">双目标架构与 Remote SSH 硬边界</div>
+            <h2>Rust 管重计算与磁盘，但播放和界面必须留在 Webview TS</h2>
+          </div>
+        </div>
+        <p class="tldr">一套纯 Rust 算力内核同时编译给桌面 Sidecar 和浏览器 WASM；但绝不能把声卡播放搬进远端后端，否则 Remote SSH 直接没声音。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_05_rust_architecture.jpg" alt="Rust 双目标架构与 Remote SSH 边界拓扑图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>rust/crates/ear-core -&gt; ear-protocol / ear-dsp / ear-codecs -&gt; ear-spatial / ear-export / ear-analysis</code></li><li><code>rust/crates/ear-engine (本地/Remote SSH Sidecar) + rust/crates/ear-wasm (Web/vscode.dev 回退)</code></li><li><code>src/webview/services/playerService.ts (Web Audio 实时播放与监听图必须留在客户端)</code></li><li><code>src/extensionHost/analysisTaskQueue.ts &amp; stftWorkerClient.ts (替换全局串行锁与每次重建 Worker)</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>顶部纯 Rust 三层无环核心（Layer 0–2）不含任何 OS 或浏览器依赖，保证原生与 WASM 数值比特一致。</p><p>左下 Extension Host 侧（本地或 Remote SSH 服务器）紧贴磁盘运行 ear-engine Native Sidecar，负责 mmap、Rayon 并行与 LRU 缓存；右下客户端 Webview 保留极薄 TS UI、本地 Web Audio 实时播放图（保证 Remote SSH 本地出声）以及一个常驻池化 ear-wasm Worker（供 vscode.dev 与纯网页回退）。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>当前 AnalysisTaskQueue 全局串行锁把所有标签页的 Host 分析堵在单线程 Node 上（PERF-095）。</li><li>StftWorkerClient / SequenceWorkerClient 每次分析都重拉多 MB WASM、重编译 Essentia、跑完销毁（PERF-096/097）。</li><li>4 套互不兼容的消息协议 + 6 个 webpack 入口导致维护与取消语义割裂。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>统一 JobId + AtomicBool 抢占式取消（每 &lt;=2 ms 协作检查），消除旧任务拖死新缩放。</li><li>Sidecar 独立进程崩溃隔离：极端畸形文件只会重启子进程，绝不拖崩 VS Code Extension Host。</li><li>Web 端改为单池化常驻 ear-wasm Worker，避免每次请求重复下载/编译 WASM。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>交互缩放响应稳定性显著提升（零 Worker 冷启动抖动、秒级取消）；崩溃隔离与跨标签并发吞吐提升 2x–4x（取决于 CPU 核数）。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>引入 Native Sidecar 会带来真实工程代价：VS Code Marketplace 需维护 4–5 套平台二进制（macOS arm64/x64、Linux x64/arm64、Windows x64）的 CI 构建与签名，且 Remote SSH 远端与客户端版本需同步。</p>
+          </div>
+        </div>
+      </section>
+    
+
+      <section class="module-section" id="sec-governance">
+        <div class="section-head">
+          <span class="sec-num">06</span>
+          <div>
+            <div class="sec-tag">代码库结构治理与 4 项硬约束</div>
+            <h2>不只换语言：194 个文件拆小、展平循环、清零注释并上 CI 机械门禁</h2>
+          </div>
+        </div>
+        <p class="tldr">如果把 2,400 行巨石文件原样翻译成 Rust，照样难维护；先把架构边界、文件行数、循环深度和零注释焊进 CI 门禁，再分阶段迁移。</p>
+        <figure class="diagram-frame">
+          <img src="./assets/diag_06_codebase_constraints.jpg" alt="代码库债务与机械门禁治理对比图" loading="lazy" data-zoomable="1" />
+          <figcaption>点击图片可放大查看 · 全部标签与数字均核对自 <code>6330a9a</code> 源码与 <code>results.json</code></figcaption>
+        </figure>
+        <div class="restate-box">
+          <div class="restate-col">
+            <h4>对应源码锚点（核对入口）</h4>
+            <ul class="anchor-list"><li><code>src/webview/comparison/comparisonApp.ts (2,398L, L1813 存在 4 层循环嵌套硬违规)</code></li><li><code>src/webview/services/playerService.ts (1,881L, 382 行注释) &amp; liveMonitoringBarComponent.ts (1,798L, 构造函数 1,553L)</code></li><li><code>src/webview/services/analyzeSettingsService.ts (1,543L, 189 成员, fan-in 26) &amp; webview.ts (1,450L, fan-out 46)</code></li><li><code>4 处跨层泄漏 (sdk &lt;-&gt; webview/components, webview/utils -&gt; components 等) + 3,134 行注释 + 23 处 eslint-disable</code></li></ul>
+          </div>
+          <div class="restate-col">
+            <h4>图中机制文字复述（防渲染误读）</h4>
+            <p>左侧现状基线（194 个非测试 .ts 文件、53,783 行）：11 个文件超 1,000 行占总代码 30%，1 处 4 层嵌套循环 + 16 处 3 层边界循环，3,134 行注释 + 23 处 eslint-disable，4 处跨层依赖泄漏与 4 套重复 FFT。</p><p>右侧目标治理：通过 ear-xtask（Rust）与 ESLint/AST 脚本（TS）机械执行硬门禁——单文件 &lt;=1,000 行（目标 150–450 行）、循环嵌套 &lt;=3 层（目标 &lt;=2 层）、0 注释与 0 eslint-disable（用 Newtype/Enum/自描述命名替代）、严格无环 DAG。</p>
+          </div>
+        </div>
+        <div class="quad-grid">
+          <div class="q-card q-problem">
+            <h3>问题是什么（实测证据）</h3>
+            <ul><li>19 个 &gt;=700 行大文件集中了 42.2% 代码量，任意改动牵一发动全身。</li><li>4 套重复 FFT（ooura / essentia / alignmentFft / sdk/core）与 6 套解码器让性能修补无法一次生效。</li><li>依赖人工评审防退化不可持续，新写代码极易重新长出巨石函数与深层循环。</li></ul>
+          </div>
+          <div class="q-card q-rust">
+            <h3>Rust 怎么解决</h3>
+            <ul><li>Phase 0 先立机械门禁（check-file-lines / check-loop-depth / check-zero-comments / check-crate-dag + dependency-cruiser），旧债用棘轮名单只减不增。</li><li>54 个纯算法文件进 Rust 核心 crate，4 个调度文件进 Sidecar，21 个碎片胶水直接退役，19 个超大 TS 文件按职责拆为 150–450 行原子模块。</li></ul>
+          </div>
+          <div class="q-card q-gain">
+            <h3>预计提效（保守区间）</h3>
+            <p>打包入口从 6 个减至 3 个，彻底移除 essentia.js / ooura / ebur128-wasm / 4 个 WASM 解码器与死代码 decoder.cpp；研发回归排查范围缩小至单职责小文件。</p>
+          </div>
+          <div class="q-card q-caveat">
+            <h3>客观边界 / Rust 解决不了什么</h3>
+            <p>「零代码注释」对命名、类型设计（Newtype/Enum）与外部文档同步（doc/dsp-spec.md）要求更高；若一刀切删注释却不把隐含单位/数学边界编码进类型，反而会降低可读性，必须配 Phase 3 类型重构同步完成。</p>
+          </div>
+        </div>
+      </section>
+    
+
+  <section class="module-section" id="sec-matrix">
+    <div class="section-head">
+      <span class="sec-num">07</span>
+      <div>
+        <div class="sec-tag">全量 9 大模块客观汇总</div>
+        <h2>每个地方预计提效多少？（明确区分 Phase 1 WASM 与 Phase 2 Sidecar）</h2>
+      </div>
+    </div>
+    <p class="tldr">所有预估区间均刻意保持保守：明确区分「已实测基线」与「预估区间」，不拿最慢的 Essentia 倍率去夸大整个应用的体感提速。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>离线模块</th>
+            <th>当前实测 / 代码基线（6330a9a）</th>
+            <th>Rust 落地动作</th>
+            <th>Phase 1：纯 WASM 预估</th>
+            <th>Phase 2：Native Sidecar 预估</th>
+            <th>评估置信度</th>
+          </tr>
+        </thead>
+        <tbody>
+      <tr>
+        <td><strong>1. IPC &amp; Memory</strong><div class="sub">12 项 (8 P0)</div></td>
+        <td>50MB 双拷贝慢 2.72x；300s 拷贝 RSS +214 MB；整文件多份常驻</td>
+        <td>ear-engine mmap/流式读盘 + EARB 二进制瓦片 + 有界 LRU</td>
+        <td class="num-wasm">内存 -30% ~ -50%</td>
+        <td class="num-native">内存 -60% ~ -85% / IPC -70% ~ -90%</td>
+        <td>高（基于内存拷贝次数消除）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>2. Decoders</strong><div class="sub">12 项 (3 P0)</div></td>
+        <td>SPHERE 双解码 ~316 ms；Ogg Opus 3x CRC 慢 3.02x；6 套解码碎片</td>
+        <td>ear-codecs（symphonia + Opus + sphere.rs）统一单遍流式</td>
+        <td class="num-wasm">速度 2x ~ 5x（SPHERE 10x+）</td>
+        <td class="num-native">速度 3x ~ 10x（SPHERE 15x+）</td>
+        <td>高（消除重复遍历与幂运算）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>3. STFT &amp; Spectrogram</strong><div class="sub">16 项 (9 P0)</div></td>
+        <td>60s Essentia 880 ms（比 Ooura 慢 6.05x）；Ooura Mel 慢 1.62x</td>
+        <td>ear-dsp realfft + 窗 LUT + ScratchArena + 稀疏 Mel + Rayon</td>
+        <td class="num-wasm">比 Essentia 4x ~ 8x / 比 Ooura 1.3x ~ 2.5x</td>
+        <td class="num-native">比 Essentia 8x ~ 20x / 比 Ooura 2.5x ~ 6x</td>
+        <td>高（实测已暴露 6x 跨界损耗）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>4. Sequence &amp; Harmonic</strong><div class="sub">12 项 (4 P0)</div></td>
+        <td>60s 谐波 4,779 ms（11.85x 放大）；60s F0/Onset 1,001 ms</td>
+        <td>ear-analysis 纯 Rust YIN/Flux/HPCP/Melodia 分块流式并行</td>
+        <td class="num-wasm">速度 3x ~ 6x</td>
+        <td class="num-native">速度 6x ~ 15x（多核）</td>
+        <td>中（需先完成算法数值对齐验证）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>5. Loudness &amp; True Peak</strong><div class="sub">11 项 (4 P0)</div></td>
+        <td>300s 冗余三遍 2,039 ms / +176 MB；悬停 2.71 ms/帧卡 UI</td>
+        <td>ear-analysis::loudness 后台单遍流式 ebur128 + 块峰值缓存</td>
+        <td class="num-wasm">速度 2.5x ~ 5x / 悬停 ~0 ms</td>
+        <td class="num-native">速度 4x ~ 10x / 内存恒定</td>
+        <td>高（去重本身即省 &gt;2x）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>6. Comparison &amp; Alignment</strong><div class="sub">13 项 (5 P0)</div></td>
+        <td>对齐缓冲强制让出慢 29.9x；300s 残差 3 遍 65.6 ms；Essentia 瓦片 133 ms</td>
+        <td>ear-analysis::alignment 统一 realfft GCC-PHAT + 单遍融合残差</td>
+        <td class="num-wasm">速度 2x ~ 5x（缓冲拷贝 20x+）</td>
+        <td class="num-native">速度 4x ~ 10x（多轨并行）</td>
+        <td>高</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>7. FOA &amp; Export</strong><div class="sub">10 项 (7 P0)</div></td>
+        <td>60s 衰减导出 403 ms / 380 MB 峰；300s WAV24 143 ms / +165 MB</td>
+        <td>ear-export 分块原地 SIMD 缩放量化 + Sidecar 流式写盘</td>
+        <td class="num-wasm">速度 5x ~ 10x / 零主线程卡顿</td>
+        <td class="num-native">速度 6x ~ 15x / 峰值内存 -80% ~ -95%</td>
+        <td>高</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>8. Offline DSP Math</strong><div class="sub">8 项 (0 P0)</div></td>
+        <td>CQT/B-Spline/Akima/加权 RMS（A 加权比 Z 慢 3.26x）/重复 FFT</td>
+        <td>ear-dsp 复用 scratch 与 SIMD 核，供单文件/对比/SDK 共用</td>
+        <td class="num-wasm">速度 1.5x ~ 3x（局部收益温和）</td>
+        <td class="num-native">速度 2x ~ 5x（非首要大瓶颈）</td>
+        <td>中（原本绝对耗时较小）</td>
+      </tr>
+    
+
+      <tr>
+        <td><strong>9. Worker &amp; Lifecycle</strong><div class="sub">6 项 (4 P0)</div></td>
+        <td>全局串行锁 + 每次请求冷启/重编译多 MB WASM + 取消割裂</td>
+        <td>统一 JobId 取消 + Sidecar 进程隔离 + 单池化常驻 ear-wasm Worker</td>
+        <td class="num-wasm">冷启动抖动清零 / 取消延迟 &lt;5 ms</td>
+        <td class="num-native">多标签并发 + 进程崩溃零波及 Host</td>
+        <td>高（架构机制决定）</td>
+      </tr>
+    </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="module-section" id="sec-reality">
+    <div class="section-head">
+      <span class="sec-num">08</span>
+      <div>
+        <div class="sec-tag">保持客观 · 不过度自信</div>
+        <h2>Rust 解决不了的 5 件事、真实工程成本，以及不用等 Rust 就能白捡的提速</h2>
+      </div>
+    </div>
+    <div class="reality-grid">
+      <div class="reality-card">
+        <h3>1. 解决不了 Remote SSH 的本地播放</h3>
+        <p>Remote SSH 场景下 Extension Host 和 Rust Sidecar 跑在无声卡的远端服务器。Web Audio API 实时播放、HPF/LPF/PEQ 与 FOA 双耳渲染必须留在客户端 Webview TS 中。</p>
+      </div>
+      <div class="reality-card">
+        <h3>2. 解决不了前端渲染与 DOM 巨石</h3>
+        <p>Canvas2D 重绘、WebGL2 纹理上限、1,553 行巨型构造函数与 2,398 行 comparisonApp.ts 不会因为换了 Rust 就自动变快，必须同步做 Phase 3 的 TS 瘦身与拆分。</p>
+      </div>
+      <div class="reality-card">
+        <h3>3. 解决不了不改协议时的 IPC 拷贝</h3>
+        <p>如果 Host 仍把整段 300 秒 PCM 原样塞进 postMessage，哪怕算力全是 Rust 照样吃内存。内存大降的核心前提是「流式读盘 + EARB 二进制瓦片/LOD 协议」。</p>
+      </div>
+      <div class="reality-card">
+        <h3>4. 算法数值对齐与边缘格式有真实风险</h3>
+        <p>PitchMelodia、HPCP、YIN-FFT、M4A/AAC 边缘封装一旦由纯 Rust 替换 Essentia/浏览器解码，容易出现细微偏差，必须用黄金夹具逐项设公差回归，不能跳过验证。</p>
+      </div>
+      <div class="reality-card">
+        <h3>5. 双语言 + 多平台 VSIX 维护成本上升</h3>
+        <p>Phase 2 Native Sidecar 需要为 macOS/Linux/Windows × arm64/x64 打多平台 VSIX 并配置 CI 发布；团队以后需要同时维护 Rust 与 TypeScript 两套工具链。</p>
+      </div>
+    </div>
+    <h3 style="margin: 18px 0 10px; color: var(--emerald); font-size: 16px;">先诚实指出：下面 6 个实测 P0 大坑，不写一行 Rust、先改 TS 就能白捡 2x–30x</h3>
+    <div class="qw-grid">
+      <div class="qw-item">
+        <span class="badge p0">PERF-082</span>
+        <div class="qw-text">alignmentClient.ts 去掉每 262k 样本的强制 setTimeout(0)</div>
+        <div class="qw-gain">实测立省 29.9x（26.73ms -&gt; 0.89ms）</div>
+      </div>
+    
+
+      <div class="qw-item">
+        <span class="badge p0">PERF-077</span>
+        <div class="qw-text">wavExportFormat.ts 用普通 for 循环替代 Float32Array.from 回调</div>
+        <div class="qw-gain">预计立省 10x–20x 与 ~78 MiB 临时分配</div>
+      </div>
+    
+
+      <div class="qw-item">
+        <span class="badge p0">PERF-001</span>
+        <div class="qw-text">audioPreviewEditor.ts 去掉 dd.slice() 外层多余的 new Uint8Array()</div>
+        <div class="qw-gain">实测立省 2.72x 与 ~56 MB RSS</div>
+      </div>
+    
+
+      <div class="qw-item">
+        <span class="badge p0">PERF-014</span>
+        <div class="qw-text">decoderFactory.ts / webview.ts 去掉 SPHERE 文件的第二次重复解码</div>
+        <div class="qw-gain">实测立省 2.0x（少卡 UI 158ms）</div>
+      </div>
+    
+
+      <div class="qw-item">
+        <span class="badge p0">PERF-016</span>
+        <div class="qw-text">wasmDecoder.ts 合并 Ogg Opus 重复的 3 遍全文件 CRC-32 校验</div>
+        <div class="qw-gain">实测立省 3.02x（64.55ms -&gt; 21.39ms）</div>
+      </div>
+    
+
+      <div class="qw-item">
+        <span class="badge p0">PERF-053/054</span>
+        <div class="qw-text">loudnessService.ts 去掉 UI 线程冗余三遍 True Peak 扫描</div>
+        <div class="qw-gain">实测 300s 立省 ~2 秒主线程卡顿与 +176 MB RSS</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="module-section" id="sec-issues">
+    <div class="section-head">
+      <span class="sec-num">09</span>
+      <div>
+        <div class="sec-tag">可核验证据库</div>
+        <h2>全部 100 项离线性能问题交互查询（PERF-001 ~ PERF-100）</h2>
+      </div>
+    </div>
+    <div class="filters">
+      <select id="f-cat"><option value="">全部分类 (9)</option><option value="IPC &amp; Memory">IPC &amp; Memory</option><option value="Decoders">Decoders</option><option value="STFT &amp; Spectrogram">STFT &amp; Spectrogram</option><option value="Sequence &amp; Harmonic">Sequence &amp; Harmonic</option><option value="Loudness &amp; True Peak">Loudness &amp; True Peak</option><option value="Comparison &amp; Alignment">Comparison &amp; Alignment</option><option value="FOA &amp; Export">FOA &amp; Export</option><option value="Offline DSP Math">Offline DSP Math</option><option value="Worker &amp; Lifecycle">Worker &amp; Lifecycle</option></select>
+      <select id="f-sev">
+        <option value="">全部等级 (P0/P1/P2)</option>
+        <option value="P0">仅 P0 (44)</option>
+        <option value="P1">仅 P1 (49)</option>
+        <option value="P2">仅 P2 (7)</option>
+      </select>
+      <select id="f-ev">
+        <option value="">全部证据类型</option>
+        <option value="MEASURED">仅 MEASURED 实测 (71)</option>
+        <option value="CODE_VERIFIED">仅 CODE_VERIFIED 代码核验 (29)</option>
+      </select>
+      <input id="f-q" type="search" placeholder="搜索 PERF 编号 / 文件名 / 函数名 / 关键词..." />
+      <span class="count-pill" id="f-count">显示 100 / 100</span>
+    </div>
+    <div class="issue-list" id="issue-list"></div>
+  </section>
+
+  <footer>
+    <div>基线来源：<code>perf-audit/results.json</code>（2026-12-15T08:13:51.134Z） · <code>perf-audit/issues.json</code> · <code>rust-refactor-blueprint.md</code></div>
+    <div>本地复现：<code>bash perf-audit/reproduce.sh --quick</code></div>
+  </footer>
+</main>
+
+<div class="lightbox" id="lightbox"><img id="lightbox-img" src="" alt="放大视图" /></div>
+<script>
+const ISSUES = [{"id":"PERF-001","title":"Extension host double-copies every 3 MB IPC file chunk","category":"IPC & Memory","severity":"P0","evidenceType":"MEASURED","file":"src/audioPreviewEditor.ts","startLine":409,"endLine":421,"symbol":"AudioPreviewEditorProvider.onReceiveMessage","caseId":"ipc.chunkDoubleCopy.150mb","observedMetrics":"150 MB double-copy: mean=14.4166ms, p95=18.7674ms, rssDelta=+34.69MB; 50 MB double-copy (5.2549ms, +78.06MB RSS) vs single-copy (1.9348ms, +21.63MB RSS) = 2.716x slower","reproCommand":"node perf-audit/run.mjs --case ipc.chunkDoubleCopy.150mb","rootCause":"dd.slice(msg.data.start, msg.data.end) already allocates a standalone Uint8Array/ArrayBuffer, and wrapping it in new Uint8Array(...).buffer allocates and memcpys a second full 3 MB buffer per chunk before postMessage structured cloning.","impact":"2.716x CPU overhead and 2x transient memory bandwidth on every file open (up to 300+ MB copied for a 150 MB WAV), causing RSS spikes in the shared VS Code Extension Host.","rustFix":"Stream file ranges directly from Rust ear-core via memory-mapped or chunked file-descriptor reads (pread/mmap) without duplicating buffers across IPC."},{"id":"PERF-002","title":"Comparison host loads full file to RAM before slicing 3 MB IPC chunks","category":"IPC & Memory","severity":"P0","evidenceType":"MEASURED","file":"src/comparison/comparisonHost.ts","startLine":362,"endLine":403,"symbol":"ComparisonHost.open","caseId":"ipc.chunkSingleCopy.50mb","observedMetrics":"50 MB single-copy chunking: mean=1.9348ms, p95=3.6959ms, alloc=0.70KiB, rssDelta=+21.63MB per track (scales linearly up to 8 comparison tracks)","reproCommand":"node perf-audit/run.mjs --case ipc.chunkSingleCopy.50mb","rootCause":"On the first compare.read, vscode.workspace.fs.readFile loads the entire encoded audio file into file.bytes in Node RAM, then slices 3 MB copies sequentially until EOF before clearing file.bytes.","impact":"Loading 8 large uncompressed files in comparison mode spikes Extension Host RSS by hundreds of megabytes while serializing full-file buffers through postMessage.","rustFix":"Open comparison tracks by native path inside ear-engine/ear-core with zero-copy mmap or streaming demuxers, sending only lightweight metadata and rendered overview tiles to the UI."},{"id":"PERF-003","title":"AudioPreviewDocument pins full raw file bytes indefinitely in Node RAM","category":"IPC & Memory","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/audioPreviewEditor.ts","startLine":49,"endLine":72,"symbol":"AudioPreviewDocument.readFile","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"AudioPreviewDocument.create calls vscode.workspace.fs.readFile(uri) and stores the complete Uint8Array in this._documentData for the entire lifetime of the custom document; neither chunk completion nor dispose() releases _documentData.","impact":"Every open audio editor permanently pins 1x full raw file size in the Node Extension Host in addition to the webview copy and decoded PCM AudioBuffer.","rustFix":"Never hold raw file bytes in Extension Host RAM; keep only file path and stat fingerprint, delegating random-access reads and decoding to ear-core."},{"id":"PERF-004","title":"Single-file custom editor sets retainContextWhenHidden: true","category":"IPC & Memory","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/audioPreviewEditor.ts","startLine":124,"endLine":135,"symbol":"AudioPreviewEditorProvider.register","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"registerCustomEditorProvider enables webviewOptions.retainContextWhenHidden: true, preventing VS Code from suspending or reclaiming hidden audio editor webviews.","impact":"Opening 5-10 long audio files keeps every tab's decoded AudioBuffer, raw _fileData, STFT caches, WebGL textures, and WASM heaps resident simultaneously (multi-GB RSS).","rustFix":"Persist lightweight view state in ear-engine and allow hidden tabs to evict decoded PCM/textures, rehydrating instantly from ear-core's shared cache on focus."},{"id":"PERF-005","title":"Comparison panel sets retainContextWhenHidden: true across up to 8 tracks","category":"IPC & Memory","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/comparison/comparisonHost.ts","startLine":67,"endLine":76,"symbol":"ComparisonHost.open","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"createWebviewPanel configures retainContextWhenHidden: true for the multi-track comparison panel, retaining all 8 decoded AudioBuffers, aligned duplicates, 32 MB StftCache, waveform envelopes, and background workers while hidden.","impact":"A single backgrounded 8-track comparison session permanently retains 1-2+ GB of Chromium renderer and worker memory.","rustFix":"Store track audio and tile caches in a bounded LRU inside ear-core/ear-engine so hidden comparison views hold zero duplicate PCM in the webview."},{"id":"PERF-006","title":"Webview copies decoded PCM via JS-iterated Float32Array.from per channel","category":"IPC & Memory","severity":"P0","evidenceType":"MEASURED","file":"src/webview/components/webview/webview.ts","startLine":734,"endLine":742,"symbol":"WebView.activateUI","caseId":"ipc.webviewFloat32From.300sStereo","observedMetrics":"300s stereo Float32Array.from: mean=7.6383ms, p95=10.3757ms, rssDelta=+214.00MB vs typed slice (4.2896ms, 0MB RSS) = 1.781x slower","reproCommand":"node perf-audit/run.mjs --case ipc.webviewFloat32From.300sStereo","rootCause":"WebView.activateUI allocates an extra Float32Array via Float32Array.from(decoder.samples[ch]) (which runs JS iteration protocol) before calling audioBuffer.copyToChannel(d, ch), even though decoder.samples[ch] is already a Float32Array.","impact":"Adds an unnecessary 115.2 MB full-file allocation and 214 MB RSS spike on 300s stereo files, taking 1.781x longer than memcpy-backed typed slice and blocking UI activation.","rustFix":"Decode directly into planar f32 buffers inside ear-core and stream playback/visualization windows without duplicating whole-file AudioBuffers in the webview."},{"id":"PERF-007","title":"WebView._fileData retains full raw encoded bytes after decode completes","category":"IPC & Memory","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/components/webview/webview.ts","startLine":589,"endLine":599,"symbol":"WebView.onReceiveMessage","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"WebView allocates this._fileData = new Uint8Array(msg.data.wholeLength) on the first DATA chunk and passes it to _createDecoder, but never sets this._fileData = undefined after activateUI finishes decoding.","impact":"Permanently doubles webview memory footprint alongside the decoded AudioBuffer (e.g., an extra 150 MB retained per open WAV tab until reload or tab close).","rustFix":"Eliminate raw-byte buffering in the webview altogether by decoding inside ear-core directly from disk."},{"id":"PERF-008","title":"Serial stop-and-wait IPC chunk protocol stalls large file transfers","category":"IPC & Memory","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/components/webview/webview.ts","startLine":579,"endLine":609,"symbol":"WebView.onReceiveMessage","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"After CONFIG, the webview requests 500 KB, waits for the host reply, then requests sequential 3 MB chunks one at a time (if end \u003c wholeLength -> postMessage next DATA), incurring 50+ serial IPC round-trips for a 150 MB file.","impact":"IPC round-trip latency and main-thread scheduling jitter accumulate linearly with file size, delaying time-to-first-waveform on remote/SSH and large local workspaces.","rustFix":"Bypass VS Code webview postMessage file transfer completely by having ear-core read the file natively or stream over a pipelined local binary channel."},{"id":"PERF-009","title":"EssentiaHostClient copies and transfers entire channel PCM regardless of time zoom","category":"IPC & Memory","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/essentiaHostClient.ts","startLine":189,"endLine":219,"symbol":"EssentiaHostClient.requestStft","caseId":"ipc.stftFullChannelSlice.300s","observedMetrics":"300s mono channel slice copy: mean=1.6801ms, p95=1.8676ms, bytesCopied=57,600,000 (57.6 MB per channel before Electron IPC structured clone)","reproCommand":"node perf-audit/run.mjs --case ipc.stftFullChannelSlice.300s","rootCause":"requestStft slices channelData.buffer.slice(byteOffset, byteOffset + byteLength) over the entire channel instead of slicing only [minTime - windowSize/2, maxTime + windowSize/2], sending the whole track over IPC on every Essentia STFT cache miss.","impact":"Zooming into a 1-second region of a 5-minute stereo file copies and IPC-serializes 115.2 MB of PCM across Electron processes on every zoom/window/hop change.","rustFix":"Keep decoded PCM resident in ear-core and send only lightweight STFT parameter structs (channel, start_sample, end_sample, n_fft, hop) over IPC."},{"id":"PERF-010","title":"STFT wire unpacks compact Float32Array into boxed number[][] then re-flattens","category":"IPC & Memory","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/essentiaHostClient.ts","startLine":92,"endLine":102,"symbol":"EssentiaHostClient._cacheSpectrogram","caseId":"ipc.stftWireRoundTrip.1800x2048","observedMetrics":"1800x2048 wire->number[][]->slice->flatten: mean=8.1480ms, p95=12.1670ms, alloc=11,006.97KiB, heapPeak=120.75MB, rssDelta=+47.89MB","reproCommand":"node perf-audit/run.mjs --case ipc.stftWireRoundTrip.1800x2048","rootCause":"_cacheSpectrogram calls stftWireToSpectrogram to expand compact row-major Float32Array (4 B/val) into JS number[][] (8+ B/val + array headers), caches up to 4 grids, slices each row with row.slice(), and finally flattens right back to Float32Array for WebGL upload.","impact":"Burns 11+ MiB JS heap allocations and +47.89 MB RSS per STFT round-trip while doubling memory for cached spectrograms (up to 4 cached grids x ~30 MB+ each).","rustFix":"Keep spectrograms strictly as contiguous row-major Float32Array (or R16F/R32F packed buffers) end-to-end from ear-core through cache directly into WebGL texImage2D."},{"id":"PERF-011","title":"profileToWire duplicates all 8 sequence and harmonic typed arrays via buffer.slice","category":"IPC & Memory","severity":"P1","evidenceType":"MEASURED","file":"src/shared/sequenceFeatureCompute.ts","startLine":57,"endLine":81,"symbol":"profileToWire","caseId":"ipc.sequenceProfileToWire.7200","observedMetrics":"7200 sequence + 6000 chroma + 112500 melody wire round-trip: mean=0.1118ms, p95=0.1606ms, alloc=4.52KiB, rssDelta=+8.86MB","reproCommand":"node perf-audit/run.mjs --case ipc.sequenceProfileToWire.7200","rootCause":"profileToWire and harmonicToWire copy every freshly allocated Float32Array (timeSec, f0Hz, f0Confidence, onsetFlux, chroma, chromaTimeSec, melodyHz, melodyConfidence) via .buffer.slice()/.slice().buffer even when the producer owns those buffers exclusively.","impact":"Doubles transient typed-array allocation (+8.86 MB RSS delta for 5-min clip with 112.5k melody frames) before postMessage structured cloning.","rustFix":"Pack sequence and harmonic curves into a single flat binary buffer in ear-core and transfer ownership zero-copy to the frontend."},{"id":"PERF-012","title":"Startup synchronously scans every sample of every channel for min/max amplitude","category":"IPC & Memory","severity":"P1","evidenceType":"MEASURED","file":"src/webview/services/analyzeSettingsService.ts","startLine":1158,"endLine":1172,"symbol":"AnalyzeSettingsService.fromDefaultSetting","caseId":"ipc.bufferMinMaxScan.60s8ch","observedMetrics":"60s 8-channel synchronous min/max scan: mean=26.8499ms, p95=27.6654ms, alloc=48.46KiB (blocks main UI thread during activateUI)","reproCommand":"node perf-audit/run.mjs --case ipc.bufferMinMaxScan.60s8ch","rootCause":"AnalyzeSettingsService.fromDefaultSetting iterates sample-by-sample across every channel of the decoded AudioBuffer on the main UI thread solely to find global min/max amplitude bounds.","impact":"Adds 26.85 ms of synchronous main-thread jank on a 60s 8ch clip (over 130 ms on 5-min 8ch), duplicating work that decoding and waveform envelope generation already touch.","rustFix":"Compute exact per-channel min/max/peak/RMS and waveform mipmaps in a single fused SIMD pass during ear-core decode."},{"id":"PERF-013","title":"SphereDecoder uses per-byte 2**(index*8) exponentiation in inner PCM decode loop","category":"Decoders","severity":"P0","evidenceType":"MEASURED","file":"src/webview/decoders/sphereDecoder.ts","startLine":176,"endLine":187,"symbol":"SphereDecoder.decode","caseId":"decoders.sphere.24bit.60sStereo","observedMetrics":"60s stereo 24-bit SPHERE decode: mean=129.3974ms, p95=130.1600ms, alloc=303.32KiB, rssDelta=+60.30MB (17.28 MB payload)","reproCommand":"node perf-audit/run.mjs --case decoders.sphere.24bit.60sStereo","rootCause":"Inside the triple-nested frame x channel x byte loop, SphereDecoder computes value += this._data[offset + byte] * 2 ** (index * 8) and divides by sign on every sample instead of specialized 16/24/32-bit bit-shift + reciprocal-multiply loops.","impact":"Blocks the main webview thread for 129.4 ms on a 60s stereo 24-bit SPHERE file (over 640 ms for 5 minutes) with 60.3 MB RSS growth.","rustFix":"Implement specialized little/big-endian 8/16/24/32-bit PCM unpackers in Rust ear-core using SIMD and reciprocal float scaling off the UI thread."},{"id":"PERF-014","title":"SPHERE files are decoded twice synchronously on the webview UI thread","category":"Decoders","severity":"P0","evidenceType":"MEASURED","file":"src/webview/decoders/decoderFactory.ts","startLine":22,"endLine":26,"symbol":"createDecoder","caseId":"decoders.sphere.32bit.30s4ch","observedMetrics":"Single 30s 4ch 32-bit SPHERE decode: mean=157.8185ms, p95=158.9981ms, alloc=316.38KiB, rssDelta=+51.66MB (executed 2x = ~315.6ms UI freeze per open)","reproCommand":"node perf-audit/run.mjs --case decoders.sphere.32bit.30s4ch","rootCause":"createDecoder calls decoder.decode() at line 24 for .sph files, and then WebView.activateUI (src/webview/components/webview/webview.ts:728) unconditionally calls decoder.decode() a second time; unlike WasmDecoder/WebAudioDecoder where decode() is a no-op, SphereDecoder.decode() calls this.dispose() and re-decodes the entire file from scratch.","impact":"Exactly doubles SPHERE decode latency and memory churn synchronously on the UI thread (~316 ms freeze on a 30s 4ch 32-bit file).","rustFix":"Move SPHERE demuxing and PCM decoding into ear-core's unified async decode pipeline with idempotent decoded-buffer handles."},{"id":"PERF-015","title":"SphereDecoder parses ASCII headers via byte-by-byte string concatenation","category":"Decoders","severity":"P1","evidenceType":"MEASURED","file":"src/webview/decoders/sphereDecoder.ts","startLine":50,"endLine":60,"symbol":"SphereDecoder.decode","caseId":"decoders.sphere.16bit.10sStereo","observedMetrics":"10s stereo 16-bit SPHERE decode: mean=16.9930ms, p95=17.5255ms, alloc=194.46KiB, rssDelta=+11.08MB","reproCommand":"node perf-audit/run.mjs --case decoders.sphere.16bit.10sStereo","rootCause":"The local ascii() helper iterates byte-by-byte over up to 1 MiB headers appending text += String.fromCharCode(byte), creating O(N) intermediate strings instead of validating bytes and decoding with TextDecoder.","impact":"Adds GC pressure and quadratic rope-flattening cost on large NIST SPHERE headers alongside synchronous 16-bit PCM unpacking.","rustFix":"Parse SPHERE ASCII headers directly over &[u8] slices in ear-core without allocating per-byte strings."},{"id":"PERF-016","title":"decodeOggOpus runs full-file Ogg CRC-32 validation three separate times","category":"Decoders","severity":"P0","evidenceType":"MEASURED","file":"src/webview/decoders/wasmDecoder.ts","startLine":39,"endLine":56,"symbol":"decodeOggOpus","caseId":"decoders.oggOpusTripleCrc.10mb","observedMetrics":"10 MB Ogg Opus triple-CRC: mean=64.5518ms, p95=66.7109ms, alloc=67.53KiB vs single-CRC (21.3886ms) = 3.018x slower","reproCommand":"node perf-audit/run.mjs --case decoders.oggOpusTripleCrc.10mb","rootCause":"sequentialOggOpusStreams calls singleOggOpusLength (pass 1), then trimSingleOggOpus calls singleOggOpusLength again (pass 2), then decodeOggOpus calls singleOggOpusLength a third time (pass 3), hashing every byte of the file three times on the UI thread.","impact":"Wastes 43+ ms of synchronous main-thread CPU per 10 MB Opus file (3.018x overhead) before and after WASM decoding.","rustFix":"Perform single-pass Ogg page framing, CRC validation, and granule-position trimming inside ear-core using Symphonia/libopus in Rust."},{"id":"PERF-017","title":"singleOggOpusLength runs scalar byte-by-byte JS CRC-32 with inner branch","category":"Decoders","severity":"P1","evidenceType":"MEASURED","file":"src/webview/decoders/oggOpusLength.ts","startLine":56,"endLine":64,"symbol":"singleOggOpusLength","caseId":"decoders.oggOpusSingleCrc.10mb","observedMetrics":"10 MB single Ogg CRC pass: mean=21.3886ms, p95=23.2661ms, alloc=64.79KiB (~467 MB/s scalar JS throughput on UI thread)","reproCommand":"node perf-audit/run.mjs --case decoders.oggOpusSingleCrc.10mb","rootCause":"CRC-32 executes a single-byte lookup loop across every page byte with an inner ternary (index >= offset + 22 && index \u003c offset + 26 ? 0 : bytes[index]) instead of splitting the 4 checksum bytes out and using slicing-by-8 or hardware CRC.","impact":"Blocks the UI thread for 21.4 ms per 10 MB even for a single validation pass (100+ ms on long Opus recordings).","rustFix":"Use slicing-by-8 or SIMD CRC-32 in Rust ear-core on a background worker thread."},{"id":"PERF-018","title":".ogg loader blindly spawns Vorbis WASM worker and fails before trying Opus","category":"Decoders","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/decoders/wasmDecoder.ts","startLine":111,"endLine":124,"symbol":"decodeWithWasm","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"For any .ogg extension, decodeWithWasm dynamically imports @wasm-audio-decoders/ogg-vorbis, spawns a worker, transfers the full file, waits for decodeFile() to throw, terminates the worker, and only then invokes decodeOggOpus instead of inspecting the 8-byte page-0 codec magic ('OpusHead' vs '\\x01vorbis').","impact":"Every Ogg Opus file with a .ogg extension pays full Vorbis WASM chunk fetch, worker startup, full-file transfer, and error teardown before Opus decoding even begins.","rustFix":"Probe container and codec magic bytes in O(1) inside ear-core's Symphonia probe before instantiating the exact codec decoder."},{"id":"PERF-019","title":"Chained Ogg Opus spawns a fresh worker per stream and double-allocates PCM","category":"Decoders","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/decoders/wasmDecoder.ts","startLine":44,"endLine":89,"symbol":"decodeOggOpus","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Inside the chained-stream loop, decodeOggOpus instantiates and frees a brand-new OggOpusDecoderWebWorker per logical stream, retains every decoded stream's Float32Array[], and then allocates a second full-length Float32Array[] to copy-concatenate them.","impact":"Multi-segment chained Opus streams suffer N worker spawns/WASM initializations and 2x peak decoded PCM memory.","rustFix":"Reuse a single Symphonia/Opus decoder state across chained logical streams in ear-core, appending into a pre-sized or chunked PCM store."},{"id":"PERF-020","title":"Local AAC decoder materializes full interleaved PCM before planar deinterleave","category":"Decoders","severity":"P1","evidenceType":"MEASURED","file":"src/webview/decoders/aacDecodeCore.ts","startLine":50,"endLine":85,"symbol":"decodeAacLocally","caseId":"decoders.aacDeinterleave.60sStereo","observedMetrics":"60s stereo AAC deinterleave + finite check: mean=7.0596ms, p95=8.0251ms, alloc=443.88KiB (2x peak PCM RAM during copy)","reproCommand":"node perf-audit/run.mjs --case decoders.aacDeinterleave.60sStereo","rootCause":"Aurora's asset.decodeToBuffer() accumulates the entire decoded file into one monolithic interleaved Float32Array, after which decodeAacLocally allocates planar Float32Array[] and deinterleaves sample-by-sample with per-sample Number.isFinite() checks.","impact":"Doubles peak PCM RAM during AAC/M4A decode (46+ MB peak for 60s stereo; 230+ MB for 5 min) plus extra deinterleave latency.","rustFix":"Decode AAC packets frame-by-frame in ear-core directly into planar f32 buffers using Symphonia AAC without holding an interleaved whole-file buffer."},{"id":"PERF-021","title":"m4aPresentation re-parses all sibling MP4 boxes and strings on every child() lookup","category":"Decoders","severity":"P2","evidenceType":"MEASURED","file":"src/webview/decoders/m4aPresentation.ts","startLine":6,"endLine":34,"symbol":"children","caseId":"decoders.m4aPresentation.4000stts","observedMetrics":"4000-entry stts M4A presentation parse: mean=0.0339ms, p95=0.0431ms, alloc=17.70KiB","reproCommand":"node perf-audit/run.mjs --case decoders.m4aPresentation.4000stts","rootCause":"child() invokes children() to allocate a full Box[] array, create a new Uint8Array(4) view, and spread into String.fromCharCode(...) for every sibling atom on every lookup (invoked 10+ times across moov/trak/mdia/minf/stbl/udta).","impact":"Allocates unnecessary temporary objects and strings when inspecting M4A/MP4 containers with many metadata or edit atoms.","rustFix":"Match MP4 FourCC box headers as u32 integers in a single streaming pass in ear-core's ISO-BMFF demuxer."},{"id":"PERF-022","title":"AacDecoder fetches worker uncached, copies raw bytes, and runs JS AAC before native Web Audio","category":"Decoders","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/decoders/aacDecoder.ts","startLine":69,"endLine":119,"symbol":"AacDecoder.decodeAsync","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"AacDecoder.decodeAsync fetches aacDecoderWorker.js with no cache, creates a new Blob Worker, copies the full encoded file via this._data.slice() before transfer, and decoderFactory.ts tries this pure-JS Aurora decoder ahead of Chromium's native C++ FFmpeg AAC decoder.","impact":"Pure-JS AAC decoding is an order of magnitude slower than native decoding and wastes worker startup + raw buffer copy memory on every .aac/.m4a file.","rustFix":"Decode AAC/M4A natively in ear-core (Symphonia or platform MediaFoundation/CoreAudio/FFmpeg) without JS Aurora or throwaway Blob Workers."},{"id":"PERF-023","title":"WebAudioDecoder double-scans WAV chunks, copies raw file, and opens a throwaway AudioContext","category":"Decoders","severity":"P1","evidenceType":"MEASURED","file":"src/webview/decoders/webAudioDecoder.ts","startLine":62,"endLine":88,"symbol":"WebAudioDecoder.decodeAsync","caseId":"decoders.wavHeaders.doubleScan.20mb","observedMetrics":"20 MB WAV double header scan: mean=0.0014ms, p95=0.0026ms, alloc=0.94KiB (followed by full raw buffer slice copy + throwaway OS AudioContext open/close)","reproCommand":"node perf-audit/run.mjs --case decoders.wavHeaders.doubleScan.20mb","rootCause":"decodeAsync parses RIFF chunks twice (parseWavBitsPerSample + parseWavSampleRate), creates and closes a dedicated OS-backed AudioContext solely to call decodeAudioData, and slices a full copy of this._data.buffer (100+ MB for large WAVs) before WebView creates a second AudioContext.","impact":"Causes a full extra raw-file allocation (100-500 MB for large WAVs) plus OS audio-device initialization latency just to decode uncompressed PCM that requires no codec.","rustFix":"Decode WAV/RIFF directly in ear-core in a single header + streaming PCM pass without ever touching Web Audio decodeAudioData."},{"id":"PERF-024","title":"parseFlacBitsPerSample runs a 108-iteration bit-by-bit closure loop for a fixed 5-bit field","category":"Decoders","severity":"P2","evidenceType":"MEASURED","file":"src/webview/utils/audioFileBitDepth.ts","startLine":91,"endLine":111,"symbol":"parseFlacBitsPerSample","caseId":"decoders.flacHeader.bitLoop10k","observedMetrics":"10k FLAC header parses: mean=1.4046ms, p95=1.5408ms, alloc=2,032.70KiB, heapPeak=102.26MB","reproCommand":"node perf-audit/run.mjs --case decoders.flacHeader.bitLoop10k","rootCause":"Allocates a subarray and a closure readBits() that loops 108 times with floating-point division and modulo to skip fixed-offset fields instead of reading (((data[20] & 0x01) \u003c\u003c 4) | (data[21] >>> 4)) + 1 in O(1).","impact":"Unnecessary closure/subarray heap churn (~200 B/call) when scanning FLAC metadata headers.","rustFix":"Read FLAC STREAMINFO bit depth with two indexed byte operations in ear-core's zero-allocation metadata prober."},{"id":"PERF-025","title":"Essentia STFT incurs 3x per-frame WASM embind crossings, running 6.05x slower than JS Ooura","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/shared/stftEssentiaCompute.ts","startLine":80,"endLine":95,"symbol":"computeEssentiaStftSpectrogram","caseId":"stft.essentia.real.60s.w4096h1024","observedMetrics":"60s W=4096 H=1024 Essentia STFT: mean=880.2861ms, p95=884.5069ms, alloc=15,848.37KiB, rssDelta=+43.81MB vs Ooura (145.4002ms) = 6.054x slower","reproCommand":"node perf-audit/run.mjs --case stft.essentia.real.60s.w4096h1024","rootCause":"For every single STFT frame (2,813 frames at 60s), the JS loop allocates/frees 3 C++ embind vectors (arrayToVector, Windowing, Spectrum, vectorToArray, 3x freeEssentiaVector), spending most wall time in JS\u003c->WASM marshaling and Emscripten heap churn.","impact":"A 60s stereo file takes ~1.76 seconds of blocked Extension Host compute (880 ms/ch, scaling 2.000x from 30s to 60s), starving all other VS Code audio tabs.","rustFix":"Run the entire STFT frame loop inside Rust ear-core using realfft/rustfft with Rayon multi-core parallelism and zero per-frame FFI crossings."},{"id":"PERF-026","title":"Essentia STFT recomputes the window function inside WASM on every single frame","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/shared/stftEssentiaCompute.ts","startLine":81,"endLine":88,"symbol":"computeEssentiaStftSpectrogram","caseId":"stft.essentia.real.30s.w4096h1024","observedMetrics":"30s W=4096 H=1024 Essentia STFT: mean=440.0705ms, p95=441.2827ms, alloc=6,055.22KiB vs Ooura (78.6335ms) = 5.596x slower","reproCommand":"node perf-audit/run.mjs --case stft.essentia.real.30s.w4096h1024","rootCause":"essentia.Windowing(frameVec, false, windowSize, windowType, 0, false) instantiates a fresh Essentia Windowing algorithm and regenerates all windowSize trigonometric weights on every frame instead of multiplying by a precomputed window once.","impact":"Adds an entire extra WASM algorithm creation, allocation, and cosine generation per frame (1,407x for 30s; 2,813x for 60s).","rustFix":"Precompute the window vector once per (windowSize, windowType) in ear-core and fuse window multiplication with frame extraction via SIMD."},{"id":"PERF-027","title":"Essentia STFT computes and allocates all windowSize/2 bins even when frequency-zoomed","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/shared/stftEssentiaCompute.ts","startLine":41,"endLine":55,"symbol":"computeEssentiaStftSpectrogram","caseId":"stft.essentia.real.10s.w8192h1024","observedMetrics":"10s W=8192 H=1024 Essentia STFT (4096 bins): mean=274.3485ms, p95=275.6615ms, alloc=15,511.32KiB, heapPeak=122.06MB","reproCommand":"node perf-audit/run.mjs --case stft.essentia.real.10s.w8192h1024","rootCause":"computeEssentiaStftSpectrogram ignores settings.minFrequency/maxFrequency, hardcoding minFreqIndex = 0 and maxFreqIndex = windowSize / 2, allocating, computing dB, and IPC-transferring all 4,096 bins per frame even if the user views 20-500 Hz.","impact":"Inflates powerFlat/dbFlat memory, log10 conversion time, and IPC payload by up to 10-50x on frequency-zoomed W=8192..32768 views.","rustFix":"Slice to [min_bin, max_bin] immediately after FFT inside ear-core before magnitude/dB conversion and IPC transfer, or tile spectrograms on demand."},{"id":"PERF-028","title":"Essentia STFT allocates frameCenters array, polls Date.now() per frame, and yields every 12ms","category":"STFT & Spectrogram","severity":"P1","evidenceType":"MEASURED","file":"src/shared/stftEssentiaCompute.ts","startLine":48,"endLine":70,"symbol":"computeEssentiaStftSpectrogram","caseId":"stft.essentia.real.5s.w2048h512","observedMetrics":"5s W=2048 H=512 Essentia STFT: mean=80.6104ms, p95=84.2687ms, alloc=2,188.18KiB vs Ooura (12.0222ms) = 6.705x slower","reproCommand":"node perf-audit/run.mjs --case stft.essentia.real.5s.w2048h512","rootCause":"Pre-builds a JS number[] array of every frame center instead of direct arithmetic (startIndex + frameIdx * hopSize), queries Date.now() every frame, and forces setTimeout(resolve, 0) macrotask yields every 12 ms even inside a dedicated worker.","impact":"Adds timer jitter (1-4 ms per clamped macrotask yield in Chromium/Node) and unnecessary array allocations on every STFT pass.","rustFix":"Run STFT on dedicated OS threads in ear-core with lock-free atomic cancellation checks and no event-loop timer yields."},{"id":"PERF-029","title":"Ooura STFT runs synchronously on webview UI thread allocating boxed number[][] grids","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":255,"endLine":316,"symbol":"AnalyzeService._getSpectrogramOoura","caseId":"stft.ooura.60s.w4096h1024","observedMetrics":"60s W=4096 H=1024 Ooura STFT: mean=145.4002ms, p95=147.5941ms, alloc=25,664.47KiB, heapPeak=168.58MB, rssDelta=+22.08MB (per channel on UI thread)","reproCommand":"node perf-audit/run.mjs --case stft.ooura.60s.w4096h1024","rootCause":"_getSpectrogramOoura executes synchronously inside the render path on the main browser thread and allocates a boxed JS Array\u003cnumber>(binCount) for every frame (2,813 x 2,048 = 5.76M boxed doubles).","impact":"Freezes the UI for ~290 ms on 60s stereo (~1.16 s on 8-channel audio) and triggers 25.7 MiB/channel of V8 heap allocations per zoom/window change.","rustFix":"Compute STFT asynchronously in ear-core into a single contiguous Float32Array and return it for direct GPU upload."},{"id":"PERF-030","title":"AnalyzeService rebuilds window table and Ooura FFT plan from scratch on every STFT call","category":"STFT & Spectrogram","severity":"P1","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":189,"endLine":218,"symbol":"AnalyzeService.buildWindow","caseId":"stft.ooura.30s.w4096h1024","observedMetrics":"30s W=4096 H=1024 Ooura STFT: mean=78.6335ms, p95=81.9843ms, alloc=8,620.31KiB, rssDelta=+75.67MB","reproCommand":"node perf-audit/run.mjs --case stft.ooura.30s.w4096h1024","rootCause":"Every call to _getSpectrogramOoura and _getMelSpectrogramOoura calls this.buildWindow(windowSize, windowType) (re-evaluating Math.cos up to 32,768 times) and new Ooura(windowSize) (rebuilding twiddle/bit-reversal tables) per channel per redraw.","impact":"Duplicates FFT plan and trigonometric window initialization on every channel and every zoom/contrast/scale repaint.","rustFix":"Cache rustfft RealFftPlanner plans and window LUTs globally by (window_size, window_type) inside ear-core."},{"id":"PERF-031","title":"Ooura STFT runs a second full-grid pass dividing each bin by maxValue inside log10","category":"STFT & Spectrogram","severity":"P1","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":318,"endLine":324,"symbol":"AnalyzeService._getSpectrogramOoura","caseId":"stft.ooura.5s.w2048h512","observedMetrics":"5s W=2048 H=512 Ooura STFT: mean=12.0222ms, p95=12.9742ms, alloc=7,588.98KiB, heapPeak=132.69MB","reproCommand":"node perf-audit/run.mjs --case stft.ooura.5s.w2048h512","rootCause":"After accumulating all frames into boxed number[][], lines 318-322 walk the entire 2D array a second time doing floating-point division spectrogram[i][j] / maxValue before 10 * Math.log10(...) instead of precomputing invMax or subtracting maxDb in a flat Float32Array pass.","impact":"Doubles memory traversal over non-contiguous JS arrays and performs millions of divisions on high-resolution spectrograms.","rustFix":"Normalize dB values in-place on a flat contiguous f32 slice using fast vectorized log2/SIMD multiplication or normalize directly in the WebGL fragment shader."},{"id":"PERF-032","title":"_getMelSpectrogramOoura allocates 3 FFT work buffers and spectrum[] on every frame","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":407,"endLine":444,"symbol":"AnalyzeService._getMelSpectrogramOoura","caseId":"stft.ooura.mel.30s.w4096h1024","observedMetrics":"30s W=4096 H=1024 Ooura Mel STFT: mean=127.2930ms, p95=129.1202ms, alloc=19,276.46KiB vs linear STFT (78.6335ms) = 1.619x slower","reproCommand":"node perf-audit/run.mjs --case stft.ooura.mel.30s.w4096h1024","rootCause":"Unlike _getSpectrogramOoura, _getMelSpectrogramOoura constructs scalarArrayFactory(), two vectorArrayFactory() Float64Arrays, and a dynamic spectrum: number[] with .push() inside the per-frame loop (1,407 allocations x 4 buffers for 30s).","impact":"Makes Mel spectrogram 1.619x slower than linear STFT with 19.3 MiB of per-channel GC churn on a 30s clip, stalling the UI thread.","rustFix":"Hoist reusable thread-local FFT scratch buffers and compute sparse Mel projection in-place inside ear-core."},{"id":"PERF-033","title":"applyMelFilterBank executes dense matrix multiply over >95% zero triangular weights","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":464,"endLine":530,"symbol":"AnalyzeService.applyMelFilterBank","caseId":"stft.ooura.mel.15s.w2048h512","observedMetrics":"15s W=2048 H=512 Ooura Mel STFT (40 mels): mean=63.3901ms, p95=64.9434ms, alloc=5,282.35KiB","reproCommand":"node perf-audit/run.mjs --case stft.ooura.mel.15s.w2048h512","rootCause":"applyMelFilterBank builds a full numFilters x spectrum.length dense number[][] table filled mostly with 0s, multiplies every zero bin on every frame (40 x 2,048 = 81,920 MACs/frame instead of ~4,096), and joins a 5-element string cache key every frame.","impact":"Performs ~20x more multiply-adds than needed per frame (115M MACs vs 5.7M MACs on 30s W=4096) and allocates a cache key string on every frame.","rustFix":"Represent Mel filterbanks as sparse CSR (start_bin, weights_slice) entries in ear-core so each FFT bin contributes only to its 1-2 overlapping triangular bands."},{"id":"PERF-034","title":"_getMelSpectrogramFromHost inverts dB via Math.pow(10, db/10) per bin before Mel projection","category":"STFT & Spectrogram","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/services/analyzeService.ts","startLine":334,"endLine":381,"symbol":"AnalyzeService._getMelSpectrogramFromHost","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Because host STFT returns dB values, _getMelSpectrogramFromHost runs row.map(db => Math.pow(10, db / 10)) allocating a new JS array per frame, applies dense applyMelFilterBank, and then runs 10 * Math.log10(...) a second time.","impact":"Executes millions of Math.pow calls and allocates a full temporary number[][] copy on the UI thread whenever viewing Mel scale with Essentia backend.","rustFix":"Project linear power spectra onto sparse Mel bands directly inside ear-core before a single final dB conversion."},{"id":"PERF-035","title":"essentiaSpectrum wrapper copies via Float32Array.from and slices output every frame","category":"STFT & Spectrogram","severity":"P0","evidenceType":"MEASURED","file":"src/shared/essentiaSpectrum.ts","startLine":4,"endLine":18,"symbol":"essentiaSpectrum","caseId":"stft.essentiaSpectrumWrapper.1000frames","observedMetrics":"1000 frames of 2048-pt essentiaSpectrum: mean=115.6263ms, p95=116.2420ms, alloc=1,608.02KiB, heapPeak=109.40MB (0.116ms/frame)","reproCommand":"node perf-audit/run.mjs --case stft.essentiaSpectrumWrapper.1000frames","rootCause":"Every invocation runs Float32Array.from(frame) (JS iterator over Float64Array), converts to WASM std::vector via arrayToVector, calls Spectrum, converts back via vectorToArray, and calls .slice() to copy a third time before manually freeing both vectors.","impact":"Single-frame comparison live/STFT spectrum calls pay 3 full array copies + 2 WASM heap malloc/frees per frame (~116 ms per 1000 frames).","rustFix":"Replace essentiaSpectrum with a persistent Rust realfft engine in ear-core accepting f32 slices directly."},{"id":"PERF-036","title":"flattenSpectrogramForUpload retains grow-only 29.5 MB module scratch buffer forever","category":"STFT & Spectrogram","severity":"P1","evidenceType":"MEASURED","file":"src/webview/components/spectrogram/spectrogramRenderer.ts","startLine":129,"endLine":150,"symbol":"flattenSpectrogramForUpload","caseId":"stft.spectrogramFlatten.3600x2048","observedMetrics":"3600x2048 spectrogram flatten: mean=5.4880ms, p95=7.2309ms, alloc=125.04KiB, retainedScratch=29.49MB (7,372,800 floats)","reproCommand":"node perf-audit/run.mjs --case stft.spectrogramFlatten.3600x2048","rootCause":"Module-level _texUploadScratch only grows when needed and is never shrunk or released in SpectrogramRenderer.dispose(), while every render still performs a full nested O(frames * bins) copy from number[][] into _texUploadScratch.","impact":"Permanently leaks up to ~30-60 MB per webview after viewing a single high-resolution spectrogram, plus 5.5 ms wasted re-flattening per channel.","rustFix":"Deliver already-flat Float32Array buffers from ear-core so WebGL texImage2D uploads directly with zero flatten loop or persistent scratch buffer."},{"id":"PERF-037","title":"SpectrogramRenderer deletes and re-uploads full R32F WebGL2 texture on uniform-only changes","category":"STFT & Spectrogram","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/components/spectrogram/spectrogramRenderer.ts","startLine":196,"endLine":243,"symbol":"SpectrogramRenderer.render","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"SpectrogramRenderer.render unconditionally calls flattenSpectrogramForUpload, gl.deleteTexture, gl.createTexture, and gl.texImage2D(R32F, ...) on every call, even when only shader uniforms (u_low, u_high, u_freqMode, u_hybridRatio) changed.","impact":"Dragging contrast sliders or toggling Linear/Log/Hybrid scale re-uploads 20-30 MB per channel over the GPU bus on every frame instead of a \u003c0.1 ms uniform draw.","rustFix":"Separate immutable STFT texture upload from uniform redraw in the spectrogram view, updating only shader uniforms when the underlying ear-core STFT revision is unchanged."},{"id":"PERF-038","title":"SpectrogramComponent creates a new WebGL2 context and compiles shaders on every redraw","category":"STFT & Spectrogram","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/components/spectrogram/spectrogramComponent.ts","startLine":229,"endLine":246,"symbol":"WaveFormComponent.drawSpectrogramWebGL","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Every STFT redraw tears down the DOM canvas, creates a brand-new HTMLCanvasElement, calls new SpectrogramRenderer(canvas) (creating a fresh WebGL2RenderingContext and compiling GLSL shaders via twgl.createProgramInfo), renders 1 frame, and calls dispose() without releasing the GL context or program.","impact":"Causes severe GPU driver stalls on every zoom/setting change and quickly exhausts Chromium's 16-WebGL-context limit on multichannel (4-8ch) files, forcing silent fallback to slow Canvas2D.","rustFix":"Maintain a single persistent WebGL2 context/program (or offscreen compositor) across channel redraws and never recompile shaders per render."},{"id":"PERF-039","title":"SpectrogramComponent supersamples dual canvases up to 8192x4096 (256 MB VRAM/channel)","category":"STFT & Spectrogram","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/components/spectrogram/spectrogramComponent.ts","startLine":113,"endLine":133,"symbol":"WaveFormComponent.constructor","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Both mainCanvas and axisCanvas are allocated at backingScale = Math.min(dpr * 2, 3.5) up to 8192 x 4096 pixels (128 MB RGBA per canvas = 256 MB per channel) regardless of actual CSS display viewport dimensions.","impact":"A 4-8 channel file on a HiDPI display with High-Res mode can exceed 1 GB of GPU compositor backing store, causing OOM or compositor frame drops.","rustFix":"Size canvas backing stores strictly to visible CSS viewport x devicePixelRatio (capped at 2x) and let the GPU shader / ear-core tile pyramid handle zoom sharpness."},{"id":"PERF-040","title":"Canvas2D spectrogram fallback allocates CSS rgb() string per bin cell","category":"STFT & Spectrogram","severity":"P1","evidenceType":"MEASURED","file":"src/webview/services/analyzeService.ts","startLine":38,"endLine":50,"symbol":"spectrogramDataColorCss","caseId":"stft.canvas2dColorStrings.600x1024","observedMetrics":"600x1024 Canvas2D color strings: mean=56.9658ms, p95=65.7335ms, alloc=5,086.79KiB, totalChars=8,649,900 (614,400 string allocations)","reproCommand":"node perf-audit/run.mjs --case stft.canvas2dColorStrings.600x1024","rootCause":"When WebGL2 is unavailable or evicted, drawLinear/Log/Mel/HybridSpectrogram calls getSpectrogramColor() -> spectrogramDataColorCss() to format a new 'rgb(r,g,b)' template string and issue a separate context.fillRect() for every single bin of every frame.","impact":"Allocates 614k+ strings (5.1 MiB) and issues 614k+ Canvas2D fillRect commands per channel (~57 ms string formatting alone, seconds including browser rasterization).","rustFix":"Write quantized 8-bit colormap pixels directly into a Uint32Array ImageData buffer via a 256-entry RGBA LUT (or return pre-colored tiles from ear-core) and blit once with putImageData."},{"id":"PERF-041","title":"computeHarmonicFeatures blocks 4.78s on 60s audio with unchunked full-signal Melodia WASM","category":"Sequence & Harmonic","severity":"P0","evidenceType":"MEASURED","file":"src/shared/harmonicFeatureCompute.ts","startLine":214,"endLine":260,"symbol":"computeHarmonicFeatures","caseId":"harmonic.essentia.real.60s","observedMetrics":"60s harmonic analysis: mean=4,779.4319ms, p95=4,779.4319ms, alloc=9,276.90KiB, rssDelta=+22.06MB (11.85x slower than 5s clip at 403.32ms)","reproCommand":"node perf-audit/run.mjs --case harmonic.essentia.real.60s","rootCause":"Passes the entire mono signal (up to 5 min = 14.4M floats) in one shot into arrayToVector -> EqualLoudness -> PredominantPitchMelodia (single-threaded uninterruptible WASM) and then .slice()-copies both 22.5k-112.5k output arrays.","impact":"Takes ~4.78 seconds for 60s (~24 seconds for a 5-minute song), cannot be cancelled mid-Melodia without killing the worker, and spikes WASM linear memory by 100+ MB on 5-min tracks.","rustFix":"Implement chunked, multi-threaded chroma + predominant pitch contour tracking in native Rust ear-core with SIMD FFT and cooperative cancellation."},{"id":"PERF-042","title":"Harmonic chroma loop performs 6 WASM embind crossings per 50ms frame","category":"Sequence & Harmonic","severity":"P0","evidenceType":"MEASURED","file":"src/shared/harmonicFeatureCompute.ts","startLine":142,"endLine":210,"symbol":"computeHarmonicFeatures","caseId":"harmonic.essentia.real.30s","observedMetrics":"30s harmonic analysis (600 chroma + 11,251 melody frames): mean=2,295.8475ms, p95=2,297.8195ms, alloc=24,191.07KiB, rssDelta=+18.88MB","reproCommand":"node perf-audit/run.mjs --case harmonic.essentia.real.30s","rootCause":"Every 50ms chroma frame creates a fresh vectors: unknown[] array and crosses JS\u003c->WASM 6 times (arrayToVector, Windowing, Spectrum, SpectralPeaks, HPCP, vectorToArray) plus 6 manual freeEssentiaVector calls.","impact":"Generates 24.2 MiB of JS heap churn and 2.30 seconds of latency on a 30s track just for single-channel harmonic analysis.","rustFix":"Compute windowed FFT, spectral peaks, and 12-bin HPCP/chroma inside a single Rayon-parallel Rust pass in ear-core sharing spectra with STFT/F0."},{"id":"PERF-043","title":"Harmonic chroma redundantly calls vectorToArray(peaks.frequencies) solely to re-check emptiness","category":"Sequence & Harmonic","severity":"P1","evidenceType":"MEASURED","file":"src/shared/harmonicFeatureCompute.ts","startLine":178,"endLine":185,"symbol":"computeHarmonicFeatures","caseId":"harmonic.essentia.real.5s","observedMetrics":"5s harmonic analysis (100 chroma + 1,876 melody frames): mean=403.3222ms, p95=405.0178ms, alloc=8,619.41KiB","reproCommand":"node perf-audit/run.mjs --case harmonic.essentia.real.5s","rootCause":"Line 180 checks peaks.frequencies.size?.() === 0, and immediately on line 183 unconditionally converts the entire C++ peak frequency vector into a JS Float32Array via essentia.vectorToArray(peaks.frequencies) solely to check .length === 0, discarding the copied array.","impact":"Performs a completely wasted WASM-to-JS array copy on every non-empty chroma frame (up to 6,000 wasted allocations on a 5-min clip).","rustFix":"Keep peak vectors strictly inside Rust ear-core without marshaling intermediate peak arrays across JS."},{"id":"PERF-044","title":"computeHarmonicFeatures forces setTimeout(0) every 16 frames and full-file finite pre-scan","category":"Sequence & Harmonic","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/shared/harmonicFeatureCompute.ts","startLine":121,"endLine":146,"symbol":"computeHarmonicFeatures","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Runs a full-file for..of pre-scan checking Number.isFinite and peak before starting, then awaits setTimeout(resolve, 0) every 16 frames (375 forced macrotask yields on a 5-min clip) even when executing inside a dedicated Web Worker.","impact":"Adds 75-375 timer stalls (often 4 ms clamped in browsers = 0.3-1.5 seconds of pure idle wait) and an unnecessary full-PCM memory sweep.","rustFix":"Validate finiteness during decode in ear-core and eliminate timer-based yielding by running analysis on native worker threads."},{"id":"PERF-045","title":"computeSequenceFeatures takes 1.00s on 60s audio due to 4x per-frame WASM embind churn","category":"Sequence & Harmonic","severity":"P0","evidenceType":"MEASURED","file":"src/shared/sequenceFeatureCompute.ts","startLine":126,"endLine":193,"symbol":"computeSequenceFeatures","caseId":"sequence.essentia.real.60s.adaptive","observedMetrics":"60s adaptive hop (3,598 frames, hop=16.67ms): mean=1,000.8061ms, p95=1,004.8570ms, alloc=15,934.98KiB, heapPeak=103.95MB","reproCommand":"node perf-audit/run.mjs --case sequence.essentia.real.60s.adaptive","rootCause":"For every adaptive hop frame (up to 7,200 frames for >=2 min clips), executes arrayToVector, Windowing (recomputing Hann weights), Spectrum, PitchYinFFT, vectorToArray, and 3x freeEssentiaVector across WASM embind.","impact":"Takes 1.00s for 60s and ~2.0s for 120s+ clips, burning 15.9 MiB of heap allocations per run and serializing behind the host mutex on fallback.","rustFix":"Compute YIN-FFT pitch and spectral-flux onset curves natively in parallel inside ear-core using cached realfft plans and precomputed Hann windows."},{"id":"PERF-046","title":"Sequence analysis recomputes Hann window in WASM and copies spectrum to JS every frame","category":"Sequence & Harmonic","severity":"P1","evidenceType":"MEASURED","file":"src/shared/sequenceFeatureCompute.ts","startLine":138,"endLine":192,"symbol":"computeSequenceFeatures","caseId":"sequence.essentia.real.30s.hop20ms","observedMetrics":"30s 20ms hop (1,498 frames): mean=415.2671ms, p95=417.2183ms, alloc=1,178.79KiB, heapPeak=109.70MB","reproCommand":"node perf-audit/run.mjs --case sequence.essentia.real.30s.hop20ms","rootCause":"Calls essentia.Windowing(..., 'hann') every frame and marshals the full 1025-bin magnitude spectrum back to JS via vectorToArray + previousSpectrum.set(spectrum) just to compute scalar spectral flux.","impact":"Costs ~0.28 ms per 2048-sample frame (over 10x slower than native SIMD YIN-FFT + flux) and prevents reusing the spectrum from STFT.","rustFix":"Compute half-wave rectified spectral flux directly on the contiguous Rust FFT magnitude slice immediately after realfft with zero copying."},{"id":"PERF-047","title":"extractFrame uses per-sample bounds-checked JS loop instead of subarray copy","category":"Sequence & Harmonic","severity":"P2","evidenceType":"MEASURED","file":"src/shared/sequenceFeatureCompute.ts","startLine":39,"endLine":51,"symbol":"extractFrame","caseId":"sequence.essentia.real.5s.hop20ms","observedMetrics":"5s 20ms hop (248 frames): mean=69.9190ms, p95=70.8938ms, alloc=2,682.20KiB, heapPeak=120.07MB","reproCommand":"node perf-audit/run.mjs --case sequence.essentia.real.5s.hop20ms","rootCause":"extractFrame loops 2,048 times per frame checking idx >= 0 && idx \u003c data.length on every sample even though 99.9% of frames are completely interior and could use out.set(data.subarray(...)) or direct slice windowing.","impact":"Adds 7.4M+ unnecessary branch evaluations on a 3,600-frame 60s track.","rustFix":"Slice interior frames directly as &[f32] in ear-core and only zero-pad boundary frames."},{"id":"PERF-048","title":"analyzeHarmonics re-computes and discards entire F0/onset sequence pass before starting harmonics","category":"Sequence & Harmonic","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/services/sequenceFeatureService.ts","startLine":165,"endLine":193,"symbol":"SequenceFeatureService.analyzeHarmonics","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Clicking 'Analyze chroma & melody' invokes _runAnalysis(0.05, true), which in sequenceWorker.ts (lines 25-38) unconditionally re-runs computeSequenceFeatures (F0 + onset across the whole clip at 50ms hop) before running computeHarmonicFeatures, even though F0/onset was already computed and cached.","impact":"Adds an extra ~400-1,500 ms of completely wasted WASM F0/onset computation every time a user triggers harmonic analysis.","rustFix":"Expose independent chroma/melody and F0/onset jobs in ear-core that share cached STFT frames rather than re-running F0/onset."},{"id":"PERF-049","title":"SequenceFeatureService slices monoDownmix a second time before worker/host transfer","category":"Sequence & Harmonic","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/services/sequenceFeatureService.ts","startLine":372,"endLine":389,"symbol":"SequenceFeatureService._runOnSamples","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"monoDownmix() and monitorMono() already allocate a fresh standalone Float32Array, yet _runOnSamples calls samples.slice() again at line 378 (and again at line 425 on host fallback) before transferring ownership.","impact":"Doubles peak mono PCM allocation (~57.6 MB extra for 5-min 48 kHz audio) on every sequence and harmonic analysis run.","rustFix":"Perform mono downmix lazily on-the-fly per frame inside ear-core without ever allocating a full-file mono PCM copy."},{"id":"PERF-050","title":"sequenceWorker posts wire result without Transferable list, cloning all 8 ArrayBuffers","category":"Sequence & Harmonic","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/services/sequenceWorker.ts","startLine":39,"endLine":40,"symbol":"scope.onmessage","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"scope.postMessage({ kind: 'result', profile: profileToWire(profile) }) omits the second Transferable[] argument, forcing structured clone to copy all 4 sequence + 4 harmonic ArrayBuffers across the worker boundary right after profileToWire already copied them.","impact":"Triples transient memory for sequence/harmonic wire buffers on worker completion before the worker is immediately terminated.","rustFix":"Return compact packed feature curves from ear-core via zero-copy binary transfer."},{"id":"PERF-051","title":"SpectralDescriptorAnalyzer recomputes Hann Math.cos window on every single compute() call","category":"Sequence & Harmonic","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/spectralDescriptors.ts","startLine":71,"endLine":99,"symbol":"SpectralDescriptorAnalyzer.compute","caseId":"descriptors.spectralAnalyzer.500frames","observedMetrics":"500 frames (2048-pt stereo): mean=22.3985ms, p95=22.9259ms, alloc=3,616.49KiB, heapPeak=125.91MB","reproCommand":"node perf-audit/run.mjs --case descriptors.spectralAnalyzer.500frames","rootCause":"Although _window is allocated once per FFT size, lines 72-74 sit outside the size-change guard and recompute 2,048 Math.cos() values on every frame (1.024M cos calls per 500 frames), while also allocating [left, right] and scanning power twice in describeSpectrum.","impact":"Burns 22.4 ms and 3.62 MiB heap allocations per 500 frames (44.8 us/frame) on spectral centroid/spread/rolloff updates.","rustFix":"Cache the Hann window by (size, length) and compute spectral descriptors in a single pass inside ear-core using cached FFT power."},{"id":"PERF-052","title":"FrequencyWeightedRms runs a full FFT per snapshot for A/B/C weighting (3.26x slower than Z)","category":"Sequence & Harmonic","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/frequencyWeightedRms.ts","startLine":51,"endLine":112,"symbol":"FrequencyWeightedRms.compute","caseId":"descriptors.weightedRms.A.500frames","observedMetrics":"500 frames A-weighted RMS: mean=9.7260ms, p95=11.8821ms, alloc=2,496.67KiB vs Z-weighted (2.9866ms, 2,903.04KiB) = 3.257x slower","reproCommand":"node perf-audit/run.mjs --case descriptors.weightedRms.A.500frames","rootCause":"Applies A/B/C weighting via DC-removal + Hann window + full 2048-pt Ooura FFT + frequency-bin power sum on every snapshot instead of a lightweight 3-biquad time-domain IIR filter, and uses for..of iteration over Float32Array.","impact":"Costs 3.257x more CPU for A-weighted RMS than Z-weighted RMS and generates ~2.5-2.9 MiB of heap allocations per 500 frames.","rustFix":"Use an IEC 61672 time-domain biquad cascade in ear-core (or share the live spectrum FFT magnitude buffer) with zero per-frame allocations."},{"id":"PERF-053","title":"LoudnessService.truePeakWindow executes redundant triple ebur128 WASM pass (2.04s on 300s)","category":"Loudness & True Peak","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/loudnessService.ts","startLine":290,"endLine":310,"symbol":"LoudnessService.truePeakWindow","caseId":"loudness.ebur128.real.redundantTriplePass.300s","observedMetrics":"300s stereo triple-pass ebur128: mean=2,038.9384ms, p95=2,068.3059ms, rssDelta=+175.78MB (4.930x scaling from 60s; 2.161x slower than stereo-only pass)","reproCommand":"node perf-audit/run.mjs --case loudness.ebur128.real.redundantTriplePass.300s","rootCause":"For stereo buffers, truePeakWindow calls ebur128TruePeakMono(sr, left), then ebur128TruePeakMono(sr, right), AND then ebur128TruePeakStereo(sr, left, right), running 4x FIR oversampling over both channels twice (4 channel-passes instead of 2) synchronously on the UI thread.","impact":"Freezes the webview UI thread for 2.04 full seconds and spikes RSS by +175.78 MB on a 5-minute stereo file solely because linked stereo true peak is Math.max(L, R) already.","rustFix":"Compute per-channel and linked true peak in a single fused Rayon-parallel 4x polyphase FIR pass inside ear-core, eliminating the redundant stereo re-scan."},{"id":"PERF-054","title":"_runSourceAnalysis runs full-file truePeakFile() on UI thread after worklet already measured it","category":"Loudness & True Peak","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/loudnessService.ts","startLine":407,"endLine":414,"symbol":"LoudnessService._runSourceAnalysis","caseId":"loudness.ebur128.real.redundantTriplePass.60s","observedMetrics":"60s stereo triple-pass truePeakFile: mean=413.5641ms, p95=416.9098ms vs stereo-only (191.4002ms) = 2.161x overhead on top of full OfflineAudioContext worklet pass","reproCommand":"node perf-audit/run.mjs --case loudness.ebur128.real.redundantTriplePass.60s","rootCause":"After _workletProfile renders the entire file through LoudnessWorkletNode (which already tracks true peak), _runSourceAnalysis synchronously invokes this.truePeakFile() on the main UI thread (running triple-pass ebur128 WASM over the whole file).","impact":"Stalls the UI for 413.6 ms on 60s stereo (2.04s on 300s) immediately after the OfflineAudioContext loudness pass finishes.","rustFix":"Run integrated/momentary/short-term LUFS, LRA, and exact ITU-R BS.1770 4x true peak together in one single-pass Rust ebur128 engine inside ear-core."},{"id":"PERF-055","title":"ebur128TruePeakStereo runs synchronous single-threaded WASM oversampling on the UI thread","category":"Loudness & True Peak","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/ebur128Loader.ts","startLine":109,"endLine":119,"symbol":"ebur128TruePeakStereo","caseId":"loudness.ebur128.real.truePeakStereo.60s","observedMetrics":"60s stereo ebur128 truePeakStereo: mean=191.4002ms, p95=192.1893ms, alloc=1.54KiB (synchronous UI-thread block)","reproCommand":"node perf-audit/run.mjs --case loudness.ebur128.real.truePeakStereo.60s","rootCause":"Invokes ebur128-wasm synchronously on the main webview thread, copying both full Float32Array channels into WASM linear memory via wasm-bindgen and running unchunked single-threaded 4x oversampling.","impact":"Even without the triple-pass bug, a single stereo true-peak call blocks the UI thread for 191.4 ms on 60s (~957 ms on 300s) and duplicates PCM into WASM memory.","rustFix":"Run SIMD-accelerated 4x polyphase FIR true peak off-thread in ear-core directly over native planar buffers without wasm-bindgen copies."},{"id":"PERF-056","title":"ebur128TruePeakMono copies full channel into WASM synchronously per channel","category":"Loudness & True Peak","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/ebur128Loader.ts","startLine":98,"endLine":107,"symbol":"ebur128TruePeakMono","caseId":"loudness.ebur128.real.truePeakMono.60s","observedMetrics":"60s mono ebur128 truePeakMono: mean=110.9125ms, p95=111.6937ms, alloc=1.45KiB (synchronous UI-thread block)","reproCommand":"node perf-audit/run.mjs --case loudness.ebur128.real.truePeakMono.60s","rootCause":"Calls WASM ebur128_true_peak_mono synchronously on the main thread, copying the entire channel into WASM heap and processing sequentially without SIMD or streaming chunks.","impact":"Blocks UI interaction for 110.9 ms per 60s channel (~555 ms per 300s channel).","rustFix":"Process true peak in streaming cache-resident chunks (e.g., 4096 samples) with SIMD FIR filters inside ear-core."},{"id":"PERF-057","title":"Waveform/spectrogram hover runs triple-pass ebur128 WASM on 16,384 samples every frame","category":"Loudness & True Peak","severity":"P0","evidenceType":"MEASURED","file":"src/webview/components/figureInteraction/figureInteractionComponent.ts","startLine":331,"endLine":363,"symbol":"FigureInteractionComponent.publishCursorReadout","caseId":"loudness.ebur128.real.hoverWindow16k.60frames","observedMetrics":"60 hover frames at 16,384-sample window: mean=162.4523ms, p95=163.8499ms, alloc=35.45KiB (2.71ms synchronous WASM per mousemove rAF)","reproCommand":"node perf-audit/run.mjs --case loudness.ebur128.real.hoverWindow16k.60frames","rootCause":"On every mousemove rAF frame across waveform or spectrogram, publishCursorReadout slices up to 16,384 samples and calls loudnessService.truePeakWindow (3 WASM passes: L, R, and L+R) synchronously on the UI thread, alongside DOM node replacement and getBoundingClientRect() reflows.","impact":"Consumes ~16% of the entire 16.6 ms 60fps frame budget in synchronous WASM true-peak filtering on cursor hover alone, dropping hover frame rate on HiDPI/multichannel views.","rustFix":"Precompute block-level true-peak mipmaps (e.g., 256-sample blocks) once during ear-core loudness pass so cursor hover readouts are O(1) lookups."},{"id":"PERF-058","title":"LoudnessService._workletProfile renders full OfflineAudioContext buffer solely to discard it","category":"Loudness & True Peak","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/services/loudnessService.ts","startLine":467,"endLine":493,"symbol":"LoudnessService._workletProfile","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Creates new OfflineAudioContext(numberOfChannels, length, sampleRate) and awaits startRendering() just to drive LoudnessWorkletNode; Web Audio allocates and writes a full-length rendered output AudioBuffer that is immediately discarded, streams thousands of MessagePort snapshots, and cannot be aborted mid-render.","impact":"Allocates an extra full-file AudioBuffer (115 MB for 300s stereo, 460 MB for 300s 8ch), causes heavy MessagePort GC churn, and burns CPU to completion even if the user closes the tab or changes FOA settings.","rustFix":"Replace OfflineAudioContext + AudioWorklet with a direct cancellable Rust EBU R128 streaming pass in ear-core that allocates O(1) working memory."},{"id":"PERF-059","title":"mergeSnapshots accumulates 4 dynamic JS arrays then copies via Float32Array.from","category":"Loudness & True Peak","severity":"P1","evidenceType":"MEASURED","file":"src/webview/services/loudnessService.ts","startLine":119,"endLine":169,"symbol":"mergeSnapshots","caseId":"loudness.mergeSnapshots.3000","observedMetrics":"3000 loudness snapshots merge: mean=0.1920ms, p95=0.3203ms, alloc=65.84KiB, rssDelta=+0.28MB","reproCommand":"node perf-audit/run.mjs --case loudness.mergeSnapshots.3000","rootCause":"Pushes snapshot fields into 4 growable JS number[] arrays (times, momentary, shortTerm, truePeak) and then converts all 4 via Float32Array.from(...) instead of pre-allocating Float32Array(snapshots.length) once.","impact":"Doubles allocation and triggers dynamic array growth + iterator conversion for every loudness profile build.","rustFix":"Emit pre-sized contiguous f32 arrays directly from ear-core's EBU R128 analyzer without snapshot object intermediaries."},{"id":"PERF-060","title":"Timeline dynamic range calculation runs O(N log N) filter().sort() twice per redraw","category":"Loudness & True Peak","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/timelineStripChart.ts","startLine":32,"endLine":44,"symbol":"percentile","caseId":"loudness.dynamicRangeSort.7200","observedMetrics":"7200-point dynamicLogHzRange + dynamicLinearRange: mean=1.9014ms, p95=2.4261ms, alloc=142.25KiB per paint","reproCommand":"node perf-audit/run.mjs --case loudness.dynamicRangeSort.7200","rootCause":"dynamicLogHzRange (lines 259-260) and LoudnessPane._dynamicLufsRange (lines 539-540) call percentile(inRange, 0.02) and percentile(inRange, 0.98) separately; each call allocates a filtered copy and runs V8 TimSort O(N log N) from scratch on every zoom/resize repaint.","impact":"Burns ~2 ms and 142+ KiB heap allocations per strip redraw (4-6 ms across LUFS + F0 + Onset strips on both inline and fullscreen panes).","rustFix":"Use O(N) quickselect (select_nth_unstable_by) or precomputed range histograms cached per visible time window."},{"id":"PERF-061","title":"LoudnessPane mousemove runs 5 O(N) linear scans and 3 forced layout reads unthrottled","category":"Loudness & True Peak","severity":"P1","evidenceType":"MEASURED","file":"src/webview/components/loudness/loudnessPane.ts","startLine":62,"endLine":80,"symbol":"nearestValue","caseId":"loudness.nearestValueLinear.1000hovers","observedMetrics":"1000 linear nearestValue hover lookups (7200 pts): mean=3.5988ms, p95=5.1663ms, alloc=140.65KiB","reproCommand":"node perf-audit/run.mjs --case loudness.nearestValueLinear.1000hovers","rootCause":"LoudnessPane's unthrottled mousemove handler (lines 633-686) runs nearestValue() 4 times plus _nearestPositiveTp() (5 full O(N) scans over monotonic Float32Array timestamps instead of O(1) index or binary search) and calls getBoundingClientRect() 3 times plus offsetWidth/offsetHeight.","impact":"Causes layout thrashing and redundant linear scans on high-polling-rate mice (120-1000 Hz) across long audio timelines.","rustFix":"Coalesce hover updates to rAF, cache plot rect via ResizeObserver, and index uniformly spaced time series in O(1) (or binary search in O(log N))."},{"id":"PERF-062","title":"LoudnessComponent eagerly mounts hidden fullscreen LoudnessPane duplicating all canvases","category":"Loudness & True Peak","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/components/loudness/loudnessComponent.ts","startLine":78,"endLine":105,"symbol":"LoudnessComponent.constructor","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Constructs both _inlinePane and overlayPane immediately on tab mount even while the fullscreen overlay is hidden, duplicating 3 timeline canvases, HarmonicTimeline, quinticBSplineSmooth copies, ResizeObservers, and playhead listeners.","impact":"Doubles Loudness tab memory, B-spline smoothing work, and redraw CPU on every zoom/playhead/profile update even when fullscreen is never opened.","rustFix":"Lazily instantiate overlayPane only on first fullscreen expand and tear it down or detach listeners on close."},{"id":"PERF-063","title":"HarmonicTimeline.redraw allocates up to 72k rgba() strings and 112.5k melody vertices","category":"Loudness & True Peak","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/components/loudness/harmonicTimeline.ts","startLine":186,"endLine":229,"symbol":"HarmonicTimeline.redraw","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Draws chroma by looping over every frame x 12 bins allocating `rgba(90, 205, 145, ${value})` strings and calling fillRect up to 72,000 times (5-min clip), then appends up to 112,500 individual lineTo vertices for melody without pixel-column decimation.","impact":"Stalls the UI thread for hundreds of milliseconds on every zoom/resize of a 3-5 minute harmonic timeline.","rustFix":"Rasterize chroma directly into an offscreen ImageData bitmap (12px tall) and decimate melody curves to at most 2 min/max points per display pixel."},{"id":"PERF-064","title":"compareResidual performs 3 full-file memory passes with ** 2 instead of a single fused pass","category":"Comparison & Alignment","severity":"P0","evidenceType":"MEASURED","file":"src/shared/audioAlignment.ts","startLine":360,"endLine":415,"symbol":"compareResidual","caseId":"comparison.alignment.residual.300sStereo","observedMetrics":"300s stereo residual: mean=65.6430ms, p95=69.3478ms, alloc=1,629.10KiB (28.8M samples scanned 3x = 86.4M reads)","reproCommand":"node perf-audit/run.mjs --case comparison.alignment.residual.300sStereo","rootCause":"compareResidual invokes validate() over both full tracks (pass 1), then iterates all overlap samples computing aa, bb (using b[i] ** 2), and ab (pass 2), then iterates all overlap samples again to compute residual and peak (pass 3).","impact":"65.64 ms and 3x DRAM traffic on 300s stereo (note residual energy equals aa - 2*gain*ab + gain*gain*bb when peak is fused or computed in one fewer pass).","rustFix":"Fuse finite validation and energy accumulation in Rust ear-core SIMD (and compute RMS residual algebraically from aa/ab/bb in 1 pass when peak isn't needed)."},{"id":"PERF-065","title":"audioAlignment validate() scans entire multi-minute tracks despite 60s estimation cap","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/shared/audioAlignment.ts","startLine":20,"endLine":60,"symbol":"validate","caseId":"comparison.alignment.residual.60sStereo","observedMetrics":"60s stereo validate+residual: mean=13.9393ms, p95=17.4994ms, alloc=733.25KiB","reproCommand":"node perf-audit/run.mjs --case comparison.alignment.residual.60sStereo","rootCause":"estimateAlignment caps analysis to available = Math.min(len, rate * 60), yet calls validate(aChannels) and validate(bChannels) over the complete channel lengths first, and compareResidual repeats the full validate() pass again right after estimateAlignment.","impact":"Redundantly sweeps tens of millions of samples that estimateAlignment never reads and re-validates already-validated PCM inside compareResidual.","rustFix":"Validate finiteness once at decode time inside ear-core and slice alignment inputs to the analysis window before any scan."},{"id":"PERF-066","title":"Alignment decimate() recomputes 193-tap Blackman-sinc kernel twice and convolves in scalar JS","category":"Comparison & Alignment","severity":"P0","evidenceType":"MEASURED","file":"src/shared/audioAlignment.ts","startLine":106,"endLine":144,"symbol":"decimate","caseId":"comparison.alignment.estimate.60sMaxLag10s","observedMetrics":"60s stereo alignment (maxLag=10s): mean=31.4000ms, p95=32.9437ms, alloc=866.69KiB vs maxLag=2s (13.1542ms) = 2.387x slower","reproCommand":"node perf-audit/run.mjs --case comparison.alignment.estimate.60sMaxLag10s","rootCause":"estimateAlignment calls decimate(a, ...) and decimate(b, ...) separately, each rebuilding the exact same 193-tap Blackman-sinc kernel (factor=24 at 48 kHz) via Math.sin/Math.cos and running a nested scalar O(count * 193) FIR convolution (~8M MACs per channel at 10s max lag).","impact":"Dominates alignment time at larger lag ranges (31.4 ms for 10s lag, 2.387x slower than 2s lag) and wastes 867 KiB of heap allocations.","rustFix":"Cache polyphase decimation FIR coefficients and run SIMD-vectorized decimation for both channels simultaneously in ear-core."},{"id":"PERF-067","title":"coarseCandidates allocates 4 Float64Arrays and calls Math.hypot 3x per bin for GCC-PHAT","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/shared/audioAlignment.ts","startLine":145,"endLine":189,"symbol":"coarseCandidates","caseId":"comparison.alignment.estimate.60sStereo","observedMetrics":"60s stereo alignment (maxLag=2s): mean=13.1542ms, p95=15.6823ms, alloc=875.16KiB","reproCommand":"node perf-audit/run.mjs --case comparison.alignment.estimate.60sStereo","rootCause":"Allocates 4 Float64Array(n) buffers for complex FFT on real decimated signals, scans all n bins calling Math.hypot(ar,ai)*Math.hypot(br,bi) (ignoring conjugate symmetry), and calls Math.hypot(r,v) again in a second loop.","impact":"Doubles FFT work and memory footprint and pays 3 slow overflow-guarded Math.hypot calls per frequency bin.","rustFix":"Use a real-to-complex FFT (n/2 + 1 bins) in ear-core with sqrt(r*r + i*i) SIMD weighting and zero complex imaginary input buffers."},{"id":"PERF-068","title":"Alignment fine refinement runs brute-force time-domain correlation across up to 291 lags","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/shared/audioAlignment.ts","startLine":315,"endLine":343,"symbol":"estimateAlignment","caseId":"comparison.alignment.estimate.10sStereo","observedMetrics":"10s stereo alignment: mean=9.5663ms, p95=19.5630ms, alloc=681.31KiB","reproCommand":"node perf-audit/run.mjs --case comparison.alignment.estimate.10sStereo","rootCause":"For up to 3 coarse peaks, fine refinement loops lag = peak ± 2*factor (97 lags at 48 kHz) calling correlate() over 16,384 full-rate samples each (up to 4.77M scalar MACs) instead of FFT cross-correlation or hierarchical refinement.","impact":"Accounts for a large fraction of the 9.6-13.2 ms alignment latency, especially on ambiguous signals where all 3 peaks are evaluated.","rustFix":"Compute fine lag refinement via a single 32,768-point real FFT cross-correlation (or SIMD dot products) inside ear-core."},{"id":"PERF-069","title":"Comparison Essentia STFT runs dual-channel essentiaSpectrum per hop across Node host","category":"Comparison & Alignment","severity":"P0","evidenceType":"MEASURED","file":"src/shared/comparisonDsp.ts","startLine":125,"endLine":145,"symbol":"NativeSpectrum.compute","caseId":"comparison.nativeSpectrum.essentiaTile.10s","observedMetrics":"10s stereo Essentia STFT tile (400 cols): mean=133.3748ms, p95=135.9970ms, alloc=2,520.59KiB (>7x slower per audio-second than Ooura tile)","reproCommand":"node perf-audit/run.mjs --case comparison.nativeSpectrum.essentiaTile.10s","rootCause":"When fftBackend === 'essentia', NativeSpectrum.compute calls essentiaSpectrum() on BOTH left and right channels for every single pooled hop frame inside the Extension Host (1,000+ WASM crossings per 10s tile, plus re.fill/im.fill/re.set copies).","impact":"A 60s comparison across 4 stereo tracks with Essentia backend takes ~3.2+ seconds serialized on the Node Extension Host mutex.","rustFix":"Execute comparison STFT tiles natively in parallel inside ear-core with a single Rust realfft backend."},{"id":"PERF-070","title":"computeAnalysisJob allocates per-column Float32Array and clones options object every hop","category":"Comparison & Alignment","severity":"P0","evidenceType":"MEASURED","file":"src/shared/computeAnalysisJob.ts","startLine":25,"endLine":68,"symbol":"computeAnalysisJob","caseId":"comparison.nativeSpectrum.oouraTile.30s","observedMetrics":"30s stereo Ooura STFT tile (600 cols, 1500 hops): mean=56.7466ms, p95=58.2405ms, alloc=1,525.42KiB","reproCommand":"node perf-audit/run.mjs --case comparison.nativeSpectrum.oouraTile.30s","rootCause":"Allocates a new Float32Array(bins) per column (600+ allocations), spreads { ...job.options, bins } on every hop frame (1,500+ object clones), and computes stereo FFTs for every hop frame sequentially with performance.now() + setTimeout(0) yields.","impact":"Generates 1.53 MiB heap churn and ~57 ms per 30s track (~454 ms across 8 tracks) on every zoom or frequency-scale change.","rustFix":"Fuse STFT hop computation and column max-pooling directly into the output tile buffer in parallel Rust inside ear-core."},{"id":"PERF-071","title":"NativeSpectrum.compute runs JSON.stringify and allocates 4 Float32Arrays on every frame","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/shared/comparisonDsp.ts","startLine":146,"endLine":203,"symbol":"NativeSpectrum.compute","caseId":"comparison.nativeSpectrum.logScalePlan50x","observedMetrics":"50 frames with varying minHz (log scale, A-weighted): mean=16.4242ms, p95=23.5553ms, alloc=481.59KiB","reproCommand":"node perf-audit/run.mjs --case comparison.nativeSpectrum.logScalePlan50x","rootCause":"Constructs JSON.stringify([low, high, bins, frequencyScale, hybridRatio]) on every frame solely to check cache equality, allocates db, rho, polarL, and polarR Float32Arrays even when phase === false (STFT tiles), and recomputes Float64Array frequency/tilt/A-weight plans on any minHz/maxHz change.","impact":"Wastes 1,500+ JSON serializations and 6,000+ typed array allocations per 30s STFT tile, plus 16.4 ms per 50 zoom/pan updates.","rustFix":"Compare numeric plan fields directly without JSON.stringify, reuse caller-owned output slices, and skip phase/polar allocations when phase=false."},{"id":"PERF-072","title":"Comparison measureRms/measureResidual run on UI thread with inner array iteration and finite checks","category":"Comparison & Alignment","severity":"P0","evidenceType":"MEASURED","file":"src/webview/comparison/comparisonMeasurements.ts","startLine":96,"endLine":160,"symbol":"measureResidual","caseId":"comparison.measureRmsAndResidual.60sStereo","observedMetrics":"60s stereo measureRms + measureResidual: mean=50.9430ms, p95=58.9588ms, alloc=656.80KiB (on webview UI thread)","reproCommand":"node perf-audit/run.mjs --case comparison.measureRmsAndResidual.60sStereo","rootCause":"Runs sample-by-sample on the main UI thread (yielding every 8ms via setTimeout(0)), executing an inner for (const pair of pairs) iterator loop and two Number.isFinite() checks per sample inside measureResidual, plus recomputing Math.min(end, offset + 65536) every iteration.","impact":"Takes 50.9 ms per 60s stereo pair (~255 ms on 5-min files, ~400+ ms when RMS-matching 8 tracks) directly on the UI thread.","rustFix":"Compute RMS matching gains and sample-exact residuals via SIMD loops on background threads inside ear-core."},{"id":"PERF-073","title":"colorStftColumns evaluates 3 transcendentals (pow/pow/sqrt) per pixel instead of a 256-entry LUT","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/webview/comparison/stftColor.ts","startLine":2,"endLine":28,"symbol":"colorStftColumns","caseId":"comparison.stftColor.1200x512","observedMetrics":"1200x512 STFT RGBA coloring (614,400 pixels): mean=8.9155ms, p95=11.3929ms, alloc=564.24KiB (1.84M transcendentals/tile)","reproCommand":"node perf-audit/run.mjs --case comparison.stftColor.1200x512","rootCause":"For every pixel of every comparison spectrogram tile, colorStftColumns evaluates level ** 0.65, level ** 2.4, and Math.sqrt(level) plus 3 Number.isFinite checks and 3 Math.round calls, instead of indexing a precomputed 256- or 1024-entry Uint32Array RGBA table.","impact":"Burns ~8.9 ms per track (~71 ms across 8 tracks) on every contrast slider drag or STFT tile update on the main UI thread.","rustFix":"Use a precomputed 1024-entry RGBA LUT (or WebGL2 shader colormap) writing 32-bit packed pixels in a single pass."},{"id":"PERF-074","title":"ComparisonApp.drawTile allocates a 2.46 MB NaN buffer and colors it just to clear an offscreen canvas","category":"Comparison & Alignment","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/comparison/comparisonApp.ts","startLine":1161,"endLine":1193,"symbol":"ComparisonApp.drawTile","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"When creating or resizing an offscreen STFT surface (1200x512), drawTile allocates new Float32Array(columns * bins).fill(NaN) (2.46 MB), invokes colorStftColumns across all 614,400 NaN cells just to fill constant RGBA (18,18,20,255), calls putImageData, and immediately invokes colorStftColumns + putImageData a second time.","impact":"Doubles initial tile coloring latency and allocates 2.46 MB of throwaway typed-array garbage per track on every resize or resolution toggle.","rustFix":"Fill the Uint32Array pixel buffer directly with a single packed background constant (`0xff141212`) via .fill() instead of allocating NaNs and running colorStftColumns."},{"id":"PERF-075","title":"ComparisonStftController.loadStft colors every chunk incrementally then re-colors the whole tile","category":"Comparison & Alignment","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/comparison/comparisonStftController.ts","startLine":144,"endLine":194,"symbol":"ComparisonStftController.loadStft","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Inside the 10-second chunk loop, line 182 calls draw(tile, first, count) to color and blit each chunk, and once the loop finishes, line 192 unconditionally calls draw(resultTile) over all columns (0..columns), coloring and blitting the entire spectrogram a second time.","impact":"Exactly doubles colorStftColumns + putImageData + drawImage CPU cost on every uncached comparison STFT load across up to 8 tracks.","rustFix":"Skip the final full-tile draw when all chunks were already incrementally drawn onto the same connected canvas."},{"id":"PERF-076","title":"ComparisonWaveforms.prepare builds waveform min/max envelopes sequentially on the UI thread","category":"Comparison & Alignment","severity":"P1","evidenceType":"MEASURED","file":"src/webview/comparison/waveformStrip.ts","startLine":31,"endLine":72,"symbol":"ComparisonWaveforms.prepare","caseId":"comparison.waveformEnvelope.300sStereo","observedMetrics":"300s stereo 512-sample block envelope: mean=18.0321ms, p95=19.4895ms, alloc=180.59KiB (28,125 blocks/ch, executed sequentially per track)","reproCommand":"node perf-audit/run.mjs --case comparison.waveformEnvelope.300sStereo","rootCause":"Iterates every decoded sample of every track on the main browser thread using Math.min/Math.max per sample, called sequentially inside ComparisonFileLoader.loadFiles (lines 165-288) which also fetches and decodes all 8 tracks one by one.","impact":"Adds ~144 ms of main-thread envelope scanning across eight 5-minute stereo tracks on top of serial file loading and decoding.","rustFix":"Build hierarchical multi-level waveform min/max/RMS mipmaps in parallel during ear-core decode so waveform rendering is instant at any zoom."},{"id":"PERF-077","title":"encodeRenderedWav attenuates via Float32Array.from(channel, fn) burning 403ms & 78 MiB alloc","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/wavExportFormat.ts","startLine":148,"endLine":154,"symbol":"encodeRenderedWav","caseId":"export.overloadAttenuate.60sStereo","observedMetrics":"60s stereo overload-attenuate WAV16 export: mean=403.2611ms, p95=426.2125ms, alloc=78,365.34KiB, heapPeak=379.63MB, rssDelta=+157.72MB","reproCommand":"node perf-audit/run.mjs --case export.overloadAttenuate.60sStereo","rootCause":"When attenuating overloaded mixes (peak > 1), encodeRenderedWav calls Float32Array.from(channel, value => value * gain), invoking a JS callback via the iterator protocol 5.76 million times (60s stereo) after already running a full-file peak+isFinite scan (lines 121-129).","impact":"Catastrophic 403 ms freeze, 78.4 MiB heap allocation, 379.6 MB heap peak, and +157.7 MB RSS delta on a 60s stereo export (>2 seconds and ~1.9 GB peak on a 5-min export!).","rustFix":"Fuse gain scaling directly into the SIMD PCM quantizer loop inside ear-core's streaming WAV writer with zero intermediate float buffer allocation."},{"id":"PERF-078","title":"floatTo16BitPCM blocks UI thread encoding monolithic 300s WAV buffer (176ms)","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/encoder.ts","startLine":95,"endLine":115,"symbol":"floatTo16BitPCM","caseId":"export.wav16.300sStereo","observedMetrics":"300s stereo WAV16: mean=176.3233ms, p95=180.7175ms, alloc=1,188.12KiB (60s stereo: 34.5471ms, +55.00MB RSS — slower than 24-bit at 28.03ms!)","reproCommand":"node perf-audit/run.mjs --case export.wav16.300sStereo","rootCause":"Allocates the entire output WAV file in one contiguous ArrayBuffer (57.6 MB for 300s 16-bit stereo) and runs nested channel-interleave with Math.max(-1, Math.min(1, ...)) + ternary scale synchronously on the webview main thread.","impact":"Blocks UI for 176.3 ms on 300s stereo (and 16-bit is paradoxically slower than 24-bit: 0.811x ratio) before copying the entire WAV blob again across postMessage.","rustFix":"Stream-encode PCM directly to the target file descriptor in 64 KB chunks using SIMD f32-to-i16 conversion inside ear-core."},{"id":"PERF-079","title":"24-bit WAV encoder writes 3 DataView.setUint8 calls per sample with inner depth branching","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/encoder.ts","startLine":58,"endLine":81,"symbol":"encodeToWav","caseId":"export.wav24.300sStereo","observedMetrics":"300s stereo WAV24 (86.4 MB): mean=143.1877ms, p95=144.1864ms, alloc=11.40KiB, rssDelta=+164.81MB","reproCommand":"node perf-audit/run.mjs --case export.wav24.300sStereo","rootCause":"Non-16-bit encoding dispatches if (isFloat) ... else if (bitDepth === 8) ... else ... inside the innermost per-sample loop and issues 3 separate DataView.setUint8 calls per 24-bit sample into an 86.4 MB ArrayBuffer.","impact":"Blocks UI for 143.2 ms and spikes RSS by +164.81 MB for a 5-minute 24-bit stereo export.","rustFix":"Specialize per-bit-depth Rust encoding loops writing directly into a reusable 64 KB BufWriter stream in ear-core."},{"id":"PERF-080","title":"Multichannel 8ch 24-bit WAV export allocates 69+ MB contiguous buffer on UI thread","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/encoder.ts","startLine":20,"endLine":83,"symbol":"encodeToWav","caseId":"export.wav24.60s8ch","observedMetrics":"60s 8ch WAV24 (69.1 MB): mean=114.4799ms, p95=114.7085ms, alloc=6.28KiB, rssDelta=+131.88MB","reproCommand":"node perf-audit/run.mjs --case export.wav24.60s8ch","rootCause":"Interleaves 8 planar Float32Arrays sample-by-sample via unvectorized DataView writes into a monolithic ArrayBuffer (69.1 MB for 60s; 345.6 MB for 5 min) that is then transferred via monolithic WRITE_WAV IPC.","impact":"Freezes UI for 114.5 ms/min (570+ ms for 5-min 8ch) and risks Electron renderer OOM from 345+ MB contiguous ArrayBuffer + IPC clone (~700 MB transient RAM).","rustFix":"Write WAV files directly from ear-core to disk in bounded 64 KB interleaved blocks without ever allocating a whole-file WAV buffer or crossing Electron IPC."},{"id":"PERF-081","title":"32-bit float WAV export uses per-sample DataView.setFloat32 instead of Float32Array interleave","category":"FOA & Export","severity":"P1","evidenceType":"MEASURED","file":"src/webview/encoder.ts","startLine":60,"endLine":65,"symbol":"encodeToWav","caseId":"export.wav32f.60sStereo","observedMetrics":"60s stereo WAV32f (23.0 MB): mean=14.7553ms, p95=16.1801ms, alloc=507.51KiB, rssDelta=+87.94MB","reproCommand":"node perf-audit/run.mjs --case export.wav32f.60sStereo","rootCause":"Uses view.setFloat32(offset, sample, true) inside the generic branchy loop instead of specialized typed Float32Array interleaving (or direct memcpy for mono on little-endian hosts), while allocating a 23 MB+ contiguous buffer (+87.94 MB RSS).","impact":"Unnecessary per-sample DataView overhead and high RSS amplification on default 32-bit float exports.","rustFix":"Use direct SIMD channel interleaving and streaming BufWriter I/O in ear-core (zero-copy write_all for mono f32)."},{"id":"PERF-082","title":"alignedBuffer forces setTimeout(0) every 262k samples, running 29.9x slower than direct copy","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/comparison/alignmentClient.ts","startLine":146,"endLine":163,"symbol":"alignedBuffer","caseId":"export.alignedBufferForcedYields.60sStereo","observedMetrics":"60s stereo alignedBuffer forced yields: mean=26.7266ms, p95=27.1490ms (22 yields) vs direct copy (0.8934ms) = 29.916x slower","reproCommand":"node perf-audit/run.mjs --case export.alignedBufferForcedYields.60sStereo","rootCause":"Unconditionally executes await new Promise(resolve => setTimeout(resolve, 0)) after every 262,144-sample subarray copy even though a 262k typed-array memcpy completes in ~40 microseconds; in addition, ComparisonAlignment.apply retains both the original and full shifted AudioBuffers in memory.","impact":"Turns a 0.89 ms copy into 26.73 ms (29.916x slower; >130 ms on 5-min stereo, and 4x worse under Chromium 4 ms nested timer clamping) while doubling track PCM RAM.","rustFix":"Apply alignment offsets as zero-copy virtual sample-offset views in ear-core (0 ms apply time, 0 extra PCM RAM) rather than duplicating AudioBuffers."},{"id":"PERF-083","title":"M/S spectrogram & waveform modes allocate both Mid+Side full buffers and bust STFT cache","category":"FOA & Export","severity":"P1","evidenceType":"MEASURED","file":"src/webview/components/analyzer/analyzerComponent.ts","startLine":238,"endLine":257,"symbol":"AnalyzerComponent._displayChannels","caseId":"export.midSideEncode.300sStereo","observedMetrics":"300s stereo encodeMidSideTimeDomain: mean=13.1856ms, p95=14.9812ms, alloc=312.15KiB (plus 115.2 MB redundant mid+side allocation + AudioBuffer copy on every redraw)","reproCommand":"node perf-audit/run.mjs --case export.midSideEncode.300sStereo","rootCause":"Both AnalyzerComponent._displayChannels (lines 238-257) and WaveBandComponent._displayChannels (lines 225-240) allocate BOTH full-length mid and side Float32Arrays (discarding one), copy into a fresh AudioBuffer, and construct a new AnalyzeService with a fresh _sourceId that busts EssentiaHostClient's cache on every redraw.","impact":"Allocates ~173 MB of transient buffers (mid + side + mono AudioBuffer) and invalidates all cached STFT results on every zoom/contrast/scale redraw in M or S monitoring mode.","rustFix":"Compute Mid/Side on-the-fly per analysis frame inside ear-core using a deterministic source/mode cache key without materializing duplicate whole-file buffers."},{"id":"PERF-084","title":"Offline FOA stereo render spawns full 15-node OfflineAudioContext instead of 3.9ms matrix math","category":"FOA & Export","severity":"P0","evidenceType":"MEASURED","file":"src/webview/services/offlineMonitorProgramService.ts","startLine":575,"endLine":644,"symbol":"OfflineMonitorProgramService._render","caseId":"export.foaStereoMatrix.60s4ch","observedMetrics":"Direct 60s 4ch FOA stereo matrix decode: mean=3.9204ms, p95=5.3738ms, alloc=0.86KiB vs full non-abortable 15-node OfflineAudioContext + .slice() double-copy","reproCommand":"node perf-audit/run.mjs --case export.foaStereoMatrix.60s4ch","rootCause":"For fixed FOA stereo decode (L/R = 0.5W + 0.25X +/- 0.25Y), _render spins up a full-length 2ch OfflineAudioContext with a 15-node FoaMonitorGraph, cannot abort mid-render, and then .slice()-copies both rendered channels; for binaural pose changes, it also re-initializes Omnitone HRIRs from scratch every time.","impact":"Turns a 3.92 ms linear combination into a heavy non-abortable Web Audio graph render with 2x stereo buffer allocation (plus repeated HRIR re-decoding on binaural pose drags).","rustFix":"Compute FOA stereo matrix decode in 1 SIMD pass (and cache partitioned-FFT HRIR convolver state across pose changes) inside ear-core."},{"id":"PERF-085","title":"renderExportWav chains up to 5 full AudioBuffers and 3 separate OfflineAudioContext passes","category":"FOA & Export","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/services/audioExportService.ts","startLine":111,"endLine":160,"symbol":"renderExportWav","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Exporting with filters + headphone EQ + sample-rate conversion executes extractRegion -> applyChannelMode -> applyOfflineFilters (OfflineAudioContext #1) -> applyExportEq (OfflineAudioContext #2) -> renderMix resample (OfflineAudioContext #3) -> encodeRenderedWav -> encodeToWav, allocating a fresh full-region AudioBuffer at every stage.","impact":"Peaks at 4-6x region PCM memory and 3x OfflineAudioContext scheduling/rendering overhead; comparison export (comparisonHost.ts:538-568) also completes all rendering and IPC transfer before even opening the Save dialog.","rustFix":"Run a single streaming pull-based DSP graph (trim -> channel mix -> HPF/LPF -> PEQ biquads -> rubato resampler -> WAV writer) in ear-core using fixed 4096-frame blocks."},{"id":"PERF-086","title":"createEmptyBuffer allocates full-length OfflineAudioContext as factory and leaks fallback AudioContext","category":"FOA & Export","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/services/audioBufferTransforms.ts","startLine":3,"endLine":18,"symbol":"createEmptyBuffer","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"createEmptyBuffer constructs new OfflineAudioContext(numberOfChannels, length, sampleRate) (reserving full-length render output memory instead of length=1 or new AudioBuffer) solely to call ctx.createBuffer(...), and the AudioContext fallback never calls ctx.close().","impact":"Doubles memory allocation during extractRegion and applyChannelMode (e.g., 230 MB allocated just to extract a 115 MB region) and leaks OS audio contexts on fallback.","rustFix":"Eliminate Web Audio buffer factories by performing region extraction and channel downmix natively on Rust Vec\u003cf32> slices in ear-core."},{"id":"PERF-087","title":"Custom radix-2 complex alignmentFft runs 1.71x slower than Ooura real radix-4 FFT","category":"Offline DSP Math","severity":"P1","evidenceType":"MEASURED","file":"src/shared/alignmentFft.ts","startLine":2,"endLine":48,"symbol":"fft","caseId":"math.alignmentComplexFft.65536","observedMetrics":"N=65536 complex alignmentFft: mean=1.1462ms, p95=1.2366ms vs Ooura real FFT (0.6710ms) = 1.708x slower","reproCommand":"node perf-audit/run.mjs --case math.alignmentComplexFft.65536","rootCause":"Implements an uncached radix-2 complex-input FFT with iterative twiddle recurrence (prone to numerical drift and lacking radix-4/split-radix or real-input symmetry) even though Ooura real radix-4 FFT is already a project dependency.","impact":"Costs 1.708x extra CPU per 65,536-point FFT across all 3 FFTs in coarse alignment (2 forward + 1 inverse).","rustFix":"Replace all JS FFT implementations (alignmentFft, Ooura, Essentia FFT) with a single SIMD-accelerated realfft/rustfft engine in ear-core."},{"id":"PERF-088","title":"Single-file WaveFormComponent scans up to 16.38M raw samples synchronously per channel on redraw","category":"Offline DSP Math","severity":"P1","evidenceType":"MEASURED","file":"src/webview/components/waveform/waveFormComponent.ts","startLine":192,"endLine":240,"symbol":"WaveFormComponent.constructor","caseId":"math.waveformDecimate.300sFull","observedMetrics":"300s mono full-file decimation (1000 cols, 14.4M samples): mean=10.3841ms, p95=11.3975ms, alloc=308.00KiB (21ms stereo, 83ms 8ch on every zoom/resize)","reproCommand":"node perf-audit/run.mjs --case math.waveformDecimate.300sFull","rootCause":"WaveBandComponent passes no precomputed envelope to WaveFormComponent, so every zoom, amplitude, vertical-resize drag tick, or theme change scans up to plotW * 16,384 raw samples synchronously on the UI thread, writing ymin[col]/ymax[col] inside the inner loop and issuing 1000+ fillRect calls plus thousands of dotted-grid fillRects.","impact":"Causes 20-83+ ms UI frame drops during waveform zoom and vertical resize drags on long or multichannel audio files.","rustFix":"Serve precomputed multi-resolution waveform min/max mipmaps from ear-core so every waveform redraw touches O(plotW) values (\u003c0.2 ms) regardless of file duration."},{"id":"PERF-089","title":"goertzelCqt runs O(numBins * N_k) scalar recurrence across 106k Hann samples per frame","category":"Offline DSP Math","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/goertzelCqt.ts","startLine":105,"endLine":133,"symbol":"goertzelCqt","caseId":"math.goertzelCqt.lf10Hz.4096","observedMetrics":"70-bin LF=10Hz 4096-sample Goertzel CQT: mean=0.3027ms, p95=0.3293ms, hannFloats=106,504 (18.2ms/s per channel at 60fps)","reproCommand":"node perf-audit/run.mjs --case math.goertzelCqt.lf10Hz.4096","rootCause":"Evaluates each CQT bin independently with a scalar 2nd-order Goertzel loop over up to 4,096 samples (106,504 multiply-adds per channel per frame) instead of sparse frequency-domain CQT kernel projection from a single FFT.","impact":"Consumes significant UI-thread budget at 10 Hz low-frequency resolution on stereo/comparison CQT analyzers and retains 426 KB of Hann LUTs.","rustFix":"Compute CQT via a single SIMD FFT + sparse spectral kernel matrix multiply inside ear-core (O(N log N) instead of O(K * N))."},{"id":"PERF-090","title":"FrequencyPhaseCorrelationEngine calls Math.hypot twice per bin and allocates 453 KiB/call","category":"Offline DSP Math","severity":"P1","evidenceType":"MEASURED","file":"src/webview/utils/frequencyPhaseCorrelation.ts","startLine":81,"endLine":136,"symbol":"FrequencyPhaseCorrelationEngine.computeRhoPerBin","caseId":"math.phaseCorrelation.fft4096","observedMetrics":"4096-pt stereo phase correlation (1,705 bins): mean=0.0960ms, p95=0.1040ms, alloc=453.43KiB, heapPeak=126.80MB","reproCommand":"node perf-audit/run.mjs --case math.phaseCorrelation.fft4096","rootCause":"Inside the bin loop, normalizedCrossSpectrumReal computes Math.hypot(lRe,lIm)*Math.hypot(rRe,rIm) (line 38) and line 118 immediately recomputes the exact same two Math.hypot calls for weight w, while Ooura's internal fft() creates fresh buffer views causing 453.4 KiB heap churn per call.","impact":"Duplicates 3,410 slow Math.hypot calls per frame and drives ~27 MB/s of GC allocation at 60 fps.","rustFix":"Compute cross-spectrum real part and magnitude product once via sqrt((lRe^2+lIm^2)*(rRe^2+rIm^2)) in ear-core sharing the stereo FFT buffers with zero per-frame allocations."},{"id":"PERF-091","title":"EQ response curve & listen-match recompute Math.pow(10, gainDb/40) at every frequency point","category":"Offline DSP Math","severity":"P2","evidenceType":"MEASURED","file":"src/webview/utils/eqCanvasMath.ts","startLine":104,"endLine":184,"symbol":"getBandFrequencyResponseDb","caseId":"math.eqResponseCurve.300x10bands","observedMetrics":"300-pt x 10-band EQ curve + 96-pt listen-match: mean=0.0782ms, p95=0.0903ms, alloc=72.52KiB","reproCommand":"node perf-audit/run.mjs --case math.eqResponseCurve.300x10bands","rootCause":"getBandFrequencyResponseDb recomputes A = Math.pow(10, band.gainDb / 40), Q/sqrt(2), and Math.pow(x, 2) inside the inner frequency loop (3,960 redundant Math.pow calls across 300 curve points + 96 listen-match points) whenever a band is dragged.","impact":"Causes unnecessary transcendental math and 72.5 KiB allocation overhead during interactive 60fps parametric EQ curve drags.","rustFix":"Precompute per-band biquad transfer coefficients once per band edit in ear-core and evaluate the entire 300-point curve in one vectorized pass."},{"id":"PERF-092","title":"shapePolarInstantForBallistics allocates 2 Float32Arrays/frame ignoring quinticBSplineSmoothInto","category":"Offline DSP Math","severity":"P2","evidenceType":"MEASURED","file":"src/webview/utils/stereoPolarField.ts","startLine":264,"endLine":272,"symbol":"shapePolarInstantForBallistics","caseId":"math.stereoPolarShape.64bins","observedMetrics":"64-bin polar instant + shape + 683 scatter dots: mean=0.0424ms, p95=0.0649ms, alloc=126.49KiB","reproCommand":"node perf-audit/run.mjs --case math.stereoPolarShape.64bins","rootCause":"Even though quinticBSplineSmoothInto() already exists for allocation-free smoothing, shapePolarInstantForBallistics calls the allocating quinticBSplineSmooth() twice per frame and copies via .set(), while collectPolarSamplePoints pushes dots into dynamic JS arrays computing hypot + atan2 + pow per dot.","impact":"Generates 126.5 KiB/frame (~7.6 MB/s at 60 fps) of minor GC churn during stereo sound-field rendering.","rustFix":"Use in-place/ping-pong scratch slices with quinticBSplineSmoothInto and pre-allocated Float32Array polar dot buffers (or compute polar bins in ear-core)."},{"id":"PERF-093","title":"akimaResampleInto allocates 3 Float64Arrays + closure per call and binary-searches sorted knots","category":"Offline DSP Math","severity":"P2","evidenceType":"MEASURED","file":"src/webview/utils/modifiedAkima.ts","startLine":30,"endLine":154,"symbol":"buildModifiedAkima","caseId":"math.akimaResampleInto.1024to300","observedMetrics":"1024->300 Modified Akima resample: mean=0.0133ms, p95=0.0167ms, alloc=9.39KiB per call","reproCommand":"node perf-audit/run.mjs --case math.akimaResampleInto.1024to300","rootCause":"Despite claiming allocation-reduced per-frame usage, akimaResampleInto calls buildModifiedAkima which allocates 3 fresh Float64Arrays (m, mExt, slopes) plus a closure object on every call, and runs O(log N) binary search for each of the 300 already-sorted logFreqs target points.","impact":"Allocates ~9.4 KiB per curve per frame (~1.1-2.2 MB/s across live spectrum + phase correlation at 60 fps) and repeats unnecessary binary searches.","rustFix":"Reuse scratch buffers and use a single O(N + M) two-pointer merge scan over monotonic target frequencies inside ear-core."},{"id":"PERF-094","title":"parseEqPresetFile double-structuredClones JSON presets and host lists presets sequentially","category":"Offline DSP Math","severity":"P2","evidenceType":"MEASURED","file":"src/shared/parseEqPreset.ts","startLine":80,"endLine":98,"symbol":"parseJsonPreset","caseId":"math.parseEqPreset.1000x","observedMetrics":"1000 EQ preset parses (500 APO + 500 JSON): mean=9.6419ms, p95=10.1222ms, alloc=1,623.57KiB, heapPeak=134.87MB","reproCommand":"node perf-audit/run.mjs --case math.parseEqPreset.1000x","rootCause":"parseJsonPreset calls structuredClone(p) to create baseSnapshot and then calls structuredClone(p) a second time on the already-nested object graph (lines 83-85); meanwhile listWorkspaceEqPresetsInHost (src/extensionHost/eqPresetHost.ts:43-62) reads and JSON.parses every preset file sequentially.","impact":"Generates 1.62 MiB heap churn per 1k preset parses and adds serial disk I/O latency when opening the EQ preset library.","rustFix":"Construct immutable EQ preset structs directly in ear-core without double cloning, and read workspace preset headers concurrently."},{"id":"PERF-095","title":"Global AnalysisTaskQueue mutex serializes all Essentia host work across all tabs on Node main thread","category":"Worker & Lifecycle","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/extensionHost/analysisTaskQueue.ts","startLine":11,"endLine":77,"symbol":"AnalysisTaskQueue","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"A single process-wide hostAnalysisTasks FIFO queue serializes every Essentia STFT, sequence feature, and comparison analysis job across every open editor panel onto Node's single Extension Host event loop thread.","impact":"One 60s Essentia STFT (880 ms) or harmonic fallback (4.78s) blocks every other audio tab and degrades VS Code Extension Host responsiveness (LSP, git, commands).","rustFix":"Offload all offline analysis jobs to a multi-threaded Rayon work-stealing pool inside native ear-core/ear-engine with per-tab cancellation tokens."},{"id":"PERF-096","title":"StftWorkerClient spawns, copies multi-MB WASM, recompiles Essentia, and terminates worker per request","category":"Worker & Lifecycle","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/services/stftWorkerClient.ts","startLine":189,"endLine":274,"symbol":"StftWorkerClient.analyze","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"On every STFT worker fallback request (and in VS Code Web/standalone), StftWorkerClient creates a new Blob URL and Worker, copies full channelData.slice() AND multi-MB wasmBinary.slice(0), runs createWasm()+new Essentia() from scratch inside stftWorker.ts (lines 32-33), and terminates the worker on completion.","impact":"Adds hundreds of milliseconds of WASM compilation, worker startup latency, and multi-MB buffer copy overhead to every single STFT zoom/setting change.","rustFix":"Maintain a persistent native ear-core engine / pooled worker with a single initialized runtime instead of spawning and recompiling per job."},{"id":"PERF-097","title":"SequenceWorkerClient fetches worker JS and WASM sequentially uncached and spawns new worker per run","category":"Worker & Lifecycle","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/services/sequenceWorkerClient.ts","startLine":30,"endLine":116,"symbol":"SequenceWorkerClient.analyze","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Unlike StftWorkerClient, SequenceWorkerClient caches neither sequenceWorker.js nor essentia-wasm.web.wasm, fetching them sequentially (await fetch worker -> await fetch wasm) on every single F0/onset or harmonic run, then creating and terminating a fresh Blob Worker that recompiles Essentia WASM.","impact":"Every loudness-tab open, FOA mode toggle, harmonic run, or comparison track pays two serial network/webview fetches + full WASM compilation + worker teardown.","rustFix":"Eliminate per-job WASM worker fetching and instantiation by executing all sequence and harmonic pipelines in persistent native ear-core."},{"id":"PERF-098","title":"AnalyzerComponent leaks FigureInteractionComponent and live UPDATE_SEEKBAR listeners on every redraw","category":"Worker & Lifecycle","severity":"P0","evidenceType":"CODE_VERIFIED","file":"src/webview/components/analyzer/analyzerComponent.ts","startLine":290,"endLine":358,"symbol":"AnalyzerComponent.renderAnalyzeResult","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"renderAnalyzeResult constructs new FigureInteractionComponent(...) per channel (line 341) without storing or disposing them on clearAnalyzeResult() or dispose(); each instance registers permanent UPDATE_SEEKBAR and UPDATE_PLAYBACK_POSITION listeners on the tab-lifetime playerService, capturing detached DOM trees and audioBuffer.","impact":"After N spectrogram zooms/mode switches on an 8-channel file, 8*N leaked listeners fire on every 60fps playback tick calling getBoundingClientRect() on detached DOM and pinning old M/S AudioBuffers.","rustFix":"Track and dispose child interaction controllers on every teardown, or decouple interaction overlays from spectrogram redraws so they mount once per channel."},{"id":"PERF-099","title":"ComparisonLoudnessController runs up to 8 tracks sequentially across 16 workers with serial chunk IPC","category":"Worker & Lifecycle","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/comparison/comparisonLoudnessController.ts","startLine":58,"endLine":127,"symbol":"ComparisonLoudnessController.loadProfiles","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Iterates activeTracks strictly sequentially and awaits analyzeNativeLoudness() before starting sequence.analyzeProfile() per track; analyzeNativeLoudness (loudnessAnalysis.ts:51-62) spawns a fresh worker per track and awaits 262,144-sample chunks one by one via serial request/reply IPC.","impact":"Zero parallelism across CPU cores or across loudness/sequence stages; analyzing 8 comparison tracks spawns/terminates 16 workers serially with hundreds of stop-and-wait chunk round-trips.","rustFix":"Schedule all comparison tracks concurrently onto ear-core's Rayon thread pool computing EBU R128 and sequence features in parallel."},{"id":"PERF-100","title":"EditListenService leaks 13 event listeners and runs undebounced OfflineAudioContext renders on region drag","category":"Worker & Lifecycle","severity":"P1","evidenceType":"CODE_VERIFIED","file":"src/webview/services/editListenService.ts","startLine":59,"endLine":128,"symbol":"EditListenService.constructor","caseId":null,"observedMetrics":null,"reproCommand":null,"rootCause":"Registers 13 raw addEventListener callbacks on _editExportSettings and _playerSettings without using _register (never removed in dispose()), and on EE_UPDATE_REGION_START/END immediately triggers undebounced renderExportBuffer() (non-abortable OfflineAudioContext + full buffer copies) while in processed listen mode.","impact":"Dragging trim handles in processed listen mode queues overlapping non-abortable OfflineAudioContext renders, spiking CPU and memory, while listener leaks keep EditListenService alive after disposal.","rustFix":"Use real-time non-destructive region playback with live DSP filters in ear-engine instead of offline pre-rendering on region changes, and register all listeners for automatic disposal."}];
+const listEl = document.getElementById("issue-list");
+const catEl = document.getElementById("f-cat");
+const sevEl = document.getElementById("f-sev");
+const evEl = document.getElementById("f-ev");
+const qEl = document.getElementById("f-q");
+const countEl = document.getElementById("f-count");
+const lb = document.getElementById("lightbox");
+const lbImg = document.getElementById("lightbox-img");
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderList() {
+  const cat = catEl.value;
+  const sev = sevEl.value;
+  const ev = evEl.value;
+  const q = qEl.value.trim().toLowerCase();
+  const filtered = ISSUES.filter((it) => {
+    if (cat && it.category !== cat) return false;
+    if (sev && it.severity !== sev) return false;
+    if (ev && it.evidenceType !== ev) return false;
+    if (q) {
+      const hay = (it.id + " " + it.title + " " + it.file + " " + it.symbol + " " + it.rootCause + " " + it.rustFix).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  countEl.textContent = "显示 " + filtered.length + " / " + ISSUES.length;
+  const htmlParts = [];
+  for (const it of filtered) {
+    const sevClass = it.severity.toLowerCase();
+    const evClass = it.evidenceType === "MEASURED" ? "measured" : "code";
+    const metricLine = it.observedMetrics
+      ? "<div><strong>实测数据：</strong>" + esc(it.observedMetrics) + "</div>"
+      : "<div><strong>证据说明：</strong>静态代码核验（浏览器 / VS Code Host 专属离线路径）</div>";
+    htmlParts.push(
+      '<article class="issue-row">' +
+        '<div class="issue-top">' +
+          '<span class="badge ' + sevClass + '">' + esc(it.id) + " · " + esc(it.severity) + "</span>" +
+          '<span class="badge ' + evClass + '">' + esc(it.evidenceType) + "</span>" +
+          '<span class="issue-title">' + esc(it.title) + "</span>" +
+        "</div>" +
+        '<div class="issue-meta">' + esc(it.category) + " · <code>" + esc(it.file) + ":" + it.startLine + "-" + it.endLine + "</code> · <code>" + esc(it.symbol) + "</code></div>" +
+        '<div class="issue-detail">' +
+          metricLine +
+          "<div><strong>根因：</strong>" + esc(it.rootCause) + "</div>" +
+          "<div><strong>Rust 方案：</strong>" + esc(it.rustFix) + "</div>" +
+          "<div><strong>复现命令：</strong><code>" + esc(it.reproCommand) + "</code></div>" +
+        "</div>" +
+      "</article>"
+    );
+  }
+  listEl.innerHTML = htmlParts.join("");
+}
+
+catEl.addEventListener("change", renderList);
+sevEl.addEventListener("change", renderList);
+evEl.addEventListener("change", renderList);
+qEl.addEventListener("input", renderList);
+renderList();
+
+for (const img of document.querySelectorAll('img[data-zoomable="1"]')) {
+  img.addEventListener("click", () => {
+    lbImg.src = img.src;
+    lb.classList.add("open");
+  });
+}
+lb.addEventListener("click", () => lb.classList.remove("open"));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") lb.classList.remove("open");
+});
+</script>
+</body>
+</html>

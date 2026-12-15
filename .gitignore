@@ -33,3 +33,4 @@ CLAUDE.md
 rust/target/
 /apps/ear-macos-monitor/target/
 /apps/ear-macos-monitor/dist/
+/.perf-audit-dist/
