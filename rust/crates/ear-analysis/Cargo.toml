@@ -1,20 +1,17 @@
 [package]
 name = "ear-analysis"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
-ebur128 = "0.1"
-rayon = "1.10"
-realfft = "3.4"
-rustfft = "6.2"
-thiserror = "2.0"
-
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
+ebur128.workspace = true
+rayon.workspace = true
+realfft.workspace = true
+rustfft.workspace = true
+thiserror.workspace = true

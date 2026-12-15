@@ -81,7 +81,7 @@ impl PlanarAudioChunk {
         start_frame: FrameIndex,
     ) -> EarResult<Self> {
         let ch_count = channels.as_usize();
-        if interleaved.len() % ch_count != 0 {
+        if !interleaved.len().is_multiple_of(ch_count) {
             return Err(EarError::BufferLengthMismatch {
                 expected: (interleaved.len() / ch_count) * ch_count,
                 actual: interleaved.len(),
@@ -99,7 +99,7 @@ impl PlanarAudioChunk {
         start_frame: FrameIndex,
     ) -> EarResult<()> {
         let ch_count = self.channels.as_usize();
-        if interleaved.len() % ch_count != 0 {
+        if !interleaved.len().is_multiple_of(ch_count) {
             return Err(EarError::BufferLengthMismatch {
                 expected: (interleaved.len() / ch_count) * ch_count,
                 actual: interleaved.len(),

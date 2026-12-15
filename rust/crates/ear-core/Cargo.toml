@@ -9,6 +9,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-bytemuck.workspace = true
 serde.workspace = true
 thiserror.workspace = true

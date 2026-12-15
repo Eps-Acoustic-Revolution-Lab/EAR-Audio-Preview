@@ -222,15 +222,16 @@ pub fn encode_f32_payload(values: &[f32]) -> Vec<u8> {
 }
 
 pub fn decode_f32_payload(bytes: &[u8]) -> EarResult<Vec<f32>> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(EarError::ProtocolError(format!(
             "f32 payload byte length {} is not a multiple of 4",
             bytes.len()
         )));
     }
     let mut out = Vec::with_capacity(bytes.len() / 4);
-    for chunk in bytes.chunks_exact(4) {
-        out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    let (chunks, _) = bytes.as_chunks::<4>();
+    for &chunk in chunks {
+        out.push(f32::from_le_bytes(chunk));
     }
     Ok(out)
 }

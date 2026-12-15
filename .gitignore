@@ -29,3 +29,5 @@ CLAUDE.md
 /AGENTS.md
 /.vscode/
 /local-tests/
+/rust/target/
+rust/target/
