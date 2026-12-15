@@ -1,0 +1,66 @@
+---
+name: ear-rust-port-discipline
+description: Port TypeScript, WebAssembly, or Essentia.js audio modules into pure Rust crates for EAR-Audio-Preview while upholding the Remote SSH playback invariant, crate DAG layering, golden numerical parity tolerances, and strict code guardrails. Use when creating or modifying any crate under rust/crates/, replacing Essentia.js DSP, or reviewing Rust audio engine changes.
+---
+
+# EAR Rust Port Discipline
+
+Standard workflow for migrating EAR-Audio-Preview offline audio decoding, DSP, analysis, spatial rendering, and WAV export into pure Rust (`ear-core` + domain crates + `ear-engine`/`ear-wasm`).
+
+## Non-Negotiable Architecture Invariants
+
+### 1. Remote SSH Playback Invariant
+- In VS Code Remote-SSH / WSL / Containers, the Extension Host and any native Rust sidecar run on the **remote headless server** with no local speakers.
+- **Audio playback (`AudioContext`, Web Audio API, `AudioWorklet`) MUST stay strictly in the local VS Code webview (`src/webview/**`).**
+- **NEVER** add OS audio output dependencies (`cpal`, `rodio`, `kira`, `portaudio`, `alsa`, `coreaudio-rs`, `wasapi`) to any Rust crate, and never reference `AudioContext` or native playback binaries from `src/extensionHost/**`. Mechanically enforced by `scripts/guards/check-layer-boundaries.mjs`.
+
+### 2. Acyclic Crate Layering (DAG)
+```
+ear-core (units, EarError, ScratchArena, ChunkRingBuffer, CancellationToken, PlanarAudioChunk)
+  ├── ear-protocol (EARB 24-byte binary framing + message schemas)
+  ├── ear-dsp (RealFftEngine, window LUTs, sparse Mel, IEC weighting, biquad, waveform LOD, interpolation)
+  │     ├── ear-stft (whole + chunked streaming STFT)
+  │     └── ear-analysis (YIN-FFT, flux, equal-loudness, HPCP, Melodia salience, R128 loudness, GCC-PHAT alignment)
+  ├── ear-codecs (header probe, symphonia streaming decoder, SPHERE, Ogg Opus)
+  ├── ear-export (chunked gain/peak attenuation, streaming 16/24/32f WAV writer, mixdown/M-S/trim)
+  └── ear-spatial (ACN/SN3D FOA rotation & stereo cardioid decode)
+```
+- No upward or cyclic crate dependencies (checked by `cargo run -p ear-xtask -- check-crate-dag rust/crates`).
+
+### 3. Toolchain & Code Constraints (Zero Exceptions)
+- **Toolchain / MSRV**: Require `rustc >= 1.85` (current default `1.100.1` via `PATH="$HOME/.cargo/bin:$PATH"`) so crates.io transitive dependencies using `edition2024` (e.g. `indexmap`) resolve cleanly, with `edition = "2021"` for workspace crates and targets `aarch64-apple-darwin` + `wasm32-unknown-unknown`.
+- **Rustup Rollback Recovery**: If an in-place `rustup update stable` rolls back on missing `share/doc/...` files, never wipe active toolchains mid-build — install side-by-side instead:
+  ```bash
+  rustup toolchain install <ver> --target wasm32-unknown-unknown --component clippy --component rustfmt
+  rustup default <ver>
+  ```
+- **Zero code comments**: 0 `//`, `/* */`, `///`, or `//!` tokens in every `.rs` file. Use descriptive newtypes (`SampleRateHz`, `DbFs`, `FrameIndex`), enums, and small pure functions.
+- **File size**: `<= 1000` raw lines per file (target `<= 350` lines).
+- **Loop nesting**: `<= 3` levels per function (target `<= 2`).
+- **Safety**: `#![forbid(unsafe_code)]`; no `unwrap()`, `expect()`, or `panic!()` in library code; propagate typed `EarError`.
+
+## Golden Numerical Parity Tolerances
+
+Every ported module MUST ship automated tests against analytical reference signals or real codec fixtures (`src/__fixtures__/codec-compatibility/`) before parity sign-off:
+
+| Domain | Reference | Max Allowed Error |
+|---|---|---|
+| STFT magnitude spectrum (Hann / Blackman-Harris) | Analytical sine & impulse | `<= 1e-4 dB` (`<= 1e-6 dB` chunk vs whole) |
+| IEC 61672 A-weighting & K-weighting | Analytical transfer function | `<= 1e-6 dB` |
+| Pitch F0 (YIN-FFT / Melodia salience) | Pure sine & harmonic complex | `<= 0.5%` relative Hz error |
+| EBU R128 Integrated / Momentary / Short-Term LUFS | ITU-R BS.1770 `-23 LUFS` reference | `<= 0.05 LU` |
+| Pairwise Audio Alignment (GCC-PHAT + Polarity) | Integer-shifted & inverted pairs | `0` samples lag error, exact polarity |
+| WAV 16/24/32f Export | Reference RIFF header + PCM bytes | Bit-exact |
+| FOA Rotation & Cardioid Matrix | `src/webview/utils/foaMath.ts` | `<= 1e-6` |
+
+## Verification Gate Checklist
+
+Run every gate before requesting `@verifier-rust`:
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo test --release
+cargo clippy --all-targets -- -D warnings
+cargo run -p ear-xtask -- check-all rust/crates
+node scripts/guards/run-all.mjs
+```
