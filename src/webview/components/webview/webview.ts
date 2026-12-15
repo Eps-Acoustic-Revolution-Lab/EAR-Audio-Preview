@@ -1,18 +1,18 @@
 import "./webview.css";
-import "../liveMeters/liveMeters.css";
+import "../liveMeters/workspaceLayout.css";
 import { EventType } from "../../events";
 import {
   createPostMessageBridge,
   type HostBridge,
 } from "../../bridge/hostBridge";
 import {
+  ExtConfigMessageData,
   ExtMessage,
   ExtMessageType,
   PostMessage,
   WebviewMessageType,
 } from "../../../message";
 import Component from "../../component";
-import { Config } from "../../../config";
 import { IAudioDecoder } from "../../decoders/audioDecoderInterface";
 import PlayerService from "../../services/playerService";
 import PlayerSettingsService from "../../services/playerSettingsService";
@@ -21,19 +21,12 @@ import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import InfoTableComponent from "../infoTable/infoTableComponent";
 import MetaFabComponent from "../metaFab/metaFabComponent";
 import TransportFabComponent from "../transportFab/transportFabComponent";
-import SettingTab from "../settingTab/settingTabComponent";
 import AnalyzerComponent from "../analyzer/analyzerComponent";
-import LevelMeterComponent from "../liveMeters/levelMeterComponent";
-import LiveAnalysisComponent from "../liveMeters/liveAnalysisComponent";
+import type LevelMeterComponent from "../liveMeters/levelMeterComponent";
 import WaveBandComponent from "../waveBand/waveBandComponent";
-import LoudnessComponent from "../loudness/loudnessComponent";
 import LoudnessService from "../../services/loudnessService";
-import SequenceFeatureService from "../../services/sequenceFeatureService";
 import OfflineMonitorProgramService from "../../services/offlineMonitorProgramService";
 import EssentiaHostClient from "../../services/essentiaHostClient";
-import AutoEqHostClient from "../../services/autoEqHostClient";
-import EqPresetHostClient from "../../services/eqPresetHostClient";
-import { AutoEqApiClient } from "../../services/autoEqApiClient";
 import { PageRpcClient } from "../../services/pageRpcClient";
 import WavWriterClient from "../../services/wavWriterClient";
 import { setLoudnessWorkletModuleUrl } from "../../utils/loudnessWorkletLoader";
@@ -41,20 +34,26 @@ import { FoaMonitorGraph } from "../../utils/foaRenderGraph";
 import { setOmnitoneScriptUri } from "../../utils/omnitoneLoader";
 import { foaChannelAxes } from "../../utils/rawChannelLabels";
 import type { FoaChannelOrder } from "../../types/foaMonitor";
-import { setActiveWorkspacePane } from "../../workspacePane";
+import {
+  getActiveWorkspacePane,
+  setActiveWorkspacePane,
+} from "../../workspacePane";
 import { applyUiColorTheme, normalizeUiColorTheme } from "../../utils/uiTheme";
 import { ViewportWaterLoader } from "./viewportWaterLoader";
-import { PIXEL_ICON_SLIDERS, pixelIconSvg } from "../../utils/pixelIcons";
+import { buildWebviewRootHtml } from "./webviewTemplate";
 import { updateEarEqSlidingFocus } from "../../utils/earEqSlidingFocus";
-import EditExportComponent from "../editExport/editExportComponent";
-import EditExportSettingsService from "../../services/editExportSettingsService";
-import EditListenService from "../../services/editListenService";
-import SettingsOverlayComponent from "../settingsOverlay/settingsOverlayComponent";
-import KeyboardShortcutsOverlayComponent from "../keyboardShortcuts/keyboardShortcutsOverlayComponent";
-import OnboardingTourComponent from "../onboarding/onboardingTourComponent";
+import { isTypingTarget } from "../../utils/keyboardTarget";
+import { createDecodedAudioBuffer } from "../../utils/decodedAudioBuffer";
 import HeadphoneEqSettingsService from "../../services/headphoneEqSettingsService";
-import CurveCorrectionOverlayComponent from "../curveCorrection/curveCorrectionOverlayComponent";
-import "../curveCorrection/curveCorrectionOverlayComponent.css";
+import { readInitialInlineConfig } from "./webviewBootstrap";
+import type EditExportComponent from "../editExport/editExportComponent";
+import type EditListenService from "../../services/editListenService";
+import type LiveAnalysisComponent from "../liveMeters/liveAnalysisComponent";
+import type LoudnessComponent from "../loudness/loudnessComponent";
+import type SettingsOverlayComponent from "../settingsOverlay/settingsOverlayComponent";
+import type KeyboardShortcutsOverlayComponent from "../keyboardShortcuts/keyboardShortcutsOverlayComponent";
+import type OnboardingTourComponent from "../onboarding/onboardingTourComponent";
+import type CurveCorrectionOverlayComponent from "../curveCorrection/curveCorrectionOverlayComponent";
 
 type CreateAudioContext = (sampleRate: number) => AudioContext;
 type CreateDecoder = (
@@ -106,7 +105,8 @@ export default class WebView extends Component {
   private _createDecoder: CreateDecoder;
   private _fileExt: string = "";
 
-  private _config: Config;
+  private _config: ExtConfigMessageData;
+  private _consumedInitialConfig = false;
 
   private _loadGeneration = 0;
 
@@ -122,6 +122,7 @@ export default class WebView extends Component {
   private _decodeProgressStartedAt = 0;
   private _loadRingHideRaf = 0;
   private _loadRingHideTimer = 0;
+  private _tabFocusRaf = 0;
   private _visualLoadProgress = 0;
   private _reduceMotion = false;
   /** Lazily mounted single-file export view; owns pending WRITE_WAV waits. */
@@ -143,10 +144,10 @@ export default class WebView extends Component {
     this._postMessage = (message) => this._bridge.postMessage(message);
     this._createAudioContext = createAudioContext;
     this._createDecoder = createDecoder;
-    this.initWebview();
+    this.initWebview(false);
   }
 
-  private initWebview() {
+  private initWebview(isReload = false) {
     this._isDisposed = false;
     // Any decoder still resolving belongs to the previous page.
     this._beginLoad();
@@ -163,206 +164,7 @@ export default class WebView extends Component {
     this._register(this._bridge.onMessage((msg) => this.onReceiveMessage(msg)));
 
     const root = document.getElementById("root");
-    root.innerHTML = `
-      <div id="stickyHeaderChrome" class="stickyHeaderChrome">
-        <div class="workspaceChrome">
-          <div
-            id="workspaceStrip"
-            class="workspaceChrome__tabs"
-            role="tablist"
-            aria-label="Visualization mode"
-          >
-            <div class="workspaceChrome__focus earEqSlidingFocus" aria-hidden="true"></div>
-            <button
-              type="button"
-              class="workspacePane__tab js-paneSelect-stft"
-              role="tab"
-              aria-selected="false"
-              aria-controls="deckStft"
-              id="tabStft"
-            >STFT</button>
-            <button
-              type="button"
-              class="workspacePane__tab js-paneSelect-liveSpec"
-              role="tab"
-              aria-selected="false"
-              aria-controls="deckLive"
-              id="tabLiveSpec"
-            >Live Spec</button>
-            <button
-              type="button"
-              class="workspacePane__tab js-paneSelect-edit"
-              role="tab"
-              aria-selected="false"
-              aria-controls="deckEdit"
-              id="tabEdit"
-            >Edit &amp; Export</button>
-            <button
-              type="button"
-              class="workspacePane__tab js-paneSelect-loudness"
-              role="tab"
-              aria-selected="false"
-              aria-controls="deckLoudness"
-              id="tabLoudness"
-            >Loudness</button>
-          </div>
-          <button
-            type="button"
-            class="workspaceChrome__meterToggle js-toggleLevelMeter"
-            aria-pressed="false"
-            aria-label="Toggle level meter"
-            title="Level meter"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="4" y="10" width="4" height="10" rx="1"/>
-              <rect x="10" y="4" width="4" height="16" rx="1"/>
-              <rect x="16" y="13" width="4" height="7" rx="1"/>
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="workspaceChrome__settingsBtn js-openTour"
-            aria-label="Open getting-started guide"
-            title="Getting started guide"
-          >
-            <span class="workspaceChrome__helpGlyph" aria-hidden="true">?</span>
-          </button>
-          <button
-            type="button"
-            class="workspaceChrome__settingsBtn js-openSettings"
-            aria-label="Pane settings"
-            aria-haspopup="dialog"
-            aria-expanded="false"
-            aria-controls="settingsOverlay"
-            title="Settings (⌘/)"
-          >
-            ${pixelIconSvg(PIXEL_ICON_SLIDERS, "workspaceChrome__settingsIcon", 16)}
-          </button>
-        </div>
-      </div>
-      <div id="mainVisualizer" class="mainVisualizer">
-        <div class="mainVisualizer__vizColumn">
-          <div id="waveBand" class="waveBand">
-            <div class="waveBand__channels"></div>
-            <div class="waveBand__resizeHandle" title="Drag to resize waveform height" aria-hidden="true"></div>
-          </div>
-          <div id="graphDeck" class="graphDeck">
-            <div
-              id="deckStft"
-              class="graphDeck__pane graphDeck__pane--stft"
-              role="tabpanel"
-              aria-labelledby="tabStft"
-              hidden
-            >
-              <div class="graphDeck__body">
-                <div id="stftGraphMount" class="graphDeck__graph workspacePane__graph" hidden></div>
-              </div>
-            </div>
-            <div
-              id="deckLive"
-              class="graphDeck__pane graphDeck__pane--live"
-              role="tabpanel"
-              aria-labelledby="tabLiveSpec"
-              hidden
-            >
-              <div class="graphDeck__body">
-                <div id="liveSpecGraphMount" class="graphDeck__graph workspacePane__graph" hidden></div>
-              </div>
-            </div>
-            <div
-              id="deckEdit"
-              class="graphDeck__pane graphDeck__pane--edit"
-              role="tabpanel"
-              aria-labelledby="tabEdit"
-              hidden
-            >
-              <div class="graphDeck__body">
-                <div id="editGraphMount" class="graphDeck__graph workspacePane__graph" hidden></div>
-              </div>
-            </div>
-            <div
-              id="deckLoudness"
-              class="graphDeck__pane graphDeck__pane--loudness"
-              role="tabpanel"
-              aria-labelledby="tabLoudness"
-              hidden
-            >
-              <div class="graphDeck__body">
-                <div id="loudnessGraphMount" class="graphDeck__graph workspacePane__graph" hidden></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div id="meterColumnResizeHandle" class="meterColumnResizeHandle" title="Drag to resize level meter width" aria-hidden="true"></div>
-        <div id="liveMetersRight"></div>
-      </div>
-      <div id="settingsOverlayMount"></div>
-      <div id="keyboardShortcutsOverlay"></div>
-      <div id="onboardingTourMount"></div>
-      <div id="curveCorrectionOverlayMount"></div>
-      <div id="transportDock" class="transportDock"></div>
-      <div id="viewportLoader" class="viewportLoader" hidden aria-hidden="true">
-        <canvas class="viewportLoader__canvas"></canvas>
-        <div class="viewportLoader__readout">
-          <span class="viewportLoader__pct js-viewportLoaderPct">0%</span>
-          <span class="viewportLoader__stage js-viewportLoaderStage">LOADING STREAM</span>
-        </div>
-      </div>
-      <div id="viewportRippleHost" class="viewportRippleHost" aria-hidden="true"></div>
-      <div id="settingsDock" class="settingsDock">
-        <div id="metaPopoverMount"></div>
-        <button
-          type="button"
-          class="settingsDock__fab js-settingsFab"
-          id="settingsFab"
-          aria-label="Audio info"
-          aria-busy="false"
-          disabled
-          title="Loading audio…"
-        >
-          <svg
-            class="settingsDock__fabRingSvg settingsDock__fabRingSvg--hidden"
-            viewBox="0 0 52 52"
-            width="52"
-            height="52"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <circle
-              class="settingsDock__fabRingTrack"
-              cx="26"
-              cy="26"
-              r="${fabLoadRingRadiusPx}"
-              fill="none"
-              stroke-width="2"
-            />
-            <circle
-              class="settingsDock__fabRingBar"
-              cx="26"
-              cy="26"
-              r="${fabLoadRingRadiusPx}"
-              fill="none"
-              stroke-width="2.75"
-              stroke-linecap="round"
-              transform="rotate(-90 26 26)"
-            />
-          </svg>
-          <span
-            class="settingsDock__fabPercent js-settingsFabPercent"
-            aria-hidden="true"
-          >0%</span>
-          <span class="settingsDock__fabIcon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg">
-              <line x1="4" y1="7" x2="20" y2="7"/>
-              <line x1="4" y1="12" x2="16" y2="12"/>
-              <line x1="4" y1="17" x2="12" y2="17"/>
-            </svg>
-          </span>
-        </button>
-      </div>
-    `;
-
-    this._postMessage({ type: WebviewMessageType.CONFIG });
+    root.innerHTML = buildWebviewRootHtml(fabLoadRingRadiusPx);
 
     this._reduceMotion =
       typeof window.matchMedia === "function" &&
@@ -390,8 +192,18 @@ export default class WebView extends Component {
     this._primeLoadRingGeometry();
     this._metaFab = new MetaFabComponent("#metaPopoverMount", "#settingsFab");
     this._disposables.push(this._metaFab);
-    // Route through the shared setter so listeners see the initial pane too.
     setActiveWorkspacePane("stft");
+
+    const inlineConfig =
+      !isReload && !this._consumedInitialConfig
+        ? readInitialInlineConfig()
+        : null;
+    if (inlineConfig) {
+      this._consumedInitialConfig = true;
+      void this._applyConfig(inlineConfig);
+    } else {
+      this._postMessage({ type: WebviewMessageType.CONFIG });
+    }
   }
 
   private _primeLoadRingGeometry() {
@@ -488,9 +300,25 @@ export default class WebView extends Component {
    * are canceled before the generation retires so they cannot reset the ring
    * of the page that replaces this one.
    */
+  private _scheduleWorkspaceTabFocus(): void {
+    if (this._tabFocusRaf !== 0) {
+      cancelAnimationFrame(this._tabFocusRaf);
+    }
+    this._tabFocusRaf = requestAnimationFrame(() => {
+      this._tabFocusRaf = 0;
+      if (!this._isDisposed) {
+        updateWorkspaceTabFocus();
+      }
+    });
+  }
+
   private _prepareForReplacement() {
     this._cancelLoadRingHide();
     this._cancelDecodeProgressRaf();
+    if (this._tabFocusRaf !== 0) {
+      cancelAnimationFrame(this._tabFocusRaf);
+      this._tabFocusRaf = 0;
+    }
     this._waterLoader?.hideAndReset();
   }
 
@@ -562,30 +390,90 @@ export default class WebView extends Component {
     }, 220);
   }
 
+  private _requestChunkedData(): void {
+    this._postMessage({
+      type: WebviewMessageType.DATA,
+      data: { start: 0, end: 500000 },
+    });
+  }
+
+  private async _decodeAndActivate(lease: LoadLease): Promise<void> {
+    this._beginDecodePhaseProgress();
+    try {
+      const applied = await this.activateUI(lease);
+      if (!applied || !lease.isCurrent()) {
+        return;
+      }
+      this._finishAndHideLoadRing(true);
+    } catch (err) {
+      if (!lease.isCurrent()) {
+        return;
+      }
+      this._finishAndHideLoadRing(false);
+      this._postMessage({
+        type: WebviewMessageType.ERROR,
+        data: { message: errorMessage(err) },
+      });
+    }
+  }
+
+  private async _fetchAudioDirect(audioFileUri: string): Promise<void> {
+    const lease = this._beginLoad();
+    this._visualLoadProgress = 0;
+    this._primeLoadRingGeometry();
+    this._showLoadRing();
+    try {
+      const response = await fetch(audioFileUri);
+      if (!lease.isCurrent()) {
+        return;
+      }
+      if (!response.ok) {
+        this._requestChunkedData();
+        return;
+      }
+      const buffer = await response.arrayBuffer();
+      if (!lease.isCurrent()) {
+        return;
+      }
+      this._fileData = new Uint8Array(buffer);
+      const total = Math.max(1, this._fileData.byteLength);
+      this._setReceiveLoadProgress(total, total);
+      await this._decodeAndActivate(lease);
+    } catch {
+      if (!lease.isCurrent()) {
+        return;
+      }
+      this._requestChunkedData();
+    }
+  }
+
+  private _applyConfig(config: ExtConfigMessageData): void {
+    this._config = config;
+    this._fileExt = config.fileExt ?? "";
+    applyUiColorTheme(
+      normalizeUiColorTheme(config.analyzeDefault?.uiColorTheme),
+    );
+    setOmnitoneScriptUri(config.omnitoneUri ?? null);
+    if (config.loudnessWorkletUri) {
+      setLoudnessWorkletModuleUrl(config.loudnessWorkletUri);
+    }
+    if (config.audioFileUri && typeof fetch === "function") {
+      void this._fetchAudioDirect(config.audioFileUri);
+    } else {
+      this._requestChunkedData();
+    }
+  }
+
   private async onReceiveMessage(msg: ExtMessage) {
     switch (msg.type) {
       case ExtMessageType.CONFIG:
         if (ExtMessageType.isCONFIG(msg)) {
-          this._config = msg.data;
-          this._fileExt = msg.data.fileExt ?? "";
-          applyUiColorTheme(
-            normalizeUiColorTheme(msg.data.analyzeDefault?.uiColorTheme),
-          );
-          setOmnitoneScriptUri(msg.data.omnitoneUri ?? null);
-          if (msg.data.loudnessWorkletUri) {
-            setLoudnessWorkletModuleUrl(msg.data.loudnessWorkletUri);
-          }
-
-          this._postMessage({
-            type: WebviewMessageType.DATA,
-            data: { start: 0, end: 500000 },
-          });
+          this._applyConfig(msg.data);
         }
         break;
 
       case ExtMessageType.DATA:
         if (ExtMessageType.isDATA(msg)) {
-          // init fileData after receiving first data
           if (!this._fileData) {
             this._fileData = new Uint8Array(msg.data.wholeLength);
             this._visualLoadProgress = 0;
@@ -593,13 +481,11 @@ export default class WebView extends Component {
             this._showLoadRing();
           }
 
-          // set fileData
           const samples = new Uint8Array(msg.data.samples);
           this._fileData.set(samples, msg.data.start);
 
           this._setReceiveLoadProgress(msg.data.end, msg.data.wholeLength);
 
-          // request next data
           if (msg.data.end < msg.data.wholeLength) {
             this._postMessage({
               type: WebviewMessageType.DATA,
@@ -612,27 +498,8 @@ export default class WebView extends Component {
             msg.data.wholeLength,
             msg.data.wholeLength,
           );
-          // This load owns the page until RELOAD, close, or a newer load.
           const lease = this._beginLoad();
-          this._beginDecodePhaseProgress();
-          try {
-            const applied = await this.activateUI(lease);
-            if (!applied || !lease.isCurrent()) {
-              // A newer page owns the DOM, services and load ring now.
-              return;
-            }
-            this._finishAndHideLoadRing(true);
-          } catch (err) {
-            if (!lease.isCurrent()) {
-              // The failure belongs to a load the user already left.
-              return;
-            }
-            this._finishAndHideLoadRing(false);
-            this._postMessage({
-              type: WebviewMessageType.ERROR,
-              data: { message: errorMessage(err) },
-            });
-          }
+          await this._decodeAndActivate(lease);
         }
         break;
 
@@ -641,11 +508,9 @@ export default class WebView extends Component {
         try {
           this._teardownPage();
         } catch (err) {
-          // Teardown releases every resource before reporting, so a failing
-          // disposer must not block the new page from initializing.
           teardownError = err;
         }
-        this.initWebview();
+        this.initWebview(true);
         if (teardownError !== undefined) {
           this._postMessage({
             type: WebviewMessageType.ERROR,
@@ -696,7 +561,8 @@ export default class WebView extends Component {
   }
 
   private async activateUI(lease: LoadLease): Promise<boolean> {
-    const decoder = await this._createDecoder(this._fileData, this._fileExt);
+    const rawFileData = this._fileData;
+    const decoder = await this._createDecoder(rawFileData, this._fileExt);
     if (!lease.isCurrent()) {
       try {
         decoder.dispose();
@@ -705,6 +571,7 @@ export default class WebView extends Component {
       }
       return false;
     }
+    this._fileData = undefined;
     const sourceBitDepth = decoder.bitDepth;
 
     decoder.readAudioInfo();
@@ -727,16 +594,15 @@ export default class WebView extends Component {
     infoTableComponent.showAdditionalInfo(decoder.duration);
     this._disposables.push(infoTableComponent);
 
-    const audioContext = this._createAudioContext(decoder.sampleRate);
-    const audioBuffer = audioContext.createBuffer(
-      decoder.numChannels,
+    const sampleRate = decoder.sampleRate;
+    const channels = decoder.samples.slice();
+    const precomputedMinMax = decoder.precomputedMinMax;
+    const precomputedPeaks = decoder.precomputedPeaks;
+    const audioBuffer = createDecodedAudioBuffer(
+      channels,
       decoder.length,
-      decoder.sampleRate,
+      sampleRate,
     );
-    const channels = decoder.samples;
-    for (let ch = 0; ch < decoder.numChannels; ch++) {
-      audioBuffer.copyToChannel(channels[ch], ch);
-    }
 
     const playerSettingsService = this._register(
       PlayerSettingsService.fromDefaultSetting(
@@ -763,6 +629,7 @@ export default class WebView extends Component {
           stftWorkerUri: this._config.stftWorkerUri,
           essentiaWasmUri: this._config.essentiaWasmUri,
           hostAvailable: this._config.stftHostAvailable,
+          precomputedStftAvailable: this._config.precomputedStftAvailable,
         }),
       ),
     );
@@ -772,6 +639,7 @@ export default class WebView extends Component {
     const analyzeSettingsService = AnalyzeSettingsService.fromDefaultSetting(
       this._config.analyzeDefault,
       audioBuffer,
+      precomputedMinMax,
     );
     applyUiColorTheme(analyzeSettingsService.uiColorTheme);
     this._addEventlistener(
@@ -789,24 +657,73 @@ export default class WebView extends Component {
     headphoneEqSettings.loadPersisted(this._config.headphoneEq);
     this._disposables.push(headphoneEqSettings);
 
-    const autoEqHostClient = new AutoEqHostClient(this._rpc);
-    const autoEqApi = this._register(
-      new AutoEqApiClient((request) => autoEqHostClient.request(request)),
-    );
-    const eqPresetHostClient = new EqPresetHostClient(this._rpc);
-
-    const curveCorrectionOverlay = new CurveCorrectionOverlayComponent(
-      "#curveCorrectionOverlayMount",
+    let curveCorrectionOverlay: CurveCorrectionOverlayComponent | null = null;
+    let curveCorrectionPromise: Promise<CurveCorrectionOverlayComponent | null> | null =
+      null;
+    const ensureCurveCorrection = async () => {
+      if (curveCorrectionOverlay) {
+        return curveCorrectionOverlay;
+      }
+      if (!curveCorrectionPromise) {
+        curveCorrectionPromise = (async () => {
+          const mod = await import("./curveCorrectionBundle");
+          if (!lease.isCurrent() || this._isDisposed) {
+            return null;
+          }
+          const autoEqHostClient = new mod.AutoEqHostClient(this._rpc);
+          const autoEqApi = this._register(
+            new mod.AutoEqApiClient((request) =>
+              autoEqHostClient.request(request),
+            ),
+          );
+          const eqPresetHostClient = new mod.EqPresetHostClient(this._rpc);
+          const overlay = new mod.CurveCorrectionOverlayComponent(
+            "#curveCorrectionOverlayMount",
+            headphoneEqSettings,
+            sampleRate,
+            this._postMessage,
+            eqPresetHostClient,
+            autoEqApi,
+          );
+          this._disposables.push(overlay);
+          curveCorrectionOverlay = overlay;
+          return overlay;
+        })();
+      }
+      return curveCorrectionPromise;
+    };
+    const openCurveCorrection = async () => {
+      const overlay = await ensureCurveCorrection();
+      if (overlay && lease.isCurrent() && !this._isDisposed) {
+        overlay.open();
+      }
+    };
+    this._addEventlistener(
       headphoneEqSettings,
-      decoder.sampleRate,
-      this._postMessage,
-      eqPresetHostClient,
-      autoEqApi,
+      EventType.HE_OPEN_OVERLAY,
+      () => {
+        if (!curveCorrectionOverlay) {
+          void openCurveCorrection();
+        }
+      },
     );
-    this._disposables.push(curveCorrectionOverlay);
+    const isMac = navigator.platform.toLowerCase().includes("mac");
+    this._addEventlistener(document, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+      if (curveCorrectionOverlay || e.isComposing || isTypingTarget(e.target)) {
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      const plainE = lower === "e" && !e.metaKey && !e.ctrlKey && !e.altKey;
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const modShiftE = lower === "e" && e.shiftKey && mod;
+      if (plainE || modShiftE) {
+        e.preventDefault();
+        void openCurveCorrection();
+      }
+    });
 
     const playerService = new PlayerService(
-      audioContext,
+      () => this._createAudioContext(sampleRate),
       audioBuffer,
       playerSettingsService,
       analyzeSettingsService,
@@ -821,7 +738,9 @@ export default class WebView extends Component {
       playerSettingsService,
       analyzeSettingsService,
       headphoneEqSettings,
-      () => curveCorrectionOverlay.open(),
+      () => {
+        void openCurveCorrection();
+      },
     );
     this._transportFab = transportFab;
     this._disposables.push(transportFab);
@@ -833,6 +752,8 @@ export default class WebView extends Component {
       playerService,
       analyzeService,
       loudnessService,
+      undefined,
+      precomputedPeaks,
     );
     this._disposables.push(waveBandComponent);
 
@@ -854,241 +775,156 @@ export default class WebView extends Component {
       },
     });
 
-    const settingsOverlay = new SettingsOverlayComponent(
-      "#settingsOverlayMount",
-    );
-    const settingTabComponent = new SettingTab(
-      "#settingTab",
-      playerSettingsService,
-      analyzeService,
-      analyzeSettingsService,
-      playerService,
-    );
-    const keyboardShortcutsOverlay = new KeyboardShortcutsOverlayComponent(
-      "#keyboardShortcutsOverlay",
-    );
-
-    const modKey = navigator.platform.toLowerCase().includes("mac")
-      ? "Cmd"
-      : "Ctrl";
-    /** Flip-detector: true once the probed value differs from the value seen
-        when the step was entered (reset re-baselines on step re-entry). */
-    const makeFlipCheck = (probe: () => string | boolean) => {
-      let initial: string | boolean | null = null;
-      return {
-        check: () => {
-          if (initial === null) {
-            initial = probe();
-            return false;
+    let settingsOverlay: SettingsOverlayComponent | null = null;
+    let settingsOverlayPromise: Promise<SettingsOverlayComponent | null> | null =
+      null;
+    const ensureSettingsOverlay = async () => {
+      if (settingsOverlay) {
+        return settingsOverlay;
+      }
+      if (!settingsOverlayPromise) {
+        settingsOverlayPromise = (async () => {
+          const mod = await import("./settingsOverlayBundle");
+          if (!lease.isCurrent() || this._isDisposed) {
+            return null;
           }
-          return probe() !== initial;
-        },
-        reset: () => {
-          initial = null;
-        },
-      };
+          const overlay = new mod.SettingsOverlayComponent(
+            "#settingsOverlayMount",
+          );
+          const tab = new mod.SettingTab(
+            "#settingTab",
+            playerSettingsService,
+            analyzeService,
+            analyzeSettingsService,
+            playerService,
+          );
+          this._disposables.push(overlay, tab);
+          settingsOverlay = overlay;
+          return overlay;
+        })();
+      }
+      return settingsOverlayPromise;
     };
-    const meterToggleFlip = makeFlipCheck(
-      // Authoritative service state: the collapsed meter column keeps its
-      // content width under overflow:hidden, so rect probing cannot see the
-      // toggle.
-      () => analyzeSettingsService.showLevelMeter,
-    );
-    const meterLayoutFlip = makeFlipCheck(
-      () => document.querySelector(".js-meterLabelL")?.textContent ?? "",
-    );
-    const onboardingTour = new OnboardingTourComponent(
-      "#onboardingTourMount",
-      [
-        {
-          target: "#workspaceStrip",
-          title: "Workspace tabs",
-          body: "Four analysis views live here: STFT spectrogram, Live meters, Edit & Export and Loudness. Let's visit each one.",
-        },
-        {
-          target: "#waveBand",
-          title: "Waveform",
-          body: "Overview of the clip. Click to set the playback cue (white line); drag to zoom into a time range.",
-        },
-        {
-          target: "#tabStft",
-          title: "Try it: open the spectrogram",
-          body: "Click the STFT tab — the tour continues once the view opens.",
-          padPx: 3,
-          advanceOn: { kind: "pane", pane: "stft" },
-        },
-        {
-          target: "#deckStft",
-          title: "Spectrogram",
-          body: `Time–frequency view for harmonic inspection. Drag to zoom a region (${modKey} = time only, Shift = frequency only); right-click resets the view.`,
-        },
-        {
-          target: "#tabLiveSpec",
-          title: "Try it: open Live meters",
-          body: "Click the Live Spec tab to switch to the real-time meters.",
-          padPx: 3,
-          advanceOn: { kind: "pane", pane: "liveSpec" },
-        },
-        {
-          target: "#deckLive",
-          title: "Live meters",
-          body: "Real-time spectrum analyzer (FFT/CQT), stereo sound field and per-band phase correlation while the clip plays. Right-click a meter to enter fullscreen; right-click or Esc exits.",
-        },
-        {
-          target: "#tabEdit",
-          title: "Try it: open Edit & Export",
-          body: "Click the Edit & Export tab.",
-          padPx: 3,
-          advanceOn: { kind: "pane", pane: "edit" },
-        },
-        {
-          target: "#deckEdit",
-          title: "Edit & Export",
-          body: "Pick a region, audition it dry or with the processing chain, then render and export it as WAV.",
-        },
-        {
-          target: "#tabLoudness",
-          title: "Try it: open Loudness",
-          body: "Click the Loudness tab.",
-          padPx: 3,
-          advanceOn: { kind: "pane", pane: "loudness" },
-        },
-        {
-          target: "#deckLoudness",
-          title: "Loudness",
-          body: "EBU R128 loudness (LUFS), true peak and range over time, plus F0 pitch and onset strips. Drag horizontally on a strip to zoom into a time range for close reading.",
-        },
-        {
-          target: ".transportDock__fabWrap",
-          title: "Transport",
-          body: "Play / pause (Space) and the volume knob — scroll on it to adjust volume.",
-          padPx: 4,
-        },
-        {
-          target: ".js-transportExpand",
-          title: "Try it: expand the transport",
-          body: "Click the ⋯ chip to open the monitor & seek panel.",
-          padPx: 3,
-          advanceOn: { kind: "visible", selector: "#transportPopover" },
-        },
-        {
-          target: ".transportPopover__panel",
-          title: "Monitor & seek",
-          body: "Monitoring matrix (L / R / M / S / swap), per-band solo, the headphone-EQ pill and precise seek controls. Close it (Esc or ×) and the tour continues.",
-          advanceOn: { kind: "closed", selector: "#transportPopover" },
-        },
-        {
-          target: ".js-toggleLevelMeter",
-          title: "Try it: level meter",
-          body: "Click to toggle the real-time stereo level meter column — the tour continues after you press it.",
-          padPx: 2,
-          advanceOn: {
-            kind: "custom",
-            check: meterToggleFlip.check,
-            reset: meterToggleFlip.reset,
-          },
-        },
-        {
-          target: "#levelMeterInner",
-          title: "Level meter: M/S view",
-          body: "RMS + peak bars with clip LEDs. Try it: right-click the meters to switch the columns between L/R and M/S — the tour continues when they flip.",
-          advanceOn: {
-            kind: "custom",
-            check: meterLayoutFlip.check,
-            reset: meterLayoutFlip.reset,
-          },
-        },
-        {
-          target: ".js-openSettings",
-          title: "Try it: open Settings",
-          body: `Click the gear or press ${modKey} + / — the tour continues when the panel opens.`,
-          padPx: 2,
-          advanceOn: { kind: "visible", selector: "#settingsOverlay" },
-        },
-        {
-          target: ".settingsOverlay__dialog",
-          title: "Settings",
-          body: "Playback tab: seek-to-play, filters, EQ. Analysis tab: FFT window, frequency scale, live smoothing and meter ballistics. Explore, then close it (Esc or ×) — the tour moves on automatically.",
-          advanceOn: { kind: "closed", selector: "#settingsOverlay" },
-        },
-        {
-          target: null,
-          title: "Try it: headphone EQ (press E)",
-          body: "Press E to open Curve Correction — parametric headphone EQ powered by the AutoEq database.",
-          advanceOn: { kind: "visible", selector: ".curveCorrectionOverlay" },
-        },
-        {
-          target: ".curveCorrectionOverlay__dialog",
-          title: "Curve correction (AutoEq)",
-          body: "Search your headphone model to load its AutoEq profile, tweak bands on the canvas and A/B with bypass. Close it (Esc) and the tour continues.",
-          advanceOn: { kind: "closed", selector: ".curveCorrectionOverlay" },
-        },
-        {
-          target: null,
-          title: "Try it: shortcut list",
-          body: "Press ? to open the full keyboard shortcut reference.",
-          advanceOn: { kind: "visible", selector: ".keyboardShortcutsOverlay" },
-        },
-        {
-          target: ".keyboardShortcutsOverlay__dialog",
-          title: "Keyboard shortcuts",
-          body: "Every shortcut in one place — press ? anytime. Close it (Esc) and the tour continues.",
-          advanceOn: { kind: "closed", selector: ".keyboardShortcutsOverlay" },
-        },
-        {
-          target: "#settingsFab",
-          title: "Try it: audio info",
-          body: "Click the badge bottom-left to open the file metadata.",
-          padPx: 4,
-          advanceOn: { kind: "visible", selector: "#metaPopover" },
-        },
-        {
-          target: ".metaPopover__panel",
-          title: "Audio info",
-          body: "Format, sample rate, bit depth, channels and duration of the open file. Close it (Esc or ×) and the tour continues.",
-          advanceOn: { kind: "closed", selector: "#metaPopover" },
-        },
-        {
-          target: null,
-          title: "You're set",
-          body: "Reopen this guide anytime via the ? button in the top-right corner. Enjoy monitoring!",
-        },
-      ],
-      () =>
-        this._postMessage({ type: WebviewMessageType.SAVE_ONBOARDING_SEEN }),
-      {
-        escGuardSelectors: [
-          "#settingsOverlay",
-          ".curveCorrectionOverlay",
-          ".keyboardShortcutsOverlay",
-          "#transportPopover",
-          "#metaPopover",
-        ],
-      },
-    );
-    const openTourBtn = document.querySelector(".js-openTour");
-    if (openTourBtn) {
-      this._addEventlistener(openTourBtn, EventType.CLICK, () => {
-        if (!onboardingTour.active) {
-          onboardingTour.start();
+    const openSettingsOverlay = async () => {
+      const overlay = await ensureSettingsOverlay();
+      if (overlay && lease.isCurrent() && !this._isDisposed) {
+        overlay.open();
+      }
+    };
+    const openSettingsBtn = document.querySelector(".js-openSettings");
+    if (openSettingsBtn) {
+      this._addEventlistener(openSettingsBtn, EventType.CLICK, () => {
+        if (!settingsOverlay) {
+          void openSettingsOverlay();
         }
       });
     }
+    this._addEventlistener(document, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+      if (settingsOverlay || e.isComposing) {
+        return;
+      }
+      if (e.key === "/" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void openSettingsOverlay();
+      }
+    });
+
+    let keyboardShortcutsOverlay: KeyboardShortcutsOverlayComponent | null =
+      null;
+    let keyboardShortcutsPromise: Promise<KeyboardShortcutsOverlayComponent | null> | null =
+      null;
+    const ensureKeyboardShortcuts = async () => {
+      if (keyboardShortcutsOverlay) {
+        return keyboardShortcutsOverlay;
+      }
+      if (!keyboardShortcutsPromise) {
+        keyboardShortcutsPromise = (async () => {
+          const mod = await import(
+            "../keyboardShortcuts/keyboardShortcutsOverlayComponent"
+          );
+          if (!lease.isCurrent() || this._isDisposed) {
+            return null;
+          }
+          const overlay = new mod.default("#keyboardShortcutsOverlay");
+          this._disposables.push(overlay);
+          keyboardShortcutsOverlay = overlay;
+          return overlay;
+        })();
+      }
+      return keyboardShortcutsPromise;
+    };
+    this._addEventlistener(document, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+      if (keyboardShortcutsOverlay || e.isComposing || e.repeat) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+      ) {
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        void ensureKeyboardShortcuts().then((overlay) => {
+          if (overlay && lease.isCurrent() && !this._isDisposed) {
+            overlay.show();
+          }
+        });
+      }
+    });
+
+    let onboardingTour: OnboardingTourComponent | null = null;
+    let onboardingPromise: Promise<OnboardingTourComponent | null> | null =
+      null;
+    const startOnboardingTour = async () => {
+      if (!onboardingTour) {
+        if (!onboardingPromise) {
+          onboardingPromise = (async () => {
+            const mod = await import("../onboarding/onboardingTourSteps");
+            if (!lease.isCurrent() || this._isDisposed) {
+              return null;
+            }
+            const tour = mod.createWebviewOnboardingTour(
+              "#onboardingTourMount",
+              analyzeSettingsService,
+              () =>
+                this._postMessage({
+                  type: WebviewMessageType.SAVE_ONBOARDING_SEEN,
+                }),
+            );
+            this._disposables.push(tour);
+            onboardingTour = tour;
+            return tour;
+          })();
+        }
+        await onboardingPromise;
+      }
+      if (
+        onboardingTour &&
+        !onboardingTour.active &&
+        lease.isCurrent() &&
+        !this._isDisposed
+      ) {
+        onboardingTour.start();
+      }
+    };
+    const openTourBtn = document.querySelector(".js-openTour");
+    if (openTourBtn) {
+      this._addEventlistener(openTourBtn, EventType.CLICK, () => {
+        void startOnboardingTour();
+      });
+    }
     if (this._config.onboardingSeen !== true) {
-      // First open: give layout a frame to settle before anchoring spotlights.
-      requestAnimationFrame(() => onboardingTour.start());
+      requestAnimationFrame(() => {
+        if (lease.isCurrent() && !this._isDisposed) {
+          void startOnboardingTour();
+        }
+      });
     }
 
-    this._disposables.push(
-      analyzeService,
-      analyzeSettingsService,
-      settingsOverlay,
-      settingTabComponent,
-      keyboardShortcutsOverlay,
-      onboardingTour,
-    );
+    this._disposables.push(analyzeService, analyzeSettingsService);
 
-    // Wire level meter, monitoring bar, workspace panes (lazy STFT / Live).
     const mainVisualizer = document.getElementById(
       "mainVisualizer",
     ) as HTMLElement;
@@ -1099,17 +935,32 @@ export default class WebView extends Component {
       "liveMetersRight",
     ) as HTMLElement;
 
-    const levelMeterComponent = new LevelMeterComponent(
-      liveMetersRight,
-      playerService,
-      analyzeSettingsService,
-    );
-    this._disposables.push(levelMeterComponent);
+    let levelMeterComponent: LevelMeterComponent | null = null;
+    let levelMeterPromise: Promise<void> | null = null;
+    const ensureLevelMeterMounted = () => {
+      if (levelMeterComponent || levelMeterPromise) {
+        return;
+      }
+      levelMeterPromise = import("./levelMeterBundle").then((mod) => {
+        if (levelMeterComponent || !lease.isCurrent() || this._isDisposed) {
+          return;
+        }
+        levelMeterComponent = new mod.LevelMeterComponent(
+          liveMetersRight,
+          playerService,
+          analyzeSettingsService,
+        );
+        this._disposables.push(levelMeterComponent);
+      });
+    };
 
     let meterColumnWidthPx = 112;
     const clampMeterColumnWidth = (width: number) =>
       Math.max(72, Math.min(220, width));
     const updateMeterColumn = () => {
+      if (analyzeSettingsService.showLevelMeter) {
+        ensureLevelMeterMounted();
+      }
       mainVisualizer.style.setProperty(
         "--meter-col-width",
         analyzeSettingsService.showLevelMeter
@@ -1146,8 +997,6 @@ export default class WebView extends Component {
     );
     updateMeterColumn();
 
-    /* Mousemove arrives faster than the refresh rate; coalesce column-width
-       updates so the flex re-layout runs at most once per frame. */
     let meterColumnRaf = 0;
     const scheduleMeterColumnUpdate = () => {
       if (meterColumnRaf) {
@@ -1219,25 +1068,36 @@ export default class WebView extends Component {
     };
 
     let liveAnalysisComponent: LiveAnalysisComponent | undefined;
+    let liveMountPromise: Promise<void> | null = null;
     const liveSpecGraphMount = document.getElementById(
       "liveSpecGraphMount",
     ) as HTMLElement | null;
-    const ensureLiveMounted = () => {
+    const ensureLiveMounted = async () => {
       if (liveAnalysisComponent || !liveSpecGraphMount) {
         return;
       }
-      analyzeSettingsService.showLiveAnalysis = true;
-      liveSpecGraphMount.removeAttribute("hidden");
-      liveAnalysisComponent = new LiveAnalysisComponent(
-        liveSpecGraphMount,
-        playerService,
-        analyzeSettingsService,
-      );
-      this._disposables.push(liveAnalysisComponent);
-      updateMeterColumn();
+      if (!liveMountPromise) {
+        liveMountPromise = (async () => {
+          const mod = await import("../liveMeters/liveAnalysisComponent");
+          if (liveAnalysisComponent || !lease.isCurrent() || this._isDisposed) {
+            return;
+          }
+          analyzeSettingsService.showLiveAnalysis = true;
+          liveSpecGraphMount.removeAttribute("hidden");
+          liveAnalysisComponent = new mod.default(
+            liveSpecGraphMount,
+            playerService,
+            analyzeSettingsService,
+          );
+          this._disposables.push(liveAnalysisComponent);
+          updateMeterColumn();
+        })();
+      }
+      await liveMountPromise;
     };
 
     let loudnessComponent: LoudnessComponent | undefined;
+    let loudnessMountPromise: Promise<void> | null = null;
     const loudnessGraphMount = document.getElementById(
       "loudnessGraphMount",
     ) as HTMLElement | null;
@@ -1245,58 +1105,85 @@ export default class WebView extends Component {
       if (loudnessComponent || !loudnessGraphMount) {
         return;
       }
-      const sequenceFeatureService = new SequenceFeatureService(
-        audioBuffer,
-        this._rpc,
-        undefined,
-        this._config,
-        offlineMonitor,
-      );
-      this._disposables.push(sequenceFeatureService);
-      loudnessGraphMount.removeAttribute("hidden");
-      loudnessComponent = new LoudnessComponent(
-        loudnessGraphMount,
-        loudnessService,
-        playerService,
-        analyzeSettingsService,
-        audioBuffer,
-        sequenceFeatureService,
-      );
-      this._disposables.push(loudnessComponent);
+      if (!loudnessMountPromise) {
+        loudnessMountPromise = (async () => {
+          const mod = await import("./loudnessBundle");
+          if (loudnessComponent || !lease.isCurrent() || this._isDisposed) {
+            return;
+          }
+          const sequenceFeatureService = new mod.SequenceFeatureService(
+            audioBuffer,
+            this._rpc,
+            undefined,
+            this._config,
+            offlineMonitor,
+          );
+          this._disposables.push(sequenceFeatureService);
+          loudnessGraphMount.removeAttribute("hidden");
+          loudnessComponent = new mod.LoudnessComponent(
+            loudnessGraphMount,
+            loudnessService,
+            playerService,
+            analyzeSettingsService,
+            audioBuffer,
+            sequenceFeatureService,
+          );
+          this._disposables.push(loudnessComponent);
+        })();
+      }
+      await loudnessMountPromise;
     };
 
-    const editExportSettingsService =
-      EditExportSettingsService.create(audioBuffer);
-    const editListenService = new EditListenService(
-      audioBuffer,
-      editExportSettingsService,
-      playerSettingsService,
-      analyzeSettingsService,
-      playerService,
-    );
-    this._disposables.push(editListenService);
+    let editListenService: EditListenService | null = null;
+    let editMountPromise: Promise<void> | null = null;
     const editGraphMount = document.getElementById(
       "editGraphMount",
     ) as HTMLElement | null;
-    const ensureEditMounted = () => {
+    const ensureEditMounted = async () => {
       if (this._editExportComponent || !editGraphMount) {
         return;
       }
-      editGraphMount.removeAttribute("hidden");
-      this._editExportComponent = new EditExportComponent(
-        "#editGraphMount",
-        audioBuffer,
-        editExportSettingsService,
-        editListenService,
-        playerSettingsService,
-        analyzeSettingsService,
-        playerService,
-        this._wavWriter,
-        sourceBitDepth,
-        headphoneEqSettings,
-        foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),
-      );
-      this._disposables.push(this._editExportComponent);
+      if (!editMountPromise) {
+        editMountPromise = (async () => {
+          const mod = await import("./editExportBundle");
+          if (
+            this._editExportComponent ||
+            !lease.isCurrent() ||
+            this._isDisposed
+          ) {
+            return;
+          }
+          const editExportSettingsService =
+            mod.EditExportSettingsService.create(audioBuffer);
+          editListenService = new mod.EditListenService(
+            audioBuffer,
+            editExportSettingsService,
+            playerSettingsService,
+            analyzeSettingsService,
+            playerService,
+          );
+          this._disposables.push(editListenService);
+          editGraphMount.removeAttribute("hidden");
+          this._editExportComponent = new mod.EditExportComponent(
+            "#editGraphMount",
+            audioBuffer,
+            editExportSettingsService,
+            editListenService,
+            playerSettingsService,
+            analyzeSettingsService,
+            playerService,
+            this._wavWriter,
+            sourceBitDepth,
+            headphoneEqSettings,
+            foaChannelAxes(audioBuffer.numberOfChannels, rawFoaOrder),
+          );
+          this._disposables.push(this._editExportComponent);
+          if (getActiveWorkspacePane() === "edit") {
+            editListenService.enter();
+          }
+        })();
+      }
+      await editMountPromise;
     };
 
     if (playerSettingsService.canUseFoaMonitor) {
@@ -1379,7 +1266,8 @@ export default class WebView extends Component {
         document
           .getElementById("tabLoudness")
           ?.setAttribute("aria-selected", "false");
-        requestAnimationFrame(updateWorkspaceTabFocus);
+        editListenService?.leave();
+        this._scheduleWorkspaceTabFocus();
         return;
       }
       const map: Record<string, string> = {
@@ -1428,18 +1316,23 @@ export default class WebView extends Component {
       }
       if (p === "edit") {
         void ensureEditMounted();
-        editListenService.enter();
+        editListenService?.enter();
       } else {
-        editListenService.leave();
+        editListenService?.leave();
       }
-      requestAnimationFrame(updateWorkspaceTabFocus);
+      this._scheduleWorkspaceTabFocus();
     }) as EventListener);
 
     this._addEventlistener(window, "resize", () => {
-      requestAnimationFrame(updateWorkspaceTabFocus);
+      this._scheduleWorkspaceTabFocus();
     });
 
-    setActiveWorkspacePane("none");
+    if (this._config.autoAnalyze) {
+      setActiveWorkspacePane("stft");
+      void ensureStftMounted();
+    } else {
+      setActiveWorkspacePane("none");
+    }
 
     decoder.dispose();
     return true;

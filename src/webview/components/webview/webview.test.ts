@@ -372,7 +372,7 @@ describe("webview load ownership", () => {
       };
       expect(accepted).toEqual({
         channels: ["2 ch (stereo)"],
-        contexts: 1,
+        contexts: 0,
         lanes: 2,
       });
       post.mockClear();
@@ -492,7 +492,9 @@ describe("webview load ownership", () => {
     );
     try {
       postReady();
-      await wait(0);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
       const fab = document.getElementById("settingsFab") as HTMLButtonElement;
       expect(fab.classList.contains("settingsDock__fab--loading")).toBe(true);
 
@@ -634,11 +636,14 @@ describe("webview FOA integration", () => {
     expect(labels(stftLabels)).toEqual([]);
     expect(labels(editLabels)).toEqual([]);
 
+    click(".js-openSettings");
+    await wait(0);
     click('.js-foaMonitorMode[data-mode="stereo"]');
     expect(labels(channelInfo)).toEqual(["4 ch (FOA)"]);
     expect(labels(waveLabels)).toEqual(["W", "Y", "Z", "X"]);
     click("#tabStft");
     click("#tabEdit");
+    await wait(0);
     const tagNodes = Array.from(
       document.querySelectorAll(`${waveLabels}, ${stftLabels}, ${editLabels}`),
     );
@@ -673,10 +678,13 @@ describe("webview FOA integration", () => {
       "dispose",
     );
     await open(4);
+    click(".js-openSettings");
+    await wait(0);
     click('.js-foaMonitorMode[data-mode="stereo"]');
     expect(request).not.toHaveBeenCalled();
 
     click("#tabLoudness");
+    await wait(0);
     expect(request).toHaveBeenCalledTimes(2);
     expect(providers[0]).toBe(providers[1]);
     expect(request).toHaveBeenNthCalledWith(
@@ -691,6 +699,8 @@ describe("webview FOA integration", () => {
 
   test("a stereo file does not expose the FOA panel", async () => {
     await open(2);
+    click(".js-openSettings");
+    await wait(0);
     expect(document.querySelector(".js-foaMonitorPanel")).toHaveProperty(
       "hidden",
       true,
@@ -876,19 +886,16 @@ describe("webview single-file export wiring", () => {
     expect(view.getUint32(24, true)).toBe(44100);
     expect(view.getUint32(40, true) / (4 * 2)).toBe(2048);
     expect(status()?.textContent).toBe("Exported /w/4ch.wav");
-    // One click produces one request; the reply is consumed, not re-sent.
     expect(writes(sent)).toHaveLength(1);
   });
 
   test("a reply that arrives after RELOAD cannot revive the old page's export", async () => {
-    // A frozen clock makes any wall-clock id scheme collide across the reload;
-    // request identity must come from the page RPC's monotonic counter.
     const now = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     const ids: string[] = [];
     try {
       const sent = await openWithHost(2, (message) => {
         ids.push(message.data.requestId);
-        return undefined; // Hold the reply, like a slow host write.
+        return undefined;
       });
 
       document
@@ -908,13 +915,9 @@ describe("webview single-file export wiring", () => {
       });
       await wait(0);
 
-      // The reloaded page has no edit view and must stay free of the reply.
       expect(document.querySelector(".js-editExport-status")).toBeNull();
       expect(writes(sent)).toHaveLength(1);
 
-      // A fresh export on the reloaded page gets its own distinct request id
-      // and settles on its own acknowledgement. RELOAD rebuilds the page, so
-      // it must be re-activated with CONFIG + DATA before panes are wired.
       postMessageFromExt({
         type: ExtMessageType.CONFIG,
         data: {
@@ -1016,7 +1019,6 @@ describe("webview HostBridge & StandaloneHostBridge integration", () => {
         (document.getElementById("settingsFab") as HTMLButtonElement).disabled,
       ).toBe(false);
 
-      // Reload with a second file via external StandaloneHostBridge.
       bridge.loadSource({
         kind: "bytes",
         bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
@@ -1030,7 +1032,6 @@ describe("webview HostBridge & StandaloneHostBridge integration", () => {
         )?.textContent,
       ).toBe("2 ch (stereo)");
 
-      // Exercise Edit & Export through StandaloneHostBridge.
       document.querySelector<HTMLButtonElement>("#tabEdit")?.click();
       await wait(10);
       document
@@ -1043,7 +1044,6 @@ describe("webview HostBridge & StandaloneHostBridge integration", () => {
       ).toMatch(/^Exported browser:/);
     } finally {
       webview.dispose();
-      // External bridge must remain owned by caller across WebView.dispose().
       expect(disposeSpy).not.toHaveBeenCalled();
       bridge.dispose();
     }

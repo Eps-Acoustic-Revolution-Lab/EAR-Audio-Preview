@@ -229,9 +229,6 @@ export default class CurveCorrectionOverlayComponent extends Component {
       this._animateNextProfileSync = false;
       this._syncEditorFromProfile(animate);
     });
-
-    void this._ensureCatalog();
-    void this._refreshWorkspacePresets();
   }
 
   private _clearAsyncHandles(): void {

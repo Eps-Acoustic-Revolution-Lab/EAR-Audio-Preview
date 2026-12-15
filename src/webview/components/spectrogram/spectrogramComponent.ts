@@ -5,10 +5,10 @@ import {
   AnalyzeSettingsProps,
 } from "../../services/analyzeSettingsService";
 import {
-  SpectrogramRenderer,
-  isWebGL2Supported,
+  renderSpectrogramWithSharedWebGL,
   padLogBounds,
 } from "./spectrogramRenderer";
+import type { FlatSpectrogram } from "../../../shared/stftEssentiaCompute";
 import {
   hzToPiecewiseEqualSegmentY,
   piecewiseLogAxisBoundaries,
@@ -104,13 +104,20 @@ export default class WaveFormComponent {
     this._analyzeService = analyzeService;
     this._label = label;
 
-    /* The canvases are CSS-stretched to their container (figure.css), so the
-       backing store must outrun the display resolution: supersample by
-       dpr × 2 (capped) — zoomed-in regions stay sharp instead of showing
-       stretched canvas pixels, and axis labels render at full fidelity.
-       (Raised from dpr×1.5/cap 3 to compensate for frequency zoom keeping
-       the one-shot analysis window — see effectiveWindowSize.) */
-    const backingScale = Math.min((window.devicePixelRatio || 1) * 2, 3.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const fullNyquist = sampleRate / 2;
+    const freqZoom =
+      fullNyquist > 0
+        ? fullNyquist /
+          Math.max(1e-6, settings.maxFrequency - settings.minFrequency)
+        : 1;
+    const duration = analyzeService.audioBuffer?.duration ?? 0;
+    const timeZoom =
+      duration > 0
+        ? duration / Math.max(1e-6, settings.maxTime - settings.minTime)
+        : 1;
+    const zoom = Math.max(freqZoom, timeZoom);
+    const backingScale = zoom > 1.25 ? Math.min(dpr * 2, 3.5) : dpr;
     const backingW = Math.min(
       maxSpectrogramCanvasPx,
       Math.max(2, Math.round(width * backingScale)),
@@ -135,64 +142,48 @@ export default class WaveFormComponent {
     switch (settings.frequencyScale) {
       case FrequencyScale.Linear:
         this.drawLinearAxis(axisCanvas, settings, ch, numOfCh);
-        if (isWebGL2Supported(canvas)) {
-          this.drawSpectrogramWebGL(
-            canvas,
-            sampleRate,
-            settings,
-            ch,
-            FrequencyScale.Linear,
-          );
-        } else {
-          this.drawLinearSpectrogram(canvas, sampleRate, settings, ch);
-        }
+        this.drawSpectrogram(
+          canvas,
+          sampleRate,
+          settings,
+          ch,
+          FrequencyScale.Linear,
+        );
         break;
       case FrequencyScale.Log:
         this.drawLogAxis(axisCanvas, settings, ch, numOfCh);
-        if (isWebGL2Supported(canvas)) {
-          this.drawSpectrogramWebGL(
-            canvas,
-            sampleRate,
-            settings,
-            ch,
-            FrequencyScale.Log,
-          );
-        } else {
-          this.drawLogSpectrogram(canvas, sampleRate, settings, ch);
-        }
+        this.drawSpectrogram(
+          canvas,
+          sampleRate,
+          settings,
+          ch,
+          FrequencyScale.Log,
+        );
         break;
       case FrequencyScale.Mel:
         this.drawMelAxis(axisCanvas, settings, ch, numOfCh);
-        if (isWebGL2Supported(canvas)) {
-          this.drawSpectrogramWebGL(
-            canvas,
-            sampleRate,
-            settings,
-            ch,
-            FrequencyScale.Mel,
-          );
-        } else {
-          this.drawMelSpectrogram(canvas, sampleRate, settings, ch);
-        }
+        this.drawSpectrogram(
+          canvas,
+          sampleRate,
+          settings,
+          ch,
+          FrequencyScale.Mel,
+        );
         break;
       case FrequencyScale.Hybrid:
         this.drawHybridAxis(axisCanvas, settings, ch, numOfCh);
-        if (isWebGL2Supported(canvas)) {
-          this.drawSpectrogramWebGL(
-            canvas,
-            sampleRate,
-            settings,
-            ch,
-            FrequencyScale.Hybrid,
-          );
-        } else {
-          this.drawHybridSpectrogram(canvas, sampleRate, settings, ch);
-        }
+        this.drawSpectrogram(
+          canvas,
+          sampleRate,
+          settings,
+          ch,
+          FrequencyScale.Hybrid,
+        );
         break;
     }
   }
 
-  private drawSpectrogramWebGL(
+  private drawSpectrogram(
     canvas: HTMLCanvasElement,
     sampleRate: number,
     settings: AnalyzeSettingsProps,
@@ -201,8 +192,11 @@ export default class WaveFormComponent {
   ) {
     const spectrogram =
       scale === FrequencyScale.Mel
-        ? this._analyzeService.getMelSpectrogram(ch, settings)
-        : this._analyzeService.getSpectrogram(ch, settings);
+        ? this._analyzeService.getMelSpectrogramFlat(ch, settings)
+        : this._analyzeService.getSpectrogramFlat(ch, settings);
+    if (spectrogram.frameCount === 0 || spectrogram.binCount === 0) {
+      return;
+    }
 
     const fMin = settings.minFrequency;
     const fMax = settings.maxFrequency;
@@ -227,8 +221,8 @@ export default class WaveFormComponent {
       padLogBounds(logBounds);
 
     try {
-      const renderer = new SpectrogramRenderer(canvas);
-      renderer.render(
+      const rendered = renderSpectrogramWithSharedWebGL(
+        canvas,
         spectrogram,
         settings.spectrogramAmplitudeLow,
         settings.spectrogramAmplitudeHigh,
@@ -243,18 +237,43 @@ export default class WaveFormComponent {
         logBoundCount,
         logBoundsPadded,
       );
-      renderer.dispose();
-    } catch {
-      // WebGL2 init failed at runtime – fall back to Canvas2D
-      if (scale === FrequencyScale.Linear) {
-        this.drawLinearSpectrogram(canvas, sampleRate, settings, ch);
-      } else if (scale === FrequencyScale.Log) {
-        this.drawLogSpectrogram(canvas, sampleRate, settings, ch);
-      } else if (scale === FrequencyScale.Hybrid) {
-        this.drawHybridSpectrogram(canvas, sampleRate, settings, ch);
-      } else {
-        this.drawMelSpectrogram(canvas, sampleRate, settings, ch);
+      if (rendered) {
+        return;
       }
+    } catch {
+      this._drawSpectrogramCanvas2D(
+        canvas,
+        sampleRate,
+        settings,
+        spectrogram,
+        scale,
+      );
+      return;
+    }
+    this._drawSpectrogramCanvas2D(
+      canvas,
+      sampleRate,
+      settings,
+      spectrogram,
+      scale,
+    );
+  }
+
+  private _drawSpectrogramCanvas2D(
+    canvas: HTMLCanvasElement,
+    sampleRate: number,
+    settings: AnalyzeSettingsProps,
+    spectrogram: FlatSpectrogram,
+    scale: FrequencyScale,
+  ) {
+    if (scale === FrequencyScale.Linear) {
+      this.drawLinearSpectrogram(canvas, sampleRate, settings, spectrogram);
+    } else if (scale === FrequencyScale.Log) {
+      this.drawLogSpectrogram(canvas, sampleRate, settings, spectrogram);
+    } else if (scale === FrequencyScale.Hybrid) {
+      this.drawHybridSpectrogram(canvas, sampleRate, settings, spectrogram);
+    } else {
+      this.drawMelSpectrogram(canvas, sampleRate, settings, spectrogram);
     }
   }
 
@@ -292,22 +311,24 @@ export default class WaveFormComponent {
     canvas: HTMLCanvasElement,
     sampleRate: number,
     settings: AnalyzeSettingsProps,
-    ch: number,
+    spectrogram: FlatSpectrogram,
   ) {
     const context = canvas.getContext("2d", { alpha: false });
-    const spectrogram = this._analyzeService.getSpectrogram(ch, settings);
     const width = canvas.width;
     const height = canvas.height;
+    const stride = spectrogram.fullBinCount ?? spectrogram.binCount;
+    const minBin = spectrogram.minBin ?? 0;
 
     const wholeSampleNum = (settings.maxTime - settings.minTime) * sampleRate;
     const rectWidth = (width * settings.hopSize) / wholeSampleNum;
-    const rectHeight = height / spectrogram[0].length;
+    const rectHeight = height / spectrogram.binCount;
 
-    for (let i = 0; i < spectrogram.length; i++) {
+    for (let i = 0; i < spectrogram.frameCount; i++) {
       const x = i * rectWidth;
-      for (let j = 0; j < spectrogram[i].length; j++) {
+      const rowOff = i * stride + minBin;
+      for (let j = 0; j < spectrogram.binCount; j++) {
         const y = height - (j + 1) * rectHeight;
-        const value = spectrogram[i][j];
+        const value = spectrogram.data[rowOff + j];
         context.fillStyle = this._analyzeService.getSpectrogramColor(
           value,
           settings.spectrogramAmplitudeLow,
@@ -352,12 +373,13 @@ export default class WaveFormComponent {
     canvas: HTMLCanvasElement,
     sampleRate: number,
     settings: AnalyzeSettingsProps,
-    ch: number,
+    spectrogram: FlatSpectrogram,
   ) {
     const context = canvas.getContext("2d", { alpha: false });
-    const spectrogram = this._analyzeService.getSpectrogram(ch, settings);
     const width = canvas.width;
     const height = canvas.height;
+    const stride = spectrogram.fullBinCount ?? spectrogram.binCount;
+    const minBin = spectrogram.minBin ?? 0;
 
     const wholeSampleNum = (settings.maxTime - settings.minTime) * sampleRate;
     const rectWidth = (width * settings.hopSize) / wholeSampleNum;
@@ -369,9 +391,10 @@ export default class WaveFormComponent {
 
     const minFreqIndex = Math.floor(settings.minFrequency / df);
 
-    for (let i = 0; i < spectrogram.length; i++) {
+    for (let i = 0; i < spectrogram.frameCount; i++) {
       const x = i * rectWidth;
-      for (let j = 0; j < spectrogram[i].length; j++) {
+      const rowOff = i * stride + minBin;
+      for (let j = 0; j < spectrogram.binCount; j++) {
         const absJ = j + minFreqIndex;
         const freq = absJ * df;
         const prevFreq = Math.max(1e-6, (absJ - 1) * df);
@@ -380,7 +403,7 @@ export default class WaveFormComponent {
         const top = Math.min(y0, y1);
         const rectHeight = Math.max(1, Math.abs(y1 - y0));
 
-        const value = spectrogram[i][j];
+        const value = spectrogram.data[rowOff + j];
         context.fillStyle = this._analyzeService.getSpectrogramColor(
           value,
           settings.spectrogramAmplitudeLow,
@@ -427,15 +450,13 @@ export default class WaveFormComponent {
     canvas: HTMLCanvasElement,
     sampleRate: number,
     settings: AnalyzeSettingsProps,
-    ch: number,
+    spectrogram: FlatSpectrogram,
   ) {
-    /* Canvas2D fallback (no WebGL2): resample by output row instead of by
-       input bin — the hybrid mapping is closed-form norm→Hz, so each pixel
-       row fetches its nearest STFT bin directly. */
     const context = canvas.getContext("2d", { alpha: false });
-    const spectrogram = this._analyzeService.getSpectrogram(ch, settings);
     const width = canvas.width;
     const height = canvas.height;
+    const stride = spectrogram.fullBinCount ?? spectrogram.binCount;
+    const minBin = spectrogram.minBin ?? 0;
 
     const wholeSampleNum = (settings.maxTime - settings.minTime) * sampleRate;
     const rectWidth = (width * settings.hopSize) / wholeSampleNum;
@@ -443,14 +464,14 @@ export default class WaveFormComponent {
 
     const df = sampleRate / settings.windowSize;
     const minFreqIndex = Math.floor(settings.minFrequency / df);
-    const numBins = spectrogram[0].length;
+    const numBins = spectrogram.binCount;
     const minF = settings.minFrequency;
     const maxF = settings.maxFrequency;
     const ratio = settings.frequencyScaleHybridRatio;
 
-    for (let i = 0; i < spectrogram.length; i++) {
+    for (let i = 0; i < spectrogram.frameCount; i++) {
       const x = i * rectWidth;
-      const frame = spectrogram[i];
+      const rowOff = i * stride + minBin;
       for (let yTop = 0; yTop < height; yTop += rowH) {
         const yNorm = 1 - yTop / height;
         const hz = hybridHzFromNorm(yNorm, minF, maxF, ratio);
@@ -459,7 +480,7 @@ export default class WaveFormComponent {
           numBins - 1,
         );
         context.fillStyle = this._analyzeService.getSpectrogramColor(
-          frame[bin],
+          spectrogram.data[rowOff + bin],
           settings.spectrogramAmplitudeLow,
           settings.spectrogramAmplitudeHigh,
         );
@@ -507,22 +528,24 @@ export default class WaveFormComponent {
     canvas: HTMLCanvasElement,
     sampleRate: number,
     settings: AnalyzeSettingsProps,
-    ch: number,
+    spectrogram: FlatSpectrogram,
   ) {
     const context = canvas.getContext("2d", { alpha: false });
-    const spectrogram = this._analyzeService.getMelSpectrogram(ch, settings);
     const width = canvas.width;
     const height = canvas.height;
+    const stride = spectrogram.fullBinCount ?? spectrogram.binCount;
+    const minBin = spectrogram.minBin ?? 0;
 
     const wholeSampleNum = (settings.maxTime - settings.minTime) * sampleRate;
     const rectWidth = (width * settings.hopSize) / wholeSampleNum;
-    const rectHeight = height / spectrogram[0].length;
+    const rectHeight = height / spectrogram.binCount;
 
-    for (let i = 0; i < spectrogram.length; i++) {
+    for (let i = 0; i < spectrogram.frameCount; i++) {
       const x = i * rectWidth;
-      for (let j = 0; j < spectrogram[i].length; j++) {
+      const rowOff = i * stride + minBin;
+      for (let j = 0; j < spectrogram.binCount; j++) {
         const y = height - (j + 1) * rectHeight;
-        const value = spectrogram[i][j];
+        const value = spectrogram.data[rowOff + j];
         context.fillStyle = this._analyzeService.getSpectrogramColor(
           value,
           settings.spectrogramAmplitudeLow,

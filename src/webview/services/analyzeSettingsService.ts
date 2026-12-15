@@ -1148,30 +1148,36 @@ export default class AnalyzeSettingsService extends Service {
   public static fromDefaultSetting(
     defaultSetting: AnalyzeDefault,
     audioBuffer: AudioBuffer,
+    precomputedMinMax?: { readonly min: number; readonly max: number },
   ) {
-    // Isolate per-document state: the service writes runtime extrema back into
-    // its default object, so never share the caller's CONFIG reference.
     defaultSetting =
       typeof structuredClone === "function"
         ? structuredClone(defaultSetting)
         : (JSON.parse(JSON.stringify(defaultSetting)) as AnalyzeDefault);
-    // calc min & max amplitude
-    let min = Number.POSITIVE_INFINITY,
-      max = Number.NEGATIVE_INFINITY;
-    for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++) {
-      const chData = audioBuffer.getChannelData(ch);
-      for (let i = 0; i < chData.length; i++) {
-        const v = chData[i];
-        if (v < min) {
-          min = v;
-        }
-        if (max < v) {
-          max = v;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    if (
+      precomputedMinMax &&
+      Number.isFinite(precomputedMinMax.min) &&
+      Number.isFinite(precomputedMinMax.max)
+    ) {
+      min = precomputedMinMax.min;
+      max = precomputedMinMax.max;
+    } else {
+      for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++) {
+        const chData = audioBuffer.getChannelData(ch);
+        for (let i = 0; i < chData.length; i++) {
+          const v = chData[i];
+          if (v < min) {
+            min = v;
+          }
+          if (max < v) {
+            max = v;
+          }
         }
       }
     }
 
-    // create instance
     const setting = new AnalyzeSettingsService(
       defaultSetting,
       true,
@@ -1192,22 +1198,12 @@ export default class AnalyzeSettingsService extends Service {
       WindowType.Hann,
     );
 
-    // set min & max amplitude of audio buffer to instance
     setting._minAmplitudeOfAudioBuffer = min;
     setting._maxAmplitudeOfAudioBuffer = max;
-    // set sample rate & duration of audio buffer to instance
     setting._sampleRate = audioBuffer.sampleRate;
     setting._duration = audioBuffer.duration;
-    // Channel count gates the stereo solo matrix (see canUseSoloMonitoringModes)
-    // and the raw channel labels; it must be set before mode hydration.
     setting._channelCount = audioBuffer.numberOfChannels;
-
-    // update the instance props using the values from the default settings
-
-    // init waveform visible
     setting.waveformVisible = defaultSetting.waveformVisible;
-
-    // init waveform vertical scale
     setting.waveformVerticalScale = defaultSetting.waveformVerticalScale;
 
     // init spectrogram visible

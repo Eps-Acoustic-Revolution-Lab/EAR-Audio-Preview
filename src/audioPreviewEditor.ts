@@ -5,13 +5,23 @@ import { Disposable, disposeAll } from "./dispose";
 import { getNonce } from "./util";
 import { AnalyzeDefault, PlayerDefault } from "./config";
 import {
+  ExtConfigMessageData,
   ExtMessage,
   ExtMessageType,
   WebviewMessage,
   WebviewMessageType,
 } from "./message";
 import { analyzeSequenceFeaturesInHost } from "./extensionHost/sequenceFeatureHost";
-import { analyzeStftInHost } from "./extensionHost/stftHost";
+import {
+  analyzeFileChannelStftInHost,
+  analyzeStftInHost,
+  buildPrecomputeOptionsFromAnalyzeDefault,
+  extractPrecomputedChannelWire,
+  isPrecomputableAudioExtension,
+  isRustStftAvailable,
+  precomputeFileStftInHost,
+  type FileStftPrecomputeResult,
+} from "./extensionHost/stftHost";
 import { writeExportWav } from "./extensionHost/exportWavHost";
 import {
   equalizeAutoEqInHost,
@@ -34,14 +44,35 @@ const headphoneEqCacheKey = "earAudioPreview.headphoneEq.v1";
 const onboardingSeenKey = "earAudioPreview.onboardingSeen.v1";
 const workspaceEqFileName = "ear-headphone-eq.json";
 
+interface PrecomputedStftEntry {
+  reloadToken: number;
+  cancelled: boolean;
+  promise: Promise<FileStftPrecomputeResult | null>;
+}
+
+function serializeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function appendCacheBustParam(uriString: string, token: number): string {
+  return `${uriString}${uriString.includes("?") ? "&" : "?"}v=${token}`;
+}
+
 class AudioPreviewDocument extends Disposable implements vscode.CustomDocument {
   static async create(
     uri: vscode.Uri,
     backupId: string | undefined,
   ): Promise<AudioPreviewDocument | PromiseLike<AudioPreviewDocument>> {
-    // If we have a backup, read that. Otherwise read the resource from the workspace
-    const dataFile =
-      typeof backupId === "string" ? vscode.Uri.parse(backupId) : uri;
+    const hasBackup = typeof backupId === "string";
+    if (!hasBackup && uri.scheme === "file") {
+      return new AudioPreviewDocument(uri, null);
+    }
+    const dataFile = hasBackup ? vscode.Uri.parse(backupId) : uri;
     const data = await AudioPreviewDocument.readFile(dataFile);
     return new AudioPreviewDocument(uri, data);
   }
@@ -54,14 +85,18 @@ class AudioPreviewDocument extends Disposable implements vscode.CustomDocument {
   }
 
   private readonly _uri: vscode.Uri;
-  private _documentData: Uint8Array;
+  private _documentData: Uint8Array | null;
   private _reloadGeneration = 0;
-  public get documentData() {
-    return this._documentData;
+  private _reloadToken = 0;
+  public get documentData(): Uint8Array {
+    return this._documentData ?? new Uint8Array();
+  }
+  public get reloadToken(): number {
+    return this._reloadToken;
   }
   private _fsWatcher: vscode.FileSystemWatcher;
 
-  private constructor(uri: vscode.Uri, initialContent: Uint8Array) {
+  private constructor(uri: vscode.Uri, initialContent: Uint8Array | null) {
     super();
     this._uri = uri;
     this._documentData = initialContent;
@@ -77,11 +112,27 @@ class AudioPreviewDocument extends Disposable implements vscode.CustomDocument {
 
   public onDidChange: vscode.Event<vscode.Uri>;
 
+  public async loadDocumentData(): Promise<Uint8Array> {
+    if (this._documentData !== null) {
+      return this._documentData;
+    }
+    const generation = this._reloadGeneration;
+    const data = await AudioPreviewDocument.readFile(this.uri);
+    if (!this._isDisposed && generation === this._reloadGeneration) {
+      this._documentData = data;
+    }
+    return data;
+  }
+
   public async reload(): Promise<boolean> {
     if (this._isDisposed) {
       return false;
     }
     const generation = ++this._reloadGeneration;
+    if (this.uri.scheme === "file" && this._documentData === null) {
+      this._reloadToken++;
+      return true;
+    }
     let data: Uint8Array;
     try {
       data = await AudioPreviewDocument.readFile(this.uri);
@@ -95,6 +146,7 @@ class AudioPreviewDocument extends Disposable implements vscode.CustomDocument {
       return false;
     }
     this._documentData = data;
+    this._reloadToken++;
     return true;
   }
 
@@ -139,12 +191,97 @@ export class AudioPreviewEditorProvider
   private readonly webviews = new WebviewCollection();
 
   private readonly analysisTasks = hostAnalysisTasks;
+  private readonly precomputedStft = new WeakMap<
+    vscode.Webview,
+    PrecomputedStftEntry
+  >();
   private readonly webviewLifetimes = new WeakMap<
     vscode.Webview,
     { active: boolean }
   >();
 
   constructor(private readonly _context: vscode.ExtensionContext) {}
+
+  private cancelPrecomputeStft(webview: vscode.Webview): void {
+    const existing = this.precomputedStft.get(webview);
+    if (existing) {
+      existing.cancelled = true;
+      this.precomputedStft.delete(webview);
+    }
+  }
+
+  private startPrecomputeStft(
+    webview: vscode.Webview,
+    document: AudioPreviewDocument,
+    analyzeDefault: AnalyzeDefault,
+    fileExt: string,
+  ): boolean {
+    this.cancelPrecomputeStft(webview);
+    if (
+      document.uri.scheme !== "file" ||
+      !vscode.workspace.isTrusted ||
+      analyzeDefault.fftBackend !== 1 ||
+      analyzeDefault.spectrogramVisible === false ||
+      !isPrecomputableAudioExtension(fileExt) ||
+      !isRustStftAvailable()
+    ) {
+      return false;
+    }
+    const entry: PrecomputedStftEntry = {
+      reloadToken: document.reloadToken,
+      cancelled: false,
+      promise: Promise.resolve(null),
+    };
+    entry.promise = precomputeFileStftInHost(
+      document.uri.fsPath,
+      buildPrecomputeOptionsFromAnalyzeDefault(analyzeDefault),
+      () => entry.cancelled,
+    );
+    this.precomputedStft.set(webview, entry);
+    return true;
+  }
+
+  private buildFullConfigData(
+    webview: vscode.Webview,
+    document: AudioPreviewDocument,
+    headphoneEq: HeadphoneEqPersistedState,
+    baseConfig: {
+      autoAnalyze: boolean;
+      playerDefault: PlayerDefault;
+      analyzeDefault: AnalyzeDefault;
+      fileExt: string;
+      fileName: string;
+    },
+    precomputedStftAvailable: boolean,
+  ): ExtConfigMessageData {
+    const hasNodeHost =
+      typeof process !== "undefined" &&
+      typeof process.versions?.node === "string";
+    const assetUri = (...parts: string[]) =>
+      webview
+        .asWebviewUri(vscode.Uri.joinPath(this._context.extensionUri, ...parts))
+        .toString();
+    const audioFileUri =
+      document.uri.scheme === "file" && vscode.workspace.isTrusted
+        ? appendCacheBustParam(
+            webview.asWebviewUri(document.uri).toString(),
+            document.reloadToken,
+          )
+        : undefined;
+    return {
+      ...baseConfig,
+      headphoneEq,
+      onboardingSeen: this._context.globalState.get(onboardingSeenKey) === true,
+      sequenceWorkerUri: assetUri("dist", "sequenceWorker.js"),
+      stftWorkerUri: assetUri("dist", "stftWorker.js"),
+      stftHostAvailable: hasNodeHost,
+      essentiaWasmUri: assetUri("dist", "essentia-wasm.web.wasm"),
+      loudnessWorkletUri: assetUri("dist", "loudness.worklet.js"),
+      omnitoneUri: assetUri("third-party", "omnitone", "omnitone.min.js"),
+      audioFileUri,
+      precomputedStftAvailable,
+    };
+  }
 
   private buildWebviewConfig(document: AudioPreviewDocument): {
     autoAnalyze: boolean;
@@ -234,11 +371,19 @@ export class AudioPreviewEditorProvider
         try {
           for (const panel of this.webviews.get(document.uri)) {
             this.analysisTasks.cancel(panel.webview);
+            this.cancelPrecomputeStft(panel.webview);
           }
           if (!(await document.reload())) {
             return;
           }
+          const baseConfig = this.buildWebviewConfig(document);
           for (const webviewPanel of this.webviews.get(document.uri)) {
+            this.startPrecomputeStft(
+              webviewPanel.webview,
+              document,
+              baseConfig.analyzeDefault,
+              baseConfig.fileExt,
+            );
             this.postMessage(webviewPanel.webview, {
               type: ExtMessageType.RELOAD,
             });
@@ -254,6 +399,7 @@ export class AudioPreviewEditorProvider
     document.onDidDispose(() => {
       for (const panel of this.webviews.get(document.uri)) {
         this.analysisTasks.cancel(panel.webview);
+        this.cancelPrecomputeStft(panel.webview);
       }
       disposeAll(listeners);
     });
@@ -280,16 +426,39 @@ export class AudioPreviewEditorProvider
     const dispose = () => {
       lifetime.active = false;
       this.analysisTasks.cancel(webview);
+      this.cancelPrecomputeStft(webview);
       disposeAll(listeners);
     };
     listeners.push(webviewPanel.onDidDispose(dispose));
     listeners.push(token.onCancellationRequested(dispose));
+    const localResourceRoots: vscode.Uri[] = [this._context.extensionUri];
+    if (document.uri.scheme === "file" && vscode.workspace.isTrusted) {
+      localResourceRoots.push(
+        vscode.Uri.file(path.dirname(document.uri.fsPath)),
+      );
+    }
     webview.options = {
       enableScripts: true,
+      localResourceRoots,
     };
-    webview.html = this.getHtmlForWebview(webview);
-
-    // Wait for the webview to be properly ready before we init
+    const baseConfig = this.buildWebviewConfig(document);
+    const precomputedStftAvailable = this.startPrecomputeStft(
+      webview,
+      document,
+      baseConfig.analyzeDefault,
+      baseConfig.fileExt,
+    );
+    const headphoneEq = await this.loadHeadphoneEqState(document);
+    if (!lifetime.active || token.isCancellationRequested) {
+      return;
+    }
+    const initialConfig = this.buildFullConfigData(
+      webview,
+      document,
+      headphoneEq,
+      baseConfig,
+      precomputedStftAvailable,
+    );
     listeners.push(
       webview.onDidReceiveMessage(async (msg: WebviewMessage) => {
         if (!lifetime.active) {
@@ -302,6 +471,7 @@ export class AudioPreviewEditorProvider
         }
       }),
     );
+    webview.html = this.getHtmlForWebview(webview, initialConfig);
   }
 
   private async onReceiveMessage(
@@ -315,64 +485,28 @@ export class AudioPreviewEditorProvider
         if (!this.webviewLifetimes.get(webview)?.active) {
           return;
         }
-        const hasNodeHost =
-          typeof process !== "undefined" &&
-          typeof process.versions?.node === "string";
-        const data = {
-          ...this.buildWebviewConfig(document),
+        const baseConfig = this.buildWebviewConfig(document);
+        const existingPrecompute = this.precomputedStft.get(webview);
+        const hasActivePrecompute = Boolean(
+          existingPrecompute &&
+            !existingPrecompute.cancelled &&
+            existingPrecompute.reloadToken === document.reloadToken,
+        );
+        const precomputedStftAvailable = hasActivePrecompute
+          ? true
+          : this.startPrecomputeStft(
+              webview,
+              document,
+              baseConfig.analyzeDefault,
+              baseConfig.fileExt,
+            );
+        const data = this.buildFullConfigData(
+          webview,
+          document,
           headphoneEq,
-          onboardingSeen:
-            this._context.globalState.get(onboardingSeenKey) === true,
-          sequenceWorkerUri: webview
-            .asWebviewUri(
-              vscode.Uri.joinPath(
-                this._context.extensionUri,
-                "dist",
-                "sequenceWorker.js",
-              ),
-            )
-            .toString(),
-          stftWorkerUri: webview
-            .asWebviewUri(
-              vscode.Uri.joinPath(
-                this._context.extensionUri,
-                "dist",
-                "stftWorker.js",
-              ),
-            )
-            .toString(),
-          stftHostAvailable: hasNodeHost,
-          essentiaWasmUri: webview
-            .asWebviewUri(
-              vscode.Uri.joinPath(
-                this._context.extensionUri,
-                "dist",
-                "essentia-wasm.web.wasm",
-              ),
-            )
-            .toString(),
-          loudnessWorkletUri: webview
-            .asWebviewUri(
-              vscode.Uri.joinPath(
-                this._context.extensionUri,
-                "dist",
-                "loudness.worklet.js",
-              ),
-            )
-            .toString(),
-          // Packaged local copy of classic Omnitone 1.3.0; no network HRIRs and
-          // no new host message type — it rides the existing CONFIG payload.
-          omnitoneUri: webview
-            .asWebviewUri(
-              vscode.Uri.joinPath(
-                this._context.extensionUri,
-                "third-party",
-                "omnitone",
-                "omnitone.min.js",
-              ),
-            )
-            .toString(),
-        };
+          baseConfig,
+          precomputedStftAvailable,
+        );
         this.postMessage(webview, {
           type: ExtMessageType.CONFIG,
           data,
@@ -399,7 +533,7 @@ export class AudioPreviewEditorProvider
             throw new Error("Cannot play audio in untrusted workspaces");
           }
 
-          const dd = document.documentData;
+          const dd = await document.loadDocumentData();
           const samples = new Uint8Array(
             dd.subarray(msg.data.start, msg.data.end),
           ).buffer;
@@ -642,45 +776,103 @@ export class AudioPreviewEditorProvider
 
       case WebviewMessageType.ANALYZE_STFT:
         if (WebviewMessageType.isAnalyzeStft(msg)) {
-          const { requestId, cacheKey, samples, sampleRate, settings } =
-            msg.data;
-          const buf = samples as ArrayBuffer;
-          const channelData = new Float32Array(buf, 0, buf.byteLength / 4);
-          await this.analysisTasks.run(
-            webview,
+          const {
             requestId,
-            async (shouldCancel) => {
-              try {
-                const wire = await analyzeStftInHost(
+            cacheKey,
+            channel,
+            samples,
+            sampleRate,
+            settings,
+          } = msg.data;
+          const hasPcm = Boolean(samples && samples.byteLength > 0);
+          const channelData = hasPcm
+            ? new Float32Array(
+                samples as ArrayBuffer,
+                0,
+                (samples as ArrayBuffer).byteLength / 4,
+              )
+            : null;
+          const precomputeEntry = this.precomputedStft.get(webview);
+          const canUsePrecompute = Boolean(
+            msg.data.usePrecomputed !== false &&
+              precomputeEntry &&
+              !precomputeEntry.cancelled &&
+              precomputeEntry.reloadToken === document.reloadToken,
+          );
+          const rustActive = isRustStftAvailable();
+          const executeStft = async (shouldCancel: () => boolean) => {
+            try {
+              let wire = null;
+              if (canUsePrecompute && precomputeEntry) {
+                const precomputed = await precomputeEntry.promise;
+                if (shouldCancel()) {
+                  return;
+                }
+                if (
+                  !precomputeEntry.cancelled &&
+                  precomputeEntry.reloadToken === document.reloadToken
+                ) {
+                  wire = extractPrecomputedChannelWire(
+                    precomputed,
+                    channel,
+                    sampleRate,
+                    settings,
+                  );
+                }
+              }
+              if (!wire && !channelData) {
+                if (
+                  document.uri.scheme === "file" &&
+                  vscode.workspace.isTrusted &&
+                  rustActive
+                ) {
+                  wire = await analyzeFileChannelStftInHost(
+                    document.uri.fsPath,
+                    channel,
+                    settings,
+                    shouldCancel,
+                  );
+                }
+              }
+              if (!wire && channelData) {
+                wire = await analyzeStftInHost(
                   channelData,
                   sampleRate,
                   settings,
                   shouldCancel,
                 );
-                if (shouldCancel()) {
-                  return;
-                }
-                this.postMessage(webview, {
-                  type: ExtMessageType.STFT_RESULT,
-                  data: {
-                    requestId,
-                    cacheKey,
-                    wire: wire ?? undefined,
-                  },
-                });
-              } catch (err) {
-                if (shouldCancel()) {
-                  return;
-                }
-                const message =
-                  err instanceof Error ? err.message : String(err);
-                this.postMessage(webview, {
-                  type: ExtMessageType.STFT_RESULT,
-                  data: { requestId, cacheKey, error: message },
-                });
               }
-            },
-          );
+              if (shouldCancel()) {
+                return;
+              }
+              this.postMessage(webview, {
+                type: ExtMessageType.STFT_RESULT,
+                data: {
+                  requestId,
+                  cacheKey,
+                  wire: wire ?? undefined,
+                },
+              });
+            } catch (err) {
+              if (shouldCancel()) {
+                return;
+              }
+              const message = err instanceof Error ? err.message : String(err);
+              this.postMessage(webview, {
+                type: ExtMessageType.STFT_RESULT,
+                data: { requestId, cacheKey, error: message },
+              });
+            }
+          };
+          if (rustActive || canUsePrecompute) {
+            await this.analysisTasks.runConcurrent(
+              webview,
+              requestId,
+              executeStft,
+            );
+          } else {
+            await this.analysisTasks.run(webview, requestId, executeStft);
+          }
         }
         break;
     }
@@ -706,11 +898,10 @@ export class AudioPreviewEditorProvider
     }
   }
 
-  /**
-   * Get the static HTML used for in our editor's webviews.
-   */
-  private getHtmlForWebview(webview: vscode.Webview): string {
-    // Local path to script and css for the webview
+  private getHtmlForWebview(
+    webview: vscode.Webview,
+    initialConfig: ExtConfigMessageData,
+  ): string {
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(
         this._context.extensionUri,
@@ -718,11 +909,10 @@ export class AudioPreviewEditorProvider
         "audioPreview.js",
       ),
     );
-
-    // Use a nonce to whitelist which scripts can be run
     const nonce = getNonce();
+    const serializedConfig = serializeInlineJson(initialConfig);
 
-    return /* html */ `
+    return `
             <!DOCTYPE html>
 			<html lang="en">
             <head>
@@ -736,6 +926,7 @@ export class AudioPreviewEditorProvider
             </head>
             <body>
                 <div id="root"></div>
+                <script id="ear-initial-config" type="application/json">${serializedConfig}</script>
                 <script nonce="${nonce}" src="${scriptUri}"></script>
             </body>
 			</html>

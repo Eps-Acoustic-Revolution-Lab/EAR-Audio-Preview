@@ -1,5 +1,10 @@
 import { MockAudioBuffer } from "../../__mocks__/helper";
+import { ExtMessageType } from "../../message";
+import { flatSpectrogramToRows } from "../../shared/stftEssentiaCompute";
 import AnalyzeService from "./analyzeService";
+import { FftBackend, WindowType } from "./analyzeSettingsService";
+import EssentiaHostClient from "./essentiaHostClient";
+import { PageRpcClient } from "./pageRpcClient";
 
 describe("analyzeService", () => {
   test("Mel reuse preserves outputs when spectrum or any filter parameter changes", () => {
@@ -99,5 +104,94 @@ describe("analyzeService", () => {
     expect(peak).toBeCloseTo(0.8, 5);
     const meanSq = (0.36 + 0.64 + 0 + 0.36) / 4;
     expect(rms).toBeCloseTo(Math.sqrt(meanSq), 5);
+  });
+
+  test("getSpectrogramFlat matches legacy getSpectrogram for Ooura and Essentia host backends", async () => {
+    const sampleRate = 8000;
+    const length = 1024;
+    const buffer = new MockAudioBuffer(
+      1,
+      length,
+      sampleRate,
+    ) as unknown as AudioBuffer;
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      ch[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate);
+    }
+    const service = new AnalyzeService(buffer);
+    const oouraSettings = {
+      waveformVerticalScale: 1,
+      spectrogramVerticalScale: 1,
+      windowSize: 256,
+      hopSize: 128,
+      minFrequency: 200,
+      maxFrequency: 3000,
+      minTime: 0,
+      maxTime: length / sampleRate,
+      minAmplitude: -1,
+      maxAmplitude: 1,
+      spectrogramAmplitudeRange: -90,
+      spectrogramAmplitudeLow: -90,
+      spectrogramAmplitudeHigh: 0,
+      frequencyScale: 0,
+      frequencyScaleHybridRatio: 0.5,
+      melFilterNum: 24,
+      windowType: WindowType.Hann,
+      fftBackend: FftBackend.Ooura,
+    };
+
+    const legacyOoura = service.getSpectrogram(0, oouraSettings);
+    const flatOoura = service.getSpectrogramFlat(0, oouraSettings);
+    expect(flatOoura.frameCount).toBe(legacyOoura.length);
+    expect(flatOoura.binCount).toBe(legacyOoura[0].length);
+    for (let f = 0; f < flatOoura.frameCount; f++) {
+      for (let b = 0; b < flatOoura.binCount; b++) {
+        expect(flatOoura.data[f * flatOoura.binCount + b]).toBeCloseTo(
+          legacyOoura[f][b],
+          3,
+        );
+      }
+    }
+
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const hostClient = new EssentiaHostClient(rpc);
+    service.attachEssentiaHostClient(hostClient);
+    const essentiaSettings = {
+      ...oouraSettings,
+      fftBackend: FftBackend.Essentia,
+    };
+    const ensurePromise = service.ensureHostStftReady(0, essentiaSettings);
+    const req = post.mock.calls[0][0].data;
+    const bins = 128;
+    const frames = 4;
+    const dbValues = new Float32Array(frames * bins);
+    for (let i = 0; i < dbValues.length; i++) {
+      dbValues[i] = -((i % bins) * 0.5);
+    }
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req.requestId,
+        payload: {
+          frameCount: frames,
+          binCount: bins,
+          dbValues: dbValues.buffer,
+        },
+      },
+    });
+    await ensurePromise;
+
+    const flatHost = service.getSpectrogramFlat(0, essentiaSettings);
+    expect(flatHost.data.buffer).toBe(dbValues.buffer);
+    expect(flatSpectrogramToRows(flatHost)).toEqual(
+      service.getSpectrogram(0, essentiaSettings),
+    );
+
+    const flatMelHost = service.getMelSpectrogramFlat(0, essentiaSettings);
+    expect(flatSpectrogramToRows(flatMelHost)).toEqual(
+      service.getMelSpectrogram(0, essentiaSettings),
+    );
+    hostClient.dispose();
   });
 });

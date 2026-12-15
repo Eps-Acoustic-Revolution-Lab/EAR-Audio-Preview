@@ -5,7 +5,11 @@ import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import AnalyzeService from "../../services/analyzeService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import PlayerService from "../../services/playerService";
-import WaveFormComponent from "../waveform/waveFormComponent";
+import WaveFormComponent, {
+  type ChannelPeaks,
+  type WaveformAppearance,
+} from "../waveform/waveFormComponent";
+import type { PrecomputedPeaks } from "../../decoders/audioDecoderInterface";
 import FigureInteractionComponent from "../figureInteraction/figureInteractionComponent";
 import LoudnessService from "../../services/loudnessService";
 import {
@@ -41,7 +45,7 @@ export default class WaveBandComponent extends Component {
   private _rootSelector: string;
   private _figures: FigureInteractionComponent[] = [];
   private _rawView: RawSourceViewOptions;
-  /** DOM tags of the currently mounted lanes, in display order. */
+  private _precomputedPeaks: PrecomputedPeaks | undefined;
   private _labelEls: HTMLElement[] = [];
 
   constructor(
@@ -52,6 +56,7 @@ export default class WaveBandComponent extends Component {
     analyzeService: AnalyzeService,
     loudnessService?: LoudnessService,
     rawView?: RawSourceViewOptions,
+    precomputedPeaks?: PrecomputedPeaks,
   ) {
     super();
     this._rootSelector = rootSelector;
@@ -61,6 +66,7 @@ export default class WaveBandComponent extends Component {
     this._analyzeService = analyzeService;
     this._loudnessService = loudnessService;
     this._rawView = normalizeRawSourceViewOptions(rawView);
+    this._precomputedPeaks = precomputedPeaks;
 
     const root = document.querySelector(rootSelector) as HTMLElement;
     this._channelsRoot = root;
@@ -135,6 +141,26 @@ export default class WaveBandComponent extends Component {
     this._figures = [];
     this._labelEls = [];
     super.dispose();
+  }
+
+  private _peaksForChannel(
+    audioBuffer: AudioBuffer,
+    ch: number,
+  ): ChannelPeaks | undefined {
+    if (
+      !this._precomputedPeaks ||
+      audioBuffer !== this._audioBuffer ||
+      ch < 0 ||
+      ch >= this._precomputedPeaks.mins.length ||
+      ch >= this._precomputedPeaks.maxs.length
+    ) {
+      return undefined;
+    }
+    return {
+      blockSize: this._precomputedPeaks.blockSize,
+      mins: this._precomputedPeaks.mins[ch],
+      maxs: this._precomputedPeaks.maxs[ch],
+    };
   }
 
   private _isRawMultichannel(): boolean {
@@ -257,12 +283,20 @@ export default class WaveBandComponent extends Component {
       box.dataset.channelIndex = `${entry.ch}`;
       this._channelsRoot.appendChild(box);
 
-      // Raw lanes carry a DOM tag so a label/order change never needs a
-      // canvas rebuild; every other layout keeps the painted text.
       const showDomLabel = rawMultichannel || !!entry.label;
       if (showDomLabel) {
         box.dataset.channelLabel = entry.label;
       }
+      const channelPeaks = this._peaksForChannel(entry.audioBuffer, entry.ch);
+      const appearance: WaveformAppearance | undefined =
+        showDomLabel || channelPeaks
+          ? {
+              ...(showDomLabel
+                ? { paintChannelLabel: false, channelLabel: entry.label }
+                : {}),
+              ...(channelPeaks ? { peaks: channelPeaks } : {}),
+            }
+          : undefined;
       new WaveFormComponent(
         `${this._rootSelector} .${boxClass}`,
         AnalyzeSettingsService.WAVEFORM_CANVAS_WIDTH,
@@ -273,9 +307,7 @@ export default class WaveBandComponent extends Component {
         entry.data,
         entry.ch,
         entry.numOfCh,
-        showDomLabel
-          ? { paintChannelLabel: false, channelLabel: entry.label }
-          : undefined,
+        appearance,
       );
 
       if (showDomLabel) {

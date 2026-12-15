@@ -44,6 +44,12 @@ const extensionConfig = {
         use: [
           {
             loader: "ts-loader",
+            options: {
+              compilerOptions: {
+                module: "esnext",
+                moduleResolution: "node",
+              },
+            },
           },
         ],
       },
@@ -57,7 +63,7 @@ const webviewConfig = {
   entry: {
     sequenceWorker: "./src/webview/services/sequenceWorker.ts",
     stftWorker: "./src/webview/services/stftWorker.ts",
-    audioPreview: "./src/webview/index.ts",
+    audioPreview: ["./scripts/webpack-nonce.cjs", "./src/webview/index.ts"],
     comparison: "./src/webview/comparison/index.ts",
     comparisonWorker: "./src/webview/comparison/analysisWorker.ts",
     aacDecoderWorker: "./src/webview/decoders/aacDecoderWorker.ts",
@@ -65,16 +71,19 @@ const webviewConfig = {
   output: {
     path: path.resolve(__dirname, "dist"),
     filename: "[name].js",
+    chunkFilename: "[name].chunk.js",
+    publicPath: "auto",
   },
   devtool: "source-map",
   resolve: {
     extensions: [".ts", ".js"],
     fallback: {
-      assert: require.resolve("assert"), // Ooura(fft lib) contains assert
+      assert: path.resolve(__dirname, "scripts/assert-shim.cjs"),
       path: require.resolve("path-browserify"),
     },
     alias: {
       ...essentiaAlias,
+      assert$: path.resolve(__dirname, "scripts/assert-shim.cjs"),
       "./ics$": path.resolve(__dirname, "third-party/aac/ics.js"),
       "av$": path.resolve(__dirname, "scripts/aurora-runtime.cjs"),
       "./sources/node/http$": path.resolve(__dirname, "scripts/aurora-local-source.cjs"),
@@ -93,6 +102,12 @@ const webviewConfig = {
         use: [
           {
             loader: "ts-loader",
+            options: {
+              compilerOptions: {
+                module: "esnext",
+                moduleResolution: "node",
+              },
+            },
           },
         ],
       },
@@ -146,16 +161,13 @@ const webExtensionConfig = {
     mainFields: ["browser", "module", "main"], // look for `browser` entry point in imported node modules
     extensions: [".ts", ".js"], // support ts-files and js-files
     fallback: {
-      // Webpack 5 no longer polyfills Node.js core modules automatically.
-      // see https://webpack.js.org/configuration/resolve/#resolvefallback
-      // for the list of Node.js core module polyfills.
-      assert: require.resolve("assert"),
+      assert: path.resolve(__dirname, "scripts/assert-shim.cjs"),
       path: require.resolve("path-browserify"),
-      // autoEqHost prefers Node https but falls back to global fetch here.
       https: false,
     },
     alias: {
       "essentia.js$": false,
+      assert$: path.resolve(__dirname, "scripts/assert-shim.cjs"),
       fs: false,
       crypto: false,
     },

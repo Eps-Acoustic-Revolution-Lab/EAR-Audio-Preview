@@ -1,4 +1,7 @@
-import WaveFormComponent from "./waveFormComponent";
+import WaveFormComponent, {
+  sampleRangeMinMaxFromPeaks,
+  type ChannelPeaks,
+} from "./waveFormComponent";
 
 const settings = {
   minTime: 0,
@@ -140,4 +143,110 @@ test("paintChannelLabel false leaves the canvas tag-free for DOM labels", () => 
     { channelLabel: "W", paintChannelLabel: false },
   );
   expect(paintedTags(root)).toEqual([]);
+});
+
+test("sampleRangeMinMaxFromPeaks matches full sample scan bit-exactly across all alignments", () => {
+  const blockSize = 16;
+  const total = 100;
+  const data = new Float32Array(total);
+  for (let i = 0; i < total; i++) {
+    data[i] = Math.sin(i * 0.37) * 0.8;
+  }
+  data[0] = -0.99;
+  data[15] = 0.98;
+  data[32] = -0.95;
+  data[63] = 0.97;
+  data[99] = -0.96;
+
+  const blockCount = Math.ceil(total / blockSize);
+  const mins = new Float32Array(blockCount);
+  const maxs = new Float32Array(blockCount);
+  for (let b = 0; b < blockCount; b++) {
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    const end = Math.min((b + 1) * blockSize, total);
+    for (let i = b * blockSize; i < end; i++) {
+      if (data[i] < lo) {
+        lo = data[i];
+      }
+      if (data[i] > hi) {
+        hi = data[i];
+      }
+    }
+    mins[b] = lo;
+    maxs[b] = hi;
+  }
+  const peaks: ChannelPeaks = { blockSize, mins, maxs };
+
+  const ranges: Array<[number, number]> = [
+    [0, total],
+    [0, 16],
+    [5, 95],
+    [15, 64],
+    [16, 48],
+    [3, 14],
+    [17, 31],
+    [60, 100],
+  ];
+  for (const [from, to] of ranges) {
+    let expectedLo = Number.POSITIVE_INFINITY;
+    let expectedHi = Number.NEGATIVE_INFINITY;
+    for (let i = from; i < to; i++) {
+      if (data[i] < expectedLo) {
+        expectedLo = data[i];
+      }
+      if (data[i] > expectedHi) {
+        expectedHi = data[i];
+      }
+    }
+    expect(sampleRangeMinMaxFromPeaks(data, peaks, from, to)).toEqual([
+      expectedLo,
+      expectedHi,
+    ]);
+  }
+});
+
+test("WaveFormComponent with precomputed peaks renders identical bars to full PCM scan", () => {
+  const sampleRate = 48000;
+  const total = 96000;
+  const blockSize = 256;
+  const data = new Float32Array(total);
+  for (let i = 0; i < total; i++) {
+    data[i] = Math.sin(i * 0.017) * 0.7 + Math.cos(i * 0.003) * 0.25;
+  }
+  const blockCount = Math.ceil(total / blockSize);
+  const mins = new Float32Array(blockCount);
+  const maxs = new Float32Array(blockCount);
+  for (let b = 0; b < blockCount; b++) {
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    const end = Math.min((b + 1) * blockSize, total);
+    for (let i = b * blockSize; i < end; i++) {
+      if (data[i] < lo) {
+        lo = data[i];
+      }
+      if (data[i] > hi) {
+        hi = data[i];
+      }
+    }
+    mins[b] = lo;
+    maxs[b] = hi;
+  }
+
+  const rootFull = document.createElement("div");
+  new WaveFormComponent(rootFull, 100, 80, settings, sampleRate, data, 0, 1);
+  const rootPeaks = document.createElement("div");
+  new WaveFormComponent(rootPeaks, 100, 80, settings, sampleRate, data, 0, 1, {
+    peaks: { blockSize, mins, maxs },
+  });
+
+  const barsFull = jest.mocked(
+    rootFull.querySelector<HTMLCanvasElement>(".mainCanvas").getContext("2d")
+      .fillRect,
+  ).mock.calls;
+  const barsPeaks = jest.mocked(
+    rootPeaks.querySelector<HTMLCanvasElement>(".mainCanvas").getContext("2d")
+      .fillRect,
+  ).mock.calls;
+  expect(barsPeaks).toEqual(barsFull);
 });

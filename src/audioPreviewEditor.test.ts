@@ -72,7 +72,18 @@ jest.mock("./extensionHost/autoEqHost", () => ({
 jest.mock("./extensionHost/sequenceFeatureHost", () => ({
   analyzeSequenceFeaturesInHost: jest.fn(),
 }));
-jest.mock("./extensionHost/stftHost", () => ({ analyzeStftInHost: jest.fn() }));
+jest.mock("./extensionHost/stftHost", () => {
+  const actual = jest.requireActual<typeof import("./extensionHost/stftHost")>(
+    "./extensionHost/stftHost",
+  );
+  return {
+    ...actual,
+    analyzeStftInHost: jest.fn(),
+    isRustStftAvailable: jest.fn(() => false),
+    precomputeFileStftInHost: jest.fn(() => Promise.resolve(null)),
+    analyzeFileChannelStftInHost: jest.fn(() => Promise.resolve(null)),
+  };
+});
 jest.mock("./extensionHost/eqPresetHost", () => ({
   pickEqPresetFileInHost: jest.fn(),
 }));
@@ -450,7 +461,13 @@ test("document disposal releases its file watcher once", async () => {
 });
 
 test("out-of-order file changes publish only the newest document snapshot", async () => {
-  const h = harness();
+  const h = harness({
+    scheme: "memfs",
+    authority: "workspace",
+    path: "/workspace/test.wav",
+    fsPath: "/workspace/test.wav",
+    toString: () => "memfs://workspace/test.wav",
+  } as vscode.Uri);
   const document = await h.open();
   const older = deferred<Uint8Array>();
   const newer = deferred<Uint8Array>();
@@ -471,7 +488,13 @@ test("out-of-order file changes publish only the newest document snapshot", asyn
 });
 
 test("a failed latest reload retains the committed snapshot and settles watcher callbacks", async () => {
-  const h = harness();
+  const h = harness({
+    scheme: "memfs",
+    authority: "workspace",
+    path: "/workspace/test.wav",
+    fsPath: "/workspace/test.wav",
+    toString: () => "memfs://workspace/test.wav",
+  } as vscode.Uri);
   const document = await h.open();
   const older = deferred<Uint8Array>();
   const newer = deferred<Uint8Array>();
@@ -501,7 +524,13 @@ test("a failed latest reload retains the committed snapshot and settles watcher 
 });
 
 test("a superseded reload failure cannot report an error after the latest commit", async () => {
-  const h = harness();
+  const h = harness({
+    scheme: "memfs",
+    authority: "workspace",
+    path: "/workspace/test.wav",
+    fsPath: "/workspace/test.wav",
+    toString: () => "memfs://workspace/test.wav",
+  } as vscode.Uri);
   const document = await h.open();
   const older = deferred<Uint8Array>();
   const newer = deferred<Uint8Array>();
@@ -523,7 +552,13 @@ test("a superseded reload failure cannot report an error after the latest commit
 test.each(["success", "failure"])(
   "a reload %s after document disposal cannot commit or notify",
   async (result) => {
-    const h = harness();
+    const h = harness({
+      scheme: "memfs",
+      authority: "workspace",
+      path: "/workspace/test.wav",
+      fsPath: "/workspace/test.wav",
+      toString: () => "memfs://workspace/test.wav",
+    } as vscode.Uri);
     const document = await h.open();
     const pending = deferred<Uint8Array>();
     jest
@@ -548,7 +583,13 @@ test.each(["success", "failure"])(
 );
 
 test("reload reports whether its snapshot was committed", async () => {
-  const h = harness();
+  const h = harness({
+    scheme: "memfs",
+    authority: "workspace",
+    path: "/workspace/test.wav",
+    fsPath: "/workspace/test.wav",
+    toString: () => "memfs://workspace/test.wav",
+  } as vscode.Uri);
   const document = await h.open();
   const older = deferred<Uint8Array>();
   const newer = deferred<Uint8Array>();

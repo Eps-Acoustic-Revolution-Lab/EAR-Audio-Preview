@@ -331,4 +331,110 @@ describe("dual-mode STFT scheduling", () => {
     rejectWorker(new Error("STFT analysis cancelled or timed out"));
     await expect(pending).resolves.toBeNull();
   });
+
+  test("requestStftFlat and getCachedFlat preserve the Float32Array buffer without number[][] conversion", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const client = new EssentiaHostClient(rpc);
+    const pending = client.requestStftFlat(0, new Float32Array(8), 8, settings);
+    const req = post.mock.calls[0][0].data as WebviewAnalyzeStftMessageData;
+    const dbValues = new Float32Array([-12, -24, -36, -48]).buffer;
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req.requestId,
+        payload: { frameCount: 2, binCount: 2, dbValues },
+      },
+    });
+    const flat = await pending;
+    expect(flat).not.toBeNull();
+    expect(flat.frameCount).toBe(2);
+    expect(flat.binCount).toBe(2);
+    expect(flat.data.buffer).toBe(dbValues);
+    expect(client.getCachedFlat(0, 8, 8, settings)).toBe(flat);
+    expect(client.getCached(0, 8, 8, settings)).toEqual([
+      [-12, -24],
+      [-36, -48],
+    ]);
+    client.dispose();
+  });
+
+  test("omits PCM samples when precomputedStftAvailable is true and falls back to PCM on miss or derived source", async () => {
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const client = new EssentiaHostClient(rpc, {
+      hostAvailable: true,
+      precomputedStftAvailable: true,
+    });
+
+    const p1 = client.requestStftFlat(
+      0,
+      new Float32Array(8),
+      48000,
+      settings,
+      1,
+    );
+    const req1 = post.mock.calls[0][0].data as WebviewAnalyzeStftMessageData;
+    expect(req1.usePrecomputed).toBe(true);
+    expect(req1.samples).toBeUndefined();
+    const dbValues = new Float32Array([-10, -20]).buffer;
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req1.requestId,
+        payload: { frameCount: 1, binCount: 2, dbValues },
+      },
+    });
+    const flat1 = await p1;
+    expect(flat1?.data.buffer).toBe(dbValues);
+
+    const p2 = client.requestStftFlat(
+      1,
+      new Float32Array(8),
+      48000,
+      settings,
+      2,
+    );
+    const req2a = post.mock.calls[1][0].data as WebviewAnalyzeStftMessageData;
+    expect(req2a.samples).toBeUndefined();
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: { requestId: req2a.requestId, payload: undefined },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    const req2b = post.mock.calls[2][0].data as WebviewAnalyzeStftMessageData;
+    expect(req2b.samples).toBeDefined();
+    expect(req2b.samples?.byteLength).toBe(32);
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req2b.requestId,
+        payload: { frameCount: 1, binCount: 2, dbValues },
+      },
+    });
+    expect((await p2)?.data.buffer).toBe(dbValues);
+
+    const p3 = client.requestStftFlat(
+      0,
+      new Float32Array(8),
+      48000,
+      settings,
+      3,
+      undefined,
+      { isDerived: true },
+    );
+    const req3 = post.mock.calls[3][0].data as WebviewAnalyzeStftMessageData;
+    expect(req3.usePrecomputed).toBe(false);
+    expect(req3.samples?.byteLength).toBe(32);
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req3.requestId,
+        payload: { frameCount: 1, binCount: 2, dbValues },
+      },
+    });
+    expect((await p3)?.data.buffer).toBe(dbValues);
+    client.dispose();
+  });
 });

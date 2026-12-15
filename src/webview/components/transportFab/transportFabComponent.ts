@@ -6,7 +6,7 @@ import PlayerSettingsService from "../../services/playerSettingsService";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import HeadphoneEqSettingsService from "../../services/headphoneEqSettingsService";
 import KnobComponent from "../knob/knobComponent";
-import LiveMonitoringBarComponent from "../liveMeters/liveMonitoringBarComponent";
+import type LiveMonitoringBarComponent from "../liveMeters/liveMonitoringBarComponent";
 import type { FoaRouteBadgeHost } from "../liveMeters/foaRouteBadgeComponent";
 import type { LivePlayback } from "../liveMeters/liveAnalysisInput";
 import { createAnalyserEnvelopeSource } from "../../utils/liveEnvelopeSource";
@@ -47,18 +47,24 @@ interface StoredFabPosition {
 }
 
 export default class TransportFabComponent extends Component {
+  private _dock: HTMLElement;
   private _fabWrap: HTMLElement;
   private _expandChip: HTMLButtonElement;
-  private _popover: HTMLElement;
-  private _popoverPanel: HTMLElement;
-  private _backdrop: HTMLElement;
+  private _popover: HTMLElement | null = null;
+  private _popoverPanel: HTMLElement | null = null;
+  private _backdrop: HTMLElement | null = null;
   private _playPill: HTMLButtonElement | null = null;
   private _knob: KnobComponent;
-  private _monitorBar: LiveMonitoringBarComponent;
-  private _seekPlayer: PlayerComponent;
+  private _monitorBar: LiveMonitoringBarComponent | null = null;
+  private _monitorBarPromise: Promise<void> | null = null;
+  private _seekPlayer: PlayerComponent | null = null;
   private _isOpen = false;
   private _loading = true;
   private _playerService: ISeekTransport;
+  private _playerSettingsService: PlayerSettingsService;
+  private _analyzeSettingsService: AnalyzeSettingsService;
+  private _headphoneEqSettings: HeadphoneEqSettingsService | undefined;
+  private _onOpenCurveCorrection: (() => void) | undefined;
   private _fabLeft = defaultFabLeft();
   private _fabBottom = defaultFabBottom();
   private _fabDragging = false;
@@ -73,11 +79,16 @@ export default class TransportFabComponent extends Component {
   ) {
     super();
     this._playerService = playerService;
+    this._playerSettingsService = playerSettingsService;
+    this._analyzeSettingsService = analyzeSettingsService;
+    this._headphoneEqSettings = headphoneEqSettings;
+    this._onOpenCurveCorrection = onOpenCurveCorrection;
 
     const dock = document.querySelector(dockSelector) as HTMLElement;
     if (!dock) {
       throw new Error(`Transport dock not found: ${dockSelector}`);
     }
+    this._dock = dock;
     dock.innerHTML = `
       <div class="transportDock__fabWrap" title="Scroll: volume · Tap: play/pause · Long-press: move">
         <button
@@ -87,7 +98,74 @@ export default class TransportFabComponent extends Component {
           title="Monitor &amp; seek"
         >⋯</button>
         <div id="transportKnobMount" class="transportDock__knobMount"></div>
-      </div>
+      </div>`;
+
+    this._fabWrap = dock.querySelector(
+      ".transportDock__fabWrap",
+    ) as HTMLElement;
+    this._expandChip = dock.querySelector(
+      ".js-transportExpand",
+    ) as HTMLButtonElement;
+
+    this._restoreFabPosition();
+    this._applyFabPosition();
+
+    const initialKnob = initialKnobPercentFromSettings(
+      playerSettingsService.volumeUnitDb,
+      playerSettingsService.initialVolume,
+      playerSettingsService.initialVolumeDb,
+    );
+    const startKnob = Math.min(
+      KNOB_VOLUME_MAX,
+      Math.max(0, initialKnob || KNOB_VOLUME_UNITY),
+    );
+    this._knob = new KnobComponent(
+      "#transportKnobMount",
+      startKnob,
+      (v) => applyKnobVolume(v, playerService),
+      {
+        size: FAB_SIZE_PX,
+        min: 0,
+        max: KNOB_VOLUME_MAX,
+        step: 1,
+        compact: true,
+        centerMode: "playPause",
+        warnColor: "#f06464",
+        warnThreshold: KNOB_VOLUME_UNITY,
+        externalPointer: true,
+      },
+    );
+    this._disposables.push(this._knob);
+
+    applyKnobVolume(startKnob, playerService);
+
+    this._syncPlayUi();
+    this._addEventlistener(playerService, EventType.UPDATE_IS_PLAYING, () =>
+      this._syncPlayUi(),
+    );
+
+    if (playerSettingsService.enableSpacekeyPlay) {
+      this._addEventlistener(window, EventType.KEY_DOWN, (e: KeyboardEvent) => {
+        if (e.isComposing || e.code !== "Space" || isTypingTarget(e.target)) {
+          return;
+        }
+        e.preventDefault();
+        this._togglePlayPause();
+      });
+    }
+
+    this._wireExpandTriggers();
+    this._wireWheelVolume();
+    this._wireFabGestures();
+    this.setLoading(true);
+  }
+
+  private _ensurePopover(): void {
+    if (this._popover) {
+      return;
+    }
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = `
       <div
         class="transportPopover transportPopover--animating"
         id="transportPopover"
@@ -128,109 +206,76 @@ export default class TransportFabComponent extends Component {
           </div>
         </div>
       </div>`;
-
-    this._fabWrap = dock.querySelector(
-      ".transportDock__fabWrap",
-    ) as HTMLElement;
-    this._expandChip = dock.querySelector(
-      ".js-transportExpand",
-    ) as HTMLButtonElement;
-    this._popover = dock.querySelector("#transportPopover") as HTMLElement;
-    this._popoverPanel = dock.querySelector(
+    const popoverEl = wrapper.firstElementChild as HTMLElement;
+    this._dock.appendChild(popoverEl);
+    this._popover = popoverEl;
+    this._popoverPanel = popoverEl.querySelector(
       ".transportPopover__panel",
     ) as HTMLElement;
-    this._backdrop = dock.querySelector(".js-transportBackdrop") as HTMLElement;
-    this._playPill = dock.querySelector(
+    this._backdrop = popoverEl.querySelector(
+      ".js-transportBackdrop",
+    ) as HTMLElement;
+    this._playPill = popoverEl.querySelector(
       ".js-transportPanelPlay",
     ) as HTMLButtonElement;
 
-    this._restoreFabPosition();
-    this._applyFabPosition();
-
-    const initialKnob = initialKnobPercentFromSettings(
-      playerSettingsService.volumeUnitDb,
-      playerSettingsService.initialVolume,
-      playerSettingsService.initialVolumeDb,
-    );
-    const startKnob = Math.min(
-      KNOB_VOLUME_MAX,
-      Math.max(0, initialKnob || KNOB_VOLUME_UNITY),
-    );
-    this._knob = new KnobComponent(
-      "#transportKnobMount",
-      startKnob,
-      (v) => applyKnobVolume(v, playerService),
-      {
-        size: FAB_SIZE_PX,
-        min: 0,
-        max: KNOB_VOLUME_MAX,
-        step: 1,
-        compact: true,
-        centerMode: "playPause",
-        warnColor: "#f06464",
-        warnThreshold: KNOB_VOLUME_UNITY,
-        externalPointer: true,
-      },
-    );
-    this._disposables.push(this._knob);
-
-    applyKnobVolume(startKnob, playerService);
-
     const envelopeSource = createAnalyserEnvelopeSource(
       () =>
-        (playerService as unknown as Partial<LivePlayback>).getAnalysers?.(),
-      () => playerService.isPlaying,
+        (
+          this._playerService as unknown as Partial<LivePlayback>
+        ).getAnalysers?.(),
+      () => this._playerService.isPlaying,
       (cb) => {
         const listener = () => cb();
-        playerService.addEventListener(EventType.UPDATE_IS_PLAYING, listener);
+        this._playerService.addEventListener(
+          EventType.UPDATE_IS_PLAYING,
+          listener,
+        );
         return () =>
-          playerService.removeEventListener(
+          this._playerService.removeEventListener(
             EventType.UPDATE_IS_PLAYING,
             listener,
           );
       },
     );
 
-    this._monitorBar = new LiveMonitoringBarComponent(
-      "#transportMonitorMount",
-      analyzeSettingsService,
-      headphoneEqSettings,
-      onOpenCurveCorrection,
-      // The transport badge reads the live route from the player service when
-      // it exposes one; comparison playback has no FOA monitor and stays bare.
-      playerService as unknown as FoaRouteBadgeHost,
-      envelopeSource,
-    );
-    this._disposables.push(this._monitorBar);
+    if (!this._monitorBarPromise) {
+      this._monitorBarPromise = import(
+        "../webview/liveMonitoringBarBundle"
+      ).then((mod) => {
+        if (this._isDisposed || this._monitorBar) {
+          return;
+        }
+        this._monitorBar = new mod.LiveMonitoringBarComponent(
+          "#transportMonitorMount",
+          this._analyzeSettingsService,
+          this._headphoneEqSettings,
+          this._onOpenCurveCorrection,
+          this._playerService as unknown as FoaRouteBadgeHost,
+          envelopeSource,
+        );
+        this._disposables.push(this._monitorBar);
+        if (this._isOpen) {
+          this._monitorBar.setActive(true);
+        }
+      });
+    }
 
     this._seekPlayer = new PlayerComponent(
       "#transportSeekMount",
-      playerService,
-      playerSettingsService,
+      this._playerService,
+      this._playerSettingsService,
       { seekOnly: true },
     );
     this._disposables.push(this._seekPlayer);
 
-    this._syncPlayUi();
-    this._addEventlistener(playerService, EventType.UPDATE_IS_PLAYING, () =>
-      this._syncPlayUi(),
-    );
-
-    if (playerSettingsService.enableSpacekeyPlay) {
-      this._addEventlistener(window, EventType.KEY_DOWN, (e: KeyboardEvent) => {
-        if (e.isComposing || e.code !== "Space" || isTypingTarget(e.target)) {
-          return;
-        }
-        e.preventDefault();
-        this._togglePlayPause();
-      });
-    }
-
-    this._wirePopover();
+    this._addEventlistener(this._backdrop, EventType.CLICK, () => this.close());
+    const closeBtn = popoverEl.querySelector(
+      ".js-transportClose",
+    ) as HTMLButtonElement;
+    this._addEventlistener(closeBtn, EventType.CLICK, () => this.close());
     this._wirePanelPlay();
-    this._wireWheelVolume();
-    this._wireFabGestures();
-    this.setLoading(true);
+    this._syncPlayUi();
   }
 
   public setLoading(loading: boolean): void {
@@ -246,15 +291,16 @@ export default class TransportFabComponent extends Component {
   }
 
   public close(): void {
-    if (!this._isOpen) {
+    if (!this._isOpen || !this._popover) {
       return;
     }
     this._isOpen = false;
-    this._monitorBar.setActive(false);
+    this._monitorBar?.setActive(false);
     this._popover.classList.remove("transportPopover--open");
+    const popover = this._popover;
     window.setTimeout(() => {
       if (!this._isOpen) {
-        this._popover.hidden = true;
+        popover.hidden = true;
       }
     }, 220);
   }
@@ -316,6 +362,9 @@ export default class TransportFabComponent extends Component {
   }
 
   private _updatePopoverAnchor(): void {
+    if (!this._popoverPanel) {
+      return;
+    }
     const rect = this._fabWrap.getBoundingClientRect();
     const panelGap = 8;
     this._popoverPanel.style.left = `${rect.left}px`;
@@ -477,14 +526,19 @@ export default class TransportFabComponent extends Component {
     if (this._loading) {
       return;
     }
+    this._ensurePopover();
+    if (!this._popover || !this._popoverPanel) {
+      return;
+    }
     this._isOpen = true;
     this._popover.hidden = false;
     this._updatePopoverAnchor();
-    this._monitorBar.setActive(true);
+    this._monitorBar?.setActive(true);
     void this._popoverPanel.offsetHeight;
+    const popover = this._popover;
     requestAnimationFrame(() => {
       if (this._isOpen) {
-        this._popover.classList.add("transportPopover--open");
+        popover.classList.add("transportPopover--open");
       }
     });
   }
@@ -519,23 +573,16 @@ export default class TransportFabComponent extends Component {
     }
   }
 
-  private _wirePopover(): void {
+  private _wireExpandTriggers(): void {
     this._addEventlistener(this._expandChip, EventType.CLICK, (e) => {
       e.stopPropagation();
       this._toggleOpen();
     });
 
-    this._addEventlistener(this._backdrop, EventType.CLICK, () => this.close());
-
-    const closeBtn = this._popover.querySelector(
-      ".js-transportClose",
-    ) as HTMLButtonElement;
-    this._addEventlistener(closeBtn, EventType.CLICK, () => this.close());
     this._addEventlistener(document, EventType.KEY_DOWN, (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !this._isOpen || e.defaultPrevented) {
         return;
       }
-      // Leave Escape to any open top-layer modal (Curve Correction, Settings, Shortcuts)
       if (
         document.querySelector(
           ".curveCorrectionOverlay:not([hidden]), #settingsOverlay:not([hidden]), .keyboardShortcutsOverlay:not([hidden])",

@@ -1,5 +1,6 @@
 import { applyExportEq, type ExportEqSnapshot } from "./headphoneEqService";
 import { encodeToWav } from "../encoder";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import {
   EditExportSettingsProps,
   resolveExportChannelMode,
@@ -84,7 +85,7 @@ export async function applyOfflineFilters(
   const { numberOfChannels, length, sampleRate } = buffer;
   const ctx = new OfflineAudioContext(numberOfChannels, length, sampleRate);
   const source = ctx.createBufferSource();
-  source.buffer = buffer;
+  source.buffer = materializeAudioBuffer(ctx, buffer);
 
   let node: AudioNode = source;
   if (options.enableHpf) {

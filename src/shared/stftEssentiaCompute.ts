@@ -18,6 +18,15 @@ export interface StftSpectrogramWire {
   dbValues: ArrayBuffer;
 }
 
+export interface FlatSpectrogram {
+  readonly frameCount: number;
+  readonly binCount: number;
+  readonly data: Float32Array;
+  readonly fullBinCount?: number;
+  readonly minBin?: number;
+  readonly maxBin?: number;
+}
+
 export type StftAnalysisProgress = (percent: number) => void;
 
 /** Yield to the event loop only after this much continuous compute time.
@@ -119,20 +128,68 @@ export async function computeEssentiaStftSpectrogram(
   };
 }
 
-export function stftWireToSpectrogram(wire: StftSpectrogramWire): number[][] {
-  const db = new Float32Array(wire.dbValues);
-  // Pre-sized rows + indexed writes: measurably faster than push() for the
-  // frameCount × binCount grids this decodes (hundreds × thousands).
-  const out: number[][] = new Array(wire.frameCount);
-  for (let f = 0; f < wire.frameCount; f++) {
-    const row = new Array<number>(wire.binCount);
-    const off = f * wire.binCount;
-    for (let b = 0; b < wire.binCount; b++) {
-      row[b] = db[off + b];
+export function stftWireToFlatSpectrogram(
+  wire: StftSpectrogramWire,
+): FlatSpectrogram {
+  return {
+    frameCount: wire.frameCount,
+    binCount: wire.binCount,
+    data: new Float32Array(wire.dbValues),
+    fullBinCount: wire.binCount,
+    minBin: 0,
+    maxBin: wire.binCount,
+  };
+}
+
+export function flatSpectrogramToRows(flat: FlatSpectrogram): number[][] {
+  const stride = flat.fullBinCount ?? flat.binCount;
+  const minBin = flat.minBin ?? 0;
+  const binCount = flat.binCount;
+  const out: number[][] = new Array(flat.frameCount);
+  for (let f = 0; f < flat.frameCount; f++) {
+    const row = new Array<number>(binCount);
+    const off = f * stride + minBin;
+    for (let b = 0; b < binCount; b++) {
+      row[b] = flat.data[off + b];
     }
     out[f] = row;
   }
   return out;
+}
+
+export function sliceFlatStftFrequencyBand(
+  full: FlatSpectrogram,
+  sampleRate: number,
+  windowSize: number,
+  minFrequency: number,
+  maxFrequency: number,
+): FlatSpectrogram {
+  const df = sampleRate / windowSize;
+  const minIdx = Math.max(0, Math.floor(minFrequency / df));
+  const maxIdx = Math.min(
+    Math.floor(maxFrequency / df),
+    Math.floor(windowSize / 2),
+    full.binCount,
+  );
+  const clampedMin = Math.min(minIdx, full.binCount);
+  const clampedMax = Math.max(clampedMin, maxIdx);
+  if (clampedMin === 0 && clampedMax === full.binCount) {
+    return full;
+  }
+  const baseStride = full.fullBinCount ?? full.binCount;
+  const baseMin = full.minBin ?? 0;
+  return {
+    frameCount: full.frameCount,
+    binCount: clampedMax - clampedMin,
+    data: full.data,
+    fullBinCount: baseStride,
+    minBin: baseMin + clampedMin,
+    maxBin: baseMin + clampedMax,
+  };
+}
+
+export function stftWireToSpectrogram(wire: StftSpectrogramWire): number[][] {
+  return flatSpectrogramToRows(stftWireToFlatSpectrogram(wire));
 }
 
 /** Slice full-spectrum STFT rows to the configured frequency band (dB). */

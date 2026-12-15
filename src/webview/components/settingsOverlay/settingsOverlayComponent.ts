@@ -125,6 +125,14 @@ export default class SettingsOverlayComponent extends Component {
     firstFocus?.focus({ preventScroll: true });
   }
 
+  public open(): void {
+    this._open();
+  }
+
+  public toggle(): void {
+    this._toggle();
+  }
+
   private _toggle(): void {
     if (this._isOpen) {
       this._close();

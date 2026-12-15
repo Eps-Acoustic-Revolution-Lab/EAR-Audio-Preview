@@ -1,3 +1,14 @@
+export interface PrecomputedMinMax {
+  readonly min: number;
+  readonly max: number;
+}
+
+export interface PrecomputedPeaks {
+  readonly blockSize: number;
+  readonly mins: Float32Array[];
+  readonly maxs: Float32Array[];
+}
+
 export interface IAudioDecoder {
   readonly numChannels: number;
   readonly sampleRate: number;
@@ -6,11 +17,14 @@ export interface IAudioDecoder {
   readonly length: number;
   readonly format: string;
   readonly encoding: string;
-  /** Stored PCM depth from container when known (WAV / FLAC); null for opaque decode (e.g. MP3). */
   readonly bitDepth: number | null;
   readonly fileSize: number;
   readonly samples: Float32Array[];
+  readonly precomputedMinMax?: PrecomputedMinMax;
+  readonly precomputedPeaks?: PrecomputedPeaks;
   readAudioInfo(): void;
   decode(): void;
   dispose(): void;
 }
+
+export type DecodedAudio = IAudioDecoder;

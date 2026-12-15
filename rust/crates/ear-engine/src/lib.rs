@@ -11,7 +11,7 @@ pub mod stft_handler;
 pub use cache::LruTileCache;
 pub use commands::{
     CachedStftTile, ComparisonJobKind, ComparisonJobRequest, EncodedResponse, EngineRequest,
-    EngineResponse, HarmonicMeta, StftCacheKey, StftRequestParams,
+    EngineResponse, FileStftRequestParams, HarmonicMeta, StftCacheKey, StftRequestParams,
 };
 pub use dispatcher::EngineSession;
 pub use framing::{read_earb_frame, write_earb_frame, write_encoded_response};

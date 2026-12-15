@@ -63,9 +63,14 @@ export type ExtMessage =
   | ExtEqPresetOpResultMessage
   | ExtWriteWavResultMessage;
 
+export interface ExtConfigMessageData extends Config {
+  audioFileUri?: string;
+  precomputedStftAvailable?: boolean;
+}
+
 export class ExtConfigMessage {
   type = ExtMessageType.CONFIG;
-  data: Config;
+  data: ExtConfigMessageData;
 }
 
 export class ExtDataMessage {
@@ -352,9 +357,10 @@ export interface WebviewAnalyzeStftMessageData {
   requestId: string;
   cacheKey: string;
   channel: number;
-  samples: ArrayBufferLike;
+  samples?: ArrayBufferLike;
   sampleRate: number;
   settings: StftSettingsWireMessage;
+  usePrecomputed?: boolean;
 }
 
 export class WebviewAnalyzeStftMessage {

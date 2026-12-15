@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use ear_core::{EarResult, JobId};
 use ear_engine::{
     read_earb_frame, write_earb_frame, ComparisonJobKind, ComparisonJobRequest, EngineRequest,
-    EngineResponse, EngineSession, StftRequestParams,
+    EngineResponse, EngineSession, FileStftRequestParams, StftRequestParams,
 };
 use ear_protocol::{
     pack_binary_frame, unpack_binary_frame, BinaryPayloadBuilder, BinaryPayloadReader, BinarySlice,
@@ -518,5 +518,305 @@ fn sidecar_survives_burst_100_mixed_binary_requests() -> Result<(), Box<dyn std:
     }
     assert_eq!(ok_count, 100);
     assert!(saw_shutdown);
+    Ok(())
+}
+
+fn write_test_pcm16_wav(
+    path: &std::path::Path,
+    channels: &[Vec<f32>],
+    sample_rate: u32,
+) -> std::io::Result<()> {
+    let ch_count = channels.len() as u16;
+    let frames = channels.first().map_or(0, Vec::len);
+    let data_bytes = (frames * channels.len() * 2) as u32;
+    let riff_size = 36 + data_bytes;
+    let byte_rate = sample_rate * u32::from(ch_count) * 2;
+    let block_align = ch_count * 2;
+    let mut buf = Vec::with_capacity((44 + data_bytes) as usize);
+    buf.extend_from_slice(b"RIFF");
+    buf.extend_from_slice(&riff_size.to_le_bytes());
+    buf.extend_from_slice(b"WAVE");
+    buf.extend_from_slice(b"fmt ");
+    buf.extend_from_slice(&16_u32.to_le_bytes());
+    buf.extend_from_slice(&1_u16.to_le_bytes());
+    buf.extend_from_slice(&ch_count.to_le_bytes());
+    buf.extend_from_slice(&sample_rate.to_le_bytes());
+    buf.extend_from_slice(&byte_rate.to_le_bytes());
+    buf.extend_from_slice(&block_align.to_le_bytes());
+    buf.extend_from_slice(&16_u16.to_le_bytes());
+    buf.extend_from_slice(b"data");
+    buf.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..frames {
+        for ch in channels {
+            let scaled = (ch[i].clamp(-1.0, 1.0) * 32_768.0).round();
+            let q = scaled.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+            buf.extend_from_slice(&q.to_le_bytes());
+        }
+    }
+    std::fs::write(path, buf)
+}
+
+fn quantize_pcm16_to_f32(samples: &[f32]) -> Vec<f32> {
+    samples
+        .iter()
+        .map(|&s| {
+            let scaled = (s.clamp(-1.0, 1.0) * 32_768.0).round();
+            let q = scaled.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+            f32::from(q) / 32_768.0
+        })
+        .collect()
+}
+
+fn assert_stft_db_parity(a: &[f32], b: &[f32], max_diff_db: f32) {
+    assert_eq!(a.len(), b.len());
+    let mut worst = 0.0_f32;
+    for (&va, &vb) in a.iter().zip(b.iter()) {
+        assert!(va.is_finite() && vb.is_finite());
+        let diff = (va - vb).abs();
+        if diff > worst {
+            worst = diff;
+        }
+    }
+    assert!(
+        worst < max_diff_db,
+        "max STFT dB diff {worst} exceeded tolerance {max_diff_db}"
+    );
+}
+
+#[test]
+fn file_stft_matches_pcm_stft_across_3s_mono_5s_stereo_60s_stereo_and_windows(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sr = 48_000_u32;
+    let tmp_dir = std::env::temp_dir().join(format!("ear-file-stft-test-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir)?;
+
+    let cases: Vec<(&str, usize, usize, &str, usize, bool, bool)> = vec![
+        ("mono_3s.wav", 1, 3 * sr as usize, "hann", 2, false, false),
+        (
+            "stereo_5s.wav",
+            2,
+            5 * sr as usize,
+            "blackmanharris62",
+            2,
+            false,
+            false,
+        ),
+        (
+            "stereo_5s_hamming.wav",
+            2,
+            5 * sr as usize,
+            "hamming",
+            3,
+            false,
+            true,
+        ),
+        (
+            "stereo_5s_auto.wav",
+            2,
+            5 * sr as usize,
+            "triangular",
+            2,
+            true,
+            false,
+        ),
+        (
+            "stereo_60s.wav",
+            2,
+            60 * sr as usize,
+            "hann",
+            2,
+            false,
+            false,
+        ),
+    ];
+
+    let mut session = EngineSession::default();
+    let mut job_id = 1_u64;
+
+    for (name, ch_count, len, win_type, win_idx, auto_win, high_res) in cases {
+        let mut raw_channels = Vec::with_capacity(ch_count);
+        for c in 0..ch_count {
+            let freq = if c == 0 { 440.0 } else { 880.0 };
+            raw_channels.push(sine_wave(freq, sr, len));
+        }
+        let wav_path = tmp_dir.join(name);
+        write_test_pcm16_wav(&wav_path, &raw_channels, sr)?;
+
+        let file_resp = session.dispatch_binary(
+            JobId::new(job_id),
+            EngineRequest::ComputeFileStft(FileStftRequestParams {
+                path: wav_path.to_string_lossy().to_string(),
+                window_type: win_type.to_string(),
+                window_size: None,
+                hop_size: None,
+                window_size_index: win_idx,
+                fft_window_auto: auto_win,
+                high_resolution_spectrogram: high_res,
+                channel: None,
+                min_time: None,
+                max_time: None,
+                min_freq_hz: 0.0,
+                max_freq_hz: 0.0,
+            }),
+            &[],
+        );
+        job_id += 1;
+
+        let (
+            res_sr,
+            res_samples,
+            res_ch_count,
+            res_ws,
+            res_hs,
+            res_frames,
+            res_bins,
+            channel_slices,
+        ) = match &file_resp.meta {
+            EngineResponse::FileStftReady {
+                sample_rate,
+                total_samples,
+                channel_count,
+                window_size,
+                hop_size,
+                frame_count,
+                bin_count,
+                channels,
+            } => (
+                *sample_rate,
+                *total_samples,
+                *channel_count,
+                *window_size,
+                *hop_size,
+                *frame_count,
+                *bin_count,
+                channels.clone(),
+            ),
+            other => return Err(format!("unexpected file stft response: {other:?}").into()),
+        };
+
+        assert_eq!(res_sr, sr);
+        assert_eq!(res_samples, len);
+        assert_eq!(res_ch_count, ch_count);
+        assert_eq!(res_bins, res_ws / 2);
+        assert_eq!(channel_slices.len(), ch_count);
+
+        let file_reader = BinaryPayloadReader::new(&file_resp.binary);
+        for (c, slice) in channel_slices.iter().enumerate() {
+            let file_db = file_reader.read_f32_vec(*slice)?;
+            assert_eq!(file_db.len(), res_frames * res_bins);
+
+            let q_pcm = quantize_pcm16_to_f32(&raw_channels[c]);
+            let mut builder = BinaryPayloadBuilder::new();
+            let pcm_slice = builder.push_f32_slice(&q_pcm);
+            let pcm_bin = builder.into_bytes();
+            let pcm_resp = session.dispatch_binary(
+                JobId::new(job_id),
+                EngineRequest::ComputeStft(StftRequestParams {
+                    cache_key: String::new(),
+                    path: None,
+                    pcm: Some(pcm_slice),
+                    sample_rate: sr,
+                    window_size: res_ws,
+                    window_type: win_type.to_string(),
+                    hop_size: res_hs,
+                    min_time: Some(0.0),
+                    max_time: Some((len as f64) / f64::from(sr)),
+                    min_freq_hz: 0.0,
+                    max_freq_hz: 0.0,
+                    mel_bins: 0,
+                }),
+                &pcm_bin,
+            );
+            job_id += 1;
+
+            let (pcm_frames, pcm_bins, pcm_db_slice) = match &pcm_resp.meta {
+                EngineResponse::StftReady {
+                    frame_count,
+                    bin_count,
+                    db_values,
+                    ..
+                } => (*frame_count, *bin_count, *db_values),
+                other => return Err(format!("unexpected pcm stft response: {other:?}").into()),
+            };
+            assert_eq!(pcm_frames, res_frames);
+            assert_eq!(pcm_bins, res_bins);
+            let pcm_db = BinaryPayloadReader::new(&pcm_resp.binary).read_f32_vec(pcm_db_slice)?;
+            assert_stft_db_parity(&file_db, &pcm_db, 0.001);
+        }
+
+        if ch_count == 2 && len == 5 * sr as usize && win_type == "blackmanharris62" {
+            let zoom_resp = session.dispatch_binary(
+                JobId::new(job_id),
+                EngineRequest::ComputeFileStft(FileStftRequestParams {
+                    path: wav_path.to_string_lossy().to_string(),
+                    window_type: win_type.to_string(),
+                    window_size: Some(2048),
+                    hop_size: Some(128),
+                    window_size_index: 2,
+                    fft_window_auto: false,
+                    high_resolution_spectrogram: false,
+                    channel: Some(1),
+                    min_time: Some(0.5),
+                    max_time: Some(2.0),
+                    min_freq_hz: 0.0,
+                    max_freq_hz: 0.0,
+                }),
+                &[],
+            );
+            job_id += 1;
+
+            let (z_frames, z_bins, z_slices) = match &zoom_resp.meta {
+                EngineResponse::FileStftReady {
+                    frame_count,
+                    bin_count,
+                    channels,
+                    ..
+                } => (*frame_count, *bin_count, channels.clone()),
+                other => return Err(format!("unexpected zoom response: {other:?}").into()),
+            };
+            assert_eq!(z_slices.len(), 1);
+            let zoom_db = BinaryPayloadReader::new(&zoom_resp.binary).read_f32_vec(z_slices[0])?;
+
+            let q_pcm = quantize_pcm16_to_f32(&raw_channels[1]);
+            let mut builder = BinaryPayloadBuilder::new();
+            let pcm_slice = builder.push_f32_slice(&q_pcm);
+            let pcm_bin = builder.into_bytes();
+            let ref_resp = session.dispatch_binary(
+                JobId::new(job_id),
+                EngineRequest::ComputeStft(StftRequestParams {
+                    cache_key: String::new(),
+                    path: None,
+                    pcm: Some(pcm_slice),
+                    sample_rate: sr,
+                    window_size: 2048,
+                    window_type: win_type.to_string(),
+                    hop_size: 128,
+                    min_time: Some(0.5),
+                    max_time: Some(2.0),
+                    min_freq_hz: 0.0,
+                    max_freq_hz: 0.0,
+                    mel_bins: 0,
+                }),
+                &pcm_bin,
+            );
+            job_id += 1;
+
+            let (r_frames, r_bins, r_slice) = match &ref_resp.meta {
+                EngineResponse::StftReady {
+                    frame_count,
+                    bin_count,
+                    db_values,
+                    ..
+                } => (*frame_count, *bin_count, *db_values),
+                other => return Err(format!("unexpected ref response: {other:?}").into()),
+            };
+            assert_eq!(z_frames, r_frames);
+            assert_eq!(z_bins, r_bins);
+            let ref_db = BinaryPayloadReader::new(&ref_resp.binary).read_f32_vec(r_slice)?;
+            assert_stft_db_parity(&zoom_db, &ref_db, 0.001);
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     Ok(())
 }

@@ -27,6 +27,7 @@
  *   {@link OFFLINE_MONITOR_POSE_DEBOUNCE_MS} before a render starts.
  */
 import Service from "../service";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import {
   FOA_MONITOR_CHANNEL_COUNT,
   readonlyFoaMonitorSettings,
@@ -601,7 +602,7 @@ export default class OfflineMonitorProgramService
 
     try {
       const source = context.createBufferSource();
-      source.buffer = buffer;
+      source.buffer = materializeAudioBuffer(context, buffer);
       source.connect(graph.input);
       connectFoaStereoOutput(graph).connect(context.destination);
 

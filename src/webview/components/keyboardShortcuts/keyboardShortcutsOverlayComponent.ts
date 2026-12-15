@@ -209,6 +209,18 @@ export default class KeyboardShortcutsOverlayComponent extends Component {
     }
   }
 
+  public show(): void {
+    this._show();
+  }
+
+  public toggle(): void {
+    if (this._isVisible) {
+      this._hide();
+    } else {
+      this._show();
+    }
+  }
+
   private _show(): void {
     this._isVisible = true;
     if (this._hideTimer !== undefined) {

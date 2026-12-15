@@ -86,3 +86,51 @@ test("replacement cancels the previous task while a stale page cannot cancel the
   nextGate.resolve();
   await fourth;
 });
+
+test("runConcurrent executes without waiting on serialized jobs and honors cancel", async () => {
+  const queue = new AnalysisTaskQueue();
+  const owner = {};
+  const otherOwner = {};
+  const serialGate = deferred();
+  const concurrentGateA = deferred();
+  const concurrentGateB = deferred();
+  let startedA = false;
+  let startedB = false;
+  let cancelledA!: () => boolean;
+  let cancelledB!: () => boolean;
+
+  const serialTask = queue.run(owner, "serial", async () => {
+    await serialGate.promise;
+  });
+  const taskA = queue.runConcurrent(owner, "rust-0", async (shouldCancel) => {
+    startedA = true;
+    cancelledA = shouldCancel;
+    await concurrentGateA.promise;
+  });
+  const taskB = queue.runConcurrent(
+    otherOwner,
+    "rust-1",
+    async (shouldCancel) => {
+      startedB = true;
+      cancelledB = shouldCancel;
+      await concurrentGateB.promise;
+    },
+  );
+  await Promise.resolve();
+  expect(startedA).toBe(true);
+  expect(startedB).toBe(true);
+  expect(cancelledA()).toBe(false);
+  expect(cancelledB()).toBe(false);
+
+  queue.cancel(owner, "rust-0");
+  expect(cancelledA()).toBe(true);
+  expect(cancelledB()).toBe(false);
+
+  queue.cancel(otherOwner);
+  expect(cancelledB()).toBe(true);
+
+  concurrentGateA.resolve();
+  concurrentGateB.resolve();
+  serialGate.resolve();
+  await Promise.all([serialTask, taskA, taskB]);
+});

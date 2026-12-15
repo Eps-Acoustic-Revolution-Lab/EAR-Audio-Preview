@@ -18,7 +18,9 @@ import EssentiaHostClient, {
 } from "./essentiaHostClient";
 import {
   essentiaWindowNames,
-  sliceStftFrequencyBand,
+  flatSpectrogramToRows,
+  sliceFlatStftFrequencyBand,
+  type FlatSpectrogram,
 } from "../../shared/stftEssentiaCompute";
 
 /** Magma-like perceptual colormap stops (design-demo/gallery.html data
@@ -55,19 +57,24 @@ export default class AnalyzeService extends Service {
   private _melFilterCache: { key: string; bank: number[][] } | null = null;
   private _audioBuffer: AudioBuffer;
   private _essentiaHostClient: EssentiaHostClient | null = null;
+  private _isDerivedSource = false;
 
   constructor(audioBuffer: AudioBuffer) {
     super();
     this._audioBuffer = audioBuffer;
   }
 
-  public attachEssentiaHostClient(client: EssentiaHostClient): void {
+  public attachEssentiaHostClient(
+    client: EssentiaHostClient,
+    isDerived = false,
+  ): void {
     this._essentiaHostClient = client;
+    this._isDerivedSource = isDerived;
   }
 
   public shareHostClientWith(other: AnalyzeService): void {
     if (this._essentiaHostClient) {
-      other.attachEssentiaHostClient(this._essentiaHostClient);
+      other.attachEssentiaHostClient(this._essentiaHostClient, true);
     }
   }
 
@@ -104,7 +111,6 @@ export default class AnalyzeService extends Service {
     };
   }
 
-  /** Pre-fetch Essentia STFT from Extension Host (required before getSpectrogram when fftBackend=Essentia). */
   public async ensureHostStftReady(
     ch: number,
     settings: AnalyzeSettingsProps,
@@ -117,7 +123,7 @@ export default class AnalyzeService extends Service {
     }
     const wire = this._stftWireFromSettings(settings);
     if (
-      this._essentiaHostClient.getCached(
+      this._essentiaHostClient.getCachedFlat(
         ch,
         this._audioBuffer.sampleRate,
         this._audioBuffer.length,
@@ -128,25 +134,27 @@ export default class AnalyzeService extends Service {
       return;
     }
     const data = this._audioBuffer.getChannelData(ch);
-    await this._essentiaHostClient.requestStft(
+    await this._essentiaHostClient.requestStftFlat(
       ch,
       data,
       this._audioBuffer.sampleRate,
       wire,
       this._sourceId,
+      undefined,
+      { isDerived: this._isDerivedSource },
     );
   }
 
-  private _getHostFullSpectrogram(
+  private _getHostFullSpectrogramFlat(
     ch: number,
     settings: AnalyzeSettingsProps,
-  ): number[][] | null {
+  ): FlatSpectrogram | null {
     if (!this._essentiaHostClient) {
       return null;
     }
     const wire = this._stftWireFromSettings(settings);
     return (
-      this._essentiaHostClient.getCached(
+      this._essentiaHostClient.getCachedFlat(
         ch,
         this._audioBuffer.sampleRate,
         this._audioBuffer.length,
@@ -235,13 +243,16 @@ export default class AnalyzeService extends Service {
     this.dispatchEvent(new CustomEvent(EventType.ANALYZE));
   }
 
-  public getSpectrogram(ch: number, settings: AnalyzeSettingsProps) {
+  public getSpectrogramFlat(
+    ch: number,
+    settings: AnalyzeSettingsProps,
+  ): FlatSpectrogram {
     if (settings.fftBackend === FftBackend.Essentia) {
-      const full = this._getHostFullSpectrogram(ch, settings);
-      if (!full?.length) {
-        return [];
+      const full = this._getHostFullSpectrogramFlat(ch, settings);
+      if (!full || full.frameCount === 0 || full.binCount === 0) {
+        return { frameCount: 0, binCount: 0, data: new Float32Array(0) };
       }
-      return sliceStftFrequencyBand(
+      return sliceFlatStftFrequencyBand(
         full,
         this._audioBuffer.sampleRate,
         settings.windowSize,
@@ -249,7 +260,97 @@ export default class AnalyzeService extends Service {
         settings.maxFrequency,
       );
     }
+    return this._getSpectrogramOouraFlat(ch, settings);
+  }
+
+  public getSpectrogram(ch: number, settings: AnalyzeSettingsProps) {
+    if (settings.fftBackend === FftBackend.Essentia) {
+      const flat = this.getSpectrogramFlat(ch, settings);
+      if (flat.frameCount === 0 || flat.binCount === 0) {
+        return [];
+      }
+      return flatSpectrogramToRows(flat);
+    }
     return this._getSpectrogramOoura(ch, settings);
+  }
+
+  private _getSpectrogramOouraFlat(
+    ch: number,
+    settings: AnalyzeSettingsProps,
+  ): FlatSpectrogram {
+    const data = this._audioBuffer.getChannelData(ch);
+    const sampleRate = this._audioBuffer.sampleRate;
+    const windowSize = settings.windowSize;
+    const window = this.buildWindow(windowSize, settings.windowType);
+
+    const startIndex = Math.floor(settings.minTime * sampleRate);
+    const endIndex = Math.floor(settings.maxTime * sampleRate);
+
+    const df = sampleRate / settings.windowSize;
+    const minFreqIndex = Math.floor(settings.minFrequency / df);
+    const maxFreqIndex = Math.min(
+      Math.floor(settings.maxFrequency / df),
+      Math.floor(windowSize / 2),
+    );
+    const binCount = Math.max(0, maxFreqIndex - minFreqIndex);
+    const frameCount =
+      endIndex > startIndex
+        ? Math.ceil((endIndex - startIndex) / settings.hopSize)
+        : 0;
+
+    if (frameCount === 0 || binCount === 0) {
+      return { frameCount: 0, binCount: 0, data: new Float32Array(0) };
+    }
+
+    const ooura = new Ooura(windowSize, { type: "real", radix: 4 });
+    const d = ooura.scalarArrayFactory();
+    const re = ooura.vectorArrayFactory();
+    const im = ooura.vectorArrayFactory();
+
+    const powerFlat = new Float32Array(frameCount * binCount);
+    let maxValue = Number.EPSILON;
+    let frameIdx = 0;
+
+    for (let i = startIndex; i < endIndex; i += settings.hopSize) {
+      const s = i - windowSize / 2;
+      const jStart = Math.max(0, -s);
+      const jEnd = Math.min(windowSize, data.length - s);
+      if (jStart > 0) {
+        d.fill(0, 0, Math.min(jStart, windowSize));
+      }
+      if (jEnd < windowSize) {
+        d.fill(0, Math.max(jEnd, 0), windowSize);
+      }
+      for (let j = jStart; j < jEnd; j++) {
+        d[j] = data[s + j] * window[j];
+      }
+
+      ooura.fft(d.buffer, re.buffer, im.buffer);
+
+      const rowOff = frameIdx * binCount;
+      for (let j = 0; j < binCount; j++) {
+        const k = minFreqIndex + j;
+        const v = re[k] * re[k] + im[k] * im[k];
+        powerFlat[rowOff + j] = v;
+        if (maxValue < v) {
+          maxValue = v;
+        }
+      }
+      frameIdx++;
+    }
+
+    for (let i = 0; i < powerFlat.length; i++) {
+      powerFlat[i] = 10 * Math.log10(powerFlat[i] / maxValue);
+    }
+
+    return {
+      frameCount,
+      binCount,
+      data: powerFlat,
+      fullBinCount: binCount,
+      minBin: 0,
+      maxBin: binCount,
+    };
   }
 
   private _getSpectrogramOoura(
@@ -324,20 +425,52 @@ export default class AnalyzeService extends Service {
     return spectrogram;
   }
 
+  public getMelSpectrogramFlat(
+    ch: number,
+    settings: AnalyzeSettingsProps,
+  ): FlatSpectrogram {
+    if (settings.fftBackend === FftBackend.Essentia) {
+      return this._getMelSpectrogramFromHostFlat(ch, settings);
+    }
+    const rows = this._getMelSpectrogramOoura(ch, settings);
+    const frameCount = rows.length;
+    const binCount = frameCount > 0 ? rows[0].length : 0;
+    const flat = new Float32Array(frameCount * binCount);
+    for (let f = 0; f < frameCount; f++) {
+      const row = rows[f];
+      const off = f * binCount;
+      for (let b = 0; b < binCount; b++) {
+        flat[off + b] = row[b];
+      }
+    }
+    return {
+      frameCount,
+      binCount,
+      data: flat,
+      fullBinCount: binCount,
+      minBin: 0,
+      maxBin: binCount,
+    };
+  }
+
   public getMelSpectrogram(ch: number, settings: AnalyzeSettingsProps) {
     if (settings.fftBackend === FftBackend.Essentia) {
-      return this._getMelSpectrogramFromHost(ch, settings);
+      const flat = this._getMelSpectrogramFromHostFlat(ch, settings);
+      if (flat.frameCount === 0 || flat.binCount === 0) {
+        return [];
+      }
+      return flatSpectrogramToRows(flat);
     }
     return this._getMelSpectrogramOoura(ch, settings);
   }
 
-  private _getMelSpectrogramFromHost(
+  private _getMelSpectrogramFromHostFlat(
     ch: number,
     settings: AnalyzeSettingsProps,
-  ): number[][] {
-    const full = this._getHostFullSpectrogram(ch, settings);
-    if (!full?.length) {
-      return [];
+  ): FlatSpectrogram {
+    const full = this._getHostFullSpectrogramFlat(ch, settings);
+    if (!full || full.frameCount === 0 || full.binCount === 0) {
+      return { frameCount: 0, binCount: 0, data: new Float32Array(0) };
     }
     const sampleRate = this._audioBuffer.sampleRate;
     const df = sampleRate / settings.windowSize;
@@ -348,36 +481,47 @@ export default class AnalyzeService extends Service {
       AnalyzeService.hzToMel(settings.maxFrequency) / df,
     );
 
-    const spectrogram: number[][] = [];
-    for (const row of full) {
-      const spectrum: number[] = row.map((db) => {
-        const linear = Math.pow(10, db / 10);
-        return linear;
-      });
+    const stride = full.fullBinCount ?? full.binCount;
+    const minBin = full.minBin ?? 0;
+    const srcBins = full.binCount;
+    const numFilters = settings.melFilterNum;
+    const out = new Float32Array(full.frameCount * numFilters);
+    const spectrum = new Array<number>(srcBins);
+    let maxValue = Number.EPSILON;
+
+    for (let f = 0; f < full.frameCount; f++) {
+      const srcOff = f * stride + minBin;
+      for (let b = 0; b < srcBins; b++) {
+        spectrum[b] = Math.pow(10, full.data[srcOff + b] / 10);
+      }
       const melSpectrum = this.applyMelFilterBank(
-        settings.melFilterNum,
+        numFilters,
         spectrum,
         sampleRate,
         minFreqIndex,
         maxFreqIndex,
       );
-      spectrogram.push(melSpectrum);
-    }
-
-    let maxValue = Number.EPSILON;
-    for (const frame of spectrogram) {
-      for (const v of frame) {
+      const dstOff = f * numFilters;
+      for (let m = 0; m < numFilters; m++) {
+        const v = melSpectrum[m];
+        out[dstOff + m] = v;
         if (maxValue < v) {
           maxValue = v;
         }
       }
     }
-    for (let i = 0; i < spectrogram.length; i++) {
-      for (let j = 0; j < spectrogram[i].length; j++) {
-        spectrogram[i][j] = 10 * Math.log10(spectrogram[i][j] / maxValue);
-      }
+
+    for (let i = 0; i < out.length; i++) {
+      out[i] = 10 * Math.log10(out[i] / maxValue);
     }
-    return spectrogram;
+    return {
+      frameCount: full.frameCount,
+      binCount: numFilters,
+      data: out,
+      fullBinCount: numFilters,
+      minBin: 0,
+      maxBin: numFilters,
+    };
   }
 
   private _getMelSpectrogramOoura(

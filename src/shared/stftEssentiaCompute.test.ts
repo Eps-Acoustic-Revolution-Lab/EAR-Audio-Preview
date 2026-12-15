@@ -1,5 +1,8 @@
 import {
   computeEssentiaStftSpectrogram,
+  flatSpectrogramToRows,
+  sliceFlatStftFrequencyBand,
+  stftWireToFlatSpectrogram,
   stftWireToSpectrogram,
   sliceStftFrequencyBand,
   essentiaWindowNames,
@@ -169,4 +172,47 @@ test("cancelled STFT stops before invoking the next DSP frame", async () => {
     ),
   ).rejects.toThrow("STFT cancelled");
   expect(spectrum).toHaveBeenCalledTimes(1);
+});
+
+describe("flat spectrogram helpers", () => {
+  test("stftWireToFlatSpectrogram is zero-copy and sliceFlatStftFrequencyBand matches legacy slicing", () => {
+    const sampleRate = 48000;
+    const windowSize = 32;
+    const binCount = windowSize / 2;
+    const frameCount = 3;
+    const raw = new Float32Array(frameCount * binCount);
+    for (let i = 0; i < raw.length; i++) {
+      raw[i] = -i * 0.5;
+    }
+    const wire = { frameCount, binCount, dbValues: raw.buffer };
+
+    const flat = stftWireToFlatSpectrogram(wire);
+    expect(flat.data.buffer).toBe(wire.dbValues);
+
+    const fullBand = sliceFlatStftFrequencyBand(
+      flat,
+      sampleRate,
+      windowSize,
+      0,
+      sampleRate / 2,
+    );
+    expect(fullBand).toBe(flat);
+
+    const slicedFlat = sliceFlatStftFrequencyBand(
+      flat,
+      sampleRate,
+      windowSize,
+      3000,
+      15000,
+    );
+    expect(slicedFlat.data.buffer).toBe(wire.dbValues);
+    const legacy = sliceStftFrequencyBand(
+      stftWireToSpectrogram(wire),
+      sampleRate,
+      windowSize,
+      3000,
+      15000,
+    );
+    expect(flatSpectrogramToRows(slicedFlat)).toEqual(legacy);
+  });
 });

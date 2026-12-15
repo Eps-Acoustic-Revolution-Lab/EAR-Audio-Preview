@@ -1,5 +1,6 @@
 import { toWebAudioType } from "./autoEqApiClient";
 import { computeListenMatchDb } from "../utils/eqCanvasMath";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import type HeadphoneEqSettingsService from "./headphoneEqSettingsService";
 import type { EqFilterBand } from "../../shared/headphoneEq";
 
@@ -89,7 +90,7 @@ export async function applyExportEq(
     buffer.sampleRate,
   );
   const source = context.createBufferSource();
-  source.buffer = buffer;
+  source.buffer = materializeAudioBuffer(context, buffer);
   const { nodes, chain } = createEqChain(context, settings);
   source.connect(chain?.input ?? context.destination);
   chain?.output.connect(context.destination);

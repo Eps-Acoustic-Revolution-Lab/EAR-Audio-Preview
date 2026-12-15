@@ -16,7 +16,7 @@ use crate::handlers::{
     handle_alignment, handle_export_wav, handle_foa_stereo, handle_harmonic, handle_loudness,
     handle_probe, handle_sequence,
 };
-use crate::stft_handler::handle_stft;
+use crate::stft_handler::{handle_file_stft, handle_stft};
 
 const DEFAULT_CACHE_ENTRIES: usize = 64;
 const DEFAULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -161,6 +161,7 @@ impl EngineSession {
             EngineRequest::ComputeStft(params) => {
                 handle_stft(&mut self.tile_cache, token, &params, binary)
             }
+            EngineRequest::ComputeFileStft(params) => handle_file_stft(token, &params),
             EngineRequest::ComputeSequence {
                 pcm,
                 sample_rate,

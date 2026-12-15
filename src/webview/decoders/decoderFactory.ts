@@ -1,32 +1,32 @@
 import { IAudioDecoder } from "./audioDecoderInterface";
-import { WasmDecoder, wasmDecoderSupports } from "./wasmDecoder";
 import { WebAudioDecoder } from "./webAudioDecoder";
-import { SphereDecoder } from "./sphereDecoder";
-import { AacDecoder } from "./aacDecoder";
+import { PcmWavFastDecoder } from "./pcmWavFastDecoder";
 
-/**
- * Creates an appropriate audio decoder for the given file extension and data.
- *
- * Local decoders: MP3, FLAC, Ogg Vorbis/Opus, AAC-LC (ADTS/M4A), SPHERE PCM.
- * Web Audio remains the fallback for browser-supported codec variants.
- *
- * The returned decoder has already called decodeAsync(); callers may use
- * .samples, .sampleRate etc. directly without calling .decode() again.
- */
+const WASM_DECODER_EXTENSIONS = new Set(["mp3", "flac", "ogg", "oga", "opus"]);
+
 export async function createDecoder(
   data: Uint8Array,
   ext: string,
 ): Promise<IAudioDecoder> {
   const lowerExt = ext.toLowerCase().replace(/^\./, "");
 
+  if (lowerExt === "wav" || lowerExt === "wave") {
+    const fastDecoder = PcmWavFastDecoder.tryDecode(data, lowerExt);
+    if (fastDecoder) {
+      return fastDecoder;
+    }
+  }
+
   if (lowerExt === "sph") {
-    const decoder = new SphereDecoder(data);
+    const sphereMod = await import("./sphereDecoder");
+    const decoder = new sphereMod.SphereDecoder(data);
     decoder.decode();
     return decoder;
   }
 
   if (lowerExt === "aac" || lowerExt === "m4a") {
-    const decoder = new AacDecoder(data, lowerExt);
+    const aacMod = await import("./aacDecoder");
+    const decoder = new aacMod.AacDecoder(data, lowerExt);
     try {
       await decoder.decodeAsync();
       return decoder;
@@ -45,13 +45,14 @@ export async function createDecoder(
     }
   }
 
-  if (wasmDecoderSupports(lowerExt)) {
-    const decoder = new WasmDecoder(data, lowerExt);
+  if (WASM_DECODER_EXTENSIONS.has(lowerExt)) {
+    const wasmMod = await import("./wasmDecoder");
+    const decoder = new wasmMod.WasmDecoder(data, lowerExt);
     try {
       await decoder.decodeAsync();
       return decoder;
     } catch {
-      // fall through to Web Audio
+      decoder.dispose();
     }
   }
 

@@ -358,4 +358,98 @@ describe("waveBandComponent mono/stereo regression", () => {
     stereo.component.dispose();
     stereo.playerService.dispose();
   });
+
+  test("WaveBandComponent renders identical bars when given precomputedPeaks and switches to derived mid cleanly", () => {
+    const length = 64000;
+    const blockSize = 256;
+    const audioContext = createAudioContext(44100);
+    const audioBuffer = audioContext.createBuffer(2, length, 44100);
+    const ch0 = new Float32Array(length);
+    const ch1 = new Float32Array(length);
+    for (let i = 0; i < length; i++) {
+      ch0[i] = Math.sin(i * 0.02) * 0.8;
+      ch1[i] = Math.cos(i * 0.015) * 0.6;
+    }
+    audioBuffer.copyToChannel(ch0, 0);
+    audioBuffer.copyToChannel(ch1, 1);
+
+    const blockCount = Math.ceil(length / blockSize);
+    const mins = [new Float32Array(blockCount), new Float32Array(blockCount)];
+    const maxs = [new Float32Array(blockCount), new Float32Array(blockCount)];
+    for (let ch = 0; ch < 2; ch++) {
+      const src = ch === 0 ? ch0 : ch1;
+      for (let b = 0; b < blockCount; b++) {
+        let lo = Number.POSITIVE_INFINITY;
+        let hi = Number.NEGATIVE_INFINITY;
+        const end = Math.min((b + 1) * blockSize, length);
+        for (let i = b * blockSize; i < end; i++) {
+          if (src[i] < lo) {
+            lo = src[i];
+          }
+          if (src[i] > hi) {
+            hi = src[i];
+          }
+        }
+        mins[ch][b] = lo;
+        maxs[ch][b] = hi;
+      }
+    }
+
+    const analyzeSettingsA = AnalyzeSettingsService.fromDefaultSetting(
+      analyzeDefault,
+      audioBuffer,
+    );
+    const playerSettingsA = PlayerSettingsService.fromDefaultSetting(
+      playerDefault,
+      audioBuffer,
+    );
+    const playerServiceA = new PlayerService(
+      audioContext,
+      audioBuffer,
+      playerSettingsA,
+      analyzeSettingsA,
+    );
+    const analyzeServiceA = new AnalyzeService(audioBuffer);
+
+    document.body.innerHTML =
+      '<div id="waveBandA"><div class="channels"></div></div><div id="waveBandB"><div class="channels"></div></div>';
+    const fullBand = new WaveBandComponent(
+      "#waveBandA .channels",
+      audioBuffer,
+      analyzeSettingsA,
+      playerServiceA,
+      analyzeServiceA,
+    );
+    const peaksBand = new WaveBandComponent(
+      "#waveBandB .channels",
+      audioBuffer,
+      analyzeSettingsA,
+      playerServiceA,
+      analyzeServiceA,
+      undefined,
+      undefined,
+      { blockSize, mins, maxs },
+    );
+
+    const barsA = jest.mocked(
+      document
+        .querySelectorAll<HTMLCanvasElement>("#waveBandA .mainCanvas")[0]
+        .getContext("2d").fillRect,
+    ).mock.calls;
+    const barsB = jest.mocked(
+      document
+        .querySelectorAll<HTMLCanvasElement>("#waveBandB .mainCanvas")[0]
+        .getContext("2d").fillRect,
+    ).mock.calls;
+    expect(barsB).toEqual(barsA);
+
+    analyzeSettingsA.liveMonitoringMode = "m";
+    expect(
+      document.querySelectorAll("#waveBandB .waveBand__channel"),
+    ).toHaveLength(1);
+
+    fullBand.dispose();
+    peaksBand.dispose();
+    playerServiceA.dispose();
+  });
 });

@@ -6,6 +6,10 @@ fn default_window_type() -> String {
     "hann".to_string()
 }
 
+fn default_window_size_index() -> usize {
+    2
+}
+
 fn default_frequency_scale() -> String {
     "linear".to_string()
 }
@@ -68,6 +72,33 @@ pub struct StftRequestParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileStftRequestParams {
+    pub path: String,
+    #[serde(default = "default_window_type")]
+    pub window_type: String,
+    #[serde(default)]
+    pub window_size: Option<usize>,
+    #[serde(default)]
+    pub hop_size: Option<usize>,
+    #[serde(default = "default_window_size_index")]
+    pub window_size_index: usize,
+    #[serde(default)]
+    pub fft_window_auto: bool,
+    #[serde(default)]
+    pub high_resolution_spectrogram: bool,
+    #[serde(default)]
+    pub channel: Option<usize>,
+    #[serde(default)]
+    pub min_time: Option<f64>,
+    #[serde(default)]
+    pub max_time: Option<f64>,
+    #[serde(default)]
+    pub min_freq_hz: f64,
+    #[serde(default)]
+    pub max_freq_hz: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComparisonJobRequest {
     pub kind: ComparisonJobKind,
     pub left: BinarySlice,
@@ -108,6 +139,7 @@ pub enum EngineRequest {
         path: String,
     },
     ComputeStft(StftRequestParams),
+    ComputeFileStft(FileStftRequestParams),
     ComputeSequence {
         pcm: BinarySlice,
         sample_rate: u32,
@@ -182,6 +214,16 @@ pub enum EngineResponse {
         bin_count: usize,
         cache_hit: bool,
         db_values: BinarySlice,
+    },
+    FileStftReady {
+        sample_rate: u32,
+        total_samples: usize,
+        channel_count: usize,
+        window_size: usize,
+        hop_size: usize,
+        frame_count: usize,
+        bin_count: usize,
+        channels: Vec<BinarySlice>,
     },
     SequenceReady {
         frame_count: usize,

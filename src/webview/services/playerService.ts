@@ -9,10 +9,7 @@ import {
   populationCountBits,
 } from "../utils/liveMonitoring";
 import { MonitorBandFilterBranch } from "../utils/monitorBandFilterBranch";
-import {
-  LoudnessWorkletNode,
-  type LoudnessMeasurements,
-} from "loudness-worklet";
+import type { LoudnessMeasurements } from "loudness-worklet";
 import { loadLoudnessWorkletModule } from "../utils/loudnessWorkletLoader";
 import type { EditListenMode } from "./editExportSettingsService";
 import type HeadphoneEqSettingsService from "./headphoneEqSettingsService";
@@ -34,6 +31,7 @@ import {
   type FoaPlaybackRoute,
   type FoaPlaybackRouteStage,
 } from "../types/foaMonitor";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import {
   foaEffectiveProgramFor,
   type FoaEffectiveProgram,
@@ -65,25 +63,13 @@ export interface PlayerServiceOptions {
   omnitoneScriptUri?: string | null;
 }
 
-/**
- * Where the playable source currently connects.
- *
- * - `direct`  — the pre-FOA path (source → EQ/HPF/LPF/gain). This is the Off
- *   program, the untouched 4-channel bypass, and the original-source fallback a
- *   failed binaural init returns to.
- * - `foa`     — the source feeds the monitor, whose decoded L/R pair feeds the
- *   same downstream chain.
- *
- * There is deliberately no "skip FOA because this is an offline render" path:
- * Dry and Processed audition both follow the same eligibility rule, and FOA is
- * only ever applied to the realtime output — never written into the processed
- * buffer or the exported WAV.
- */
 type ProgramPath = "direct" | "foa";
 
 export default class PlayerService extends Service implements ISeekTransport {
-  private _audioContext: AudioContext;
+  private _audioContext: AudioContext | null = null;
+  private _audioContextFactory: (() => AudioContext) | null = null;
   private _audioBuffer: AudioBuffer;
+  private _nativePlaybackBuffer: AudioBuffer | null = null;
   private _playerSettingsService: PlayerSettingsService;
   private _analyzeSettingsService: AnalyzeSettingsService;
 
@@ -259,7 +245,7 @@ export default class PlayerService extends Service implements ISeekTransport {
   private _publishedProgram: FoaEffectiveProgram = "source";
 
   constructor(
-    audioContext: AudioContext,
+    audioContext: AudioContext | (() => AudioContext),
     audioBuffer: AudioBuffer,
     playerSettingsService: PlayerSettingsService,
     analyzeSettingsService: AnalyzeSettingsService,
@@ -269,31 +255,18 @@ export default class PlayerService extends Service implements ISeekTransport {
     super();
     this._foaGraphFactory =
       options?.foaGraphFactory ?? ((opts) => new FoaMonitorGraph(opts));
-    // Publish the packaged script URI through the shared loader. The host reads
-    // it from the existing CONFIG payload; passing it here keeps `webview.ts`
-    // free of FOA-specific wiring, and a missing URI simply leaves binaural
-    // unavailable (stereo decode still plays).
     if (options?.omnitoneScriptUri) {
       setOmnitoneScriptUri(options.omnitoneScriptUri);
     }
-    this._audioContext = audioContext;
     this._audioBuffer = audioBuffer;
     this._playerSettingsService = playerSettingsService;
     this._analyzeSettingsService = analyzeSettingsService;
     this._headphoneEqSettings = headphoneEqSettings ?? null;
-
-    // init volume — do NOT connect to destination here; routing is decided in play()
-    this._gainNode = this._audioContext.createGain();
-
-    // init high-pass filter
-    this._hpfNode = this._audioContext.createBiquadFilter();
-    this._hpfNode.type = "highpass";
-    this._hpfNode.Q.value = Math.SQRT1_2; // butterworth
-
-    // init low-pass filter
-    this._lpfNode = this._audioContext.createBiquadFilter();
-    this._lpfNode.type = "lowpass";
-    this._lpfNode.Q.value = Math.SQRT1_2; // butterworth
+    if (typeof audioContext === "function") {
+      this._audioContextFactory = audioContext;
+    } else {
+      this._initAudioNodes(audioContext);
+    }
 
     // play again if filter related setting is changed
     const applyFilters = () => {
@@ -421,8 +394,37 @@ export default class PlayerService extends Service implements ISeekTransport {
     }
   }
 
-  public get audioContext(): AudioContext {
+  private _initAudioNodes(ctx: AudioContext): void {
+    this._audioContext = ctx;
+    this._gainNode = ctx.createGain();
+    this._applyOutputGain();
+    this._hpfNode = ctx.createBiquadFilter();
+    this._hpfNode.type = "highpass";
+    this._hpfNode.Q.value = Math.SQRT1_2;
+    this._lpfNode = ctx.createBiquadFilter();
+    this._lpfNode.type = "lowpass";
+    this._lpfNode.Q.value = Math.SQRT1_2;
+  }
+
+  private _ensureAudioContext(): AudioContext {
+    if (!this._audioContext) {
+      this._initAudioNodes(this._audioContextFactory());
+    }
     return this._audioContext;
+  }
+
+  private _ensurePlaybackBuffer(ctx: AudioContext): AudioBuffer {
+    if (!this._nativePlaybackBuffer) {
+      this._nativePlaybackBuffer = materializeAudioBuffer(
+        ctx,
+        this._audioBuffer,
+      );
+    }
+    return this._nativePlaybackBuffer;
+  }
+
+  public get audioContext(): AudioContext {
+    return this._ensureAudioContext();
   }
 
   /** Current live FOA route snapshot, or null when no monitor is running. */
@@ -1197,7 +1199,7 @@ export default class PlayerService extends Service implements ISeekTransport {
   }
 
   private _createLiveGraph(): void {
-    const ctx = this._audioContext;
+    const ctx = this._ensureAudioContext();
     const fftSize =
       this._analyzeSettingsService.liveSpectrumMode === "cqt"
         ? 32768
@@ -1462,7 +1464,11 @@ export default class PlayerService extends Service implements ISeekTransport {
         if (token !== this._loudnessWorkletToken) {
           return null;
         }
-        const node = new LoudnessWorkletNode(this._audioContext, {
+        const workletMod = await import("loudness-worklet");
+        if (token !== this._loudnessWorkletToken) {
+          return null;
+        }
+        const node = new workletMod.LoudnessWorkletNode(this._audioContext, {
           // Snapshot at display rate (≈60 Hz): the getters stay current for the
           // meter reads, and a 50 ms interval made them visibly lag.
           processorOptions: { interval: 1 / 60, capacity: 0 },
@@ -1578,7 +1584,7 @@ export default class PlayerService extends Service implements ISeekTransport {
       return;
     }
 
-    // connect nodes: source → [hpf →] [lpf →] gain → [splitter → analysers → merger →] destination
+    const ctx = this._ensureAudioContext();
     let lastNode: AudioNode = this._gainNode;
 
     this._lpfNode.disconnect();
@@ -1598,10 +1604,7 @@ export default class PlayerService extends Service implements ISeekTransport {
     disposeEqNodes(this._eqNodes);
     this._eqNodes = [];
     if (!useProcessed && this._headphoneEqSettings?.shouldApplyEq()) {
-      const { nodes, chain } = createEqChain(
-        this._audioContext,
-        this._headphoneEqSettings,
-      );
+      const { nodes, chain } = createEqChain(ctx, this._headphoneEqSettings);
       this._eqNodes = nodes;
       if (chain) {
         chain.output.connect(lastNode);
@@ -1612,10 +1615,7 @@ export default class PlayerService extends Service implements ISeekTransport {
     this._teardownMonitorBandChain();
     this._connectGainOutput();
 
-    // create audioBufferSourceNode every time,
-    // because audioBufferSourceNode.start() can't be called more than once.
-    // https://developer.mozilla.org/en-US/docs/Web/API/AudioBufferSourceNode
-    this._source = this._audioContext.createBufferSource();
+    this._source = ctx.createBufferSource();
     this._sourceGeneration++;
 
     let startOffset = this._playbackPosition;
@@ -1633,7 +1633,7 @@ export default class PlayerService extends Service implements ISeekTransport {
       this._editPlayStartOffset = inRegion;
       this._currentSec = this._editRegionStart + inRegion;
     } else if (useDryLoop) {
-      this._source.buffer = this._audioBuffer;
+      this._source.buffer = this._ensurePlaybackBuffer(ctx);
       this._source.loop = true;
       this._source.loopStart = this._editRegionStart;
       this._source.loopEnd = this._editRegionEnd;
@@ -1641,7 +1641,7 @@ export default class PlayerService extends Service implements ISeekTransport {
       this._editPlayStartOffset = startOffset;
       this._currentSec = startOffset;
     } else {
-      this._source.buffer = this._audioBuffer;
+      this._source.buffer = this._ensurePlaybackBuffer(ctx);
       this._source.loop = false;
       this._currentSec = this._playbackPosition;
     }
@@ -1867,15 +1867,14 @@ export default class PlayerService extends Service implements ISeekTransport {
     // is retired explicitly: its port must not deliver into a disposed service.
     this._retireLoudnessWorklet();
     this._teardownMonitorBandChain();
-    // Release live rendering threads. A finished offline render has already
-    // closed its context, so another close would reject.
-    if (this._audioContext.state !== "closed") {
+    if (this._audioContext && this._audioContext.state !== "closed") {
       try {
         void this._audioContext.close();
       } catch {
-        // The supplied context may not provide a close operation.
+        this._audioContext = null;
       }
     }
+    this._nativePlaybackBuffer = null;
     super.dispose();
   }
 }

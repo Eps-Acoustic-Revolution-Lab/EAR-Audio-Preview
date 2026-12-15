@@ -1,4 +1,5 @@
 import { encodeToWav } from "../encoder";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import {
   applyChannelMode,
   type OfflineFilterOptions,
@@ -86,7 +87,7 @@ export async function renderMix(
       continue;
     }
     const source = context.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = materializeAudioBuffer(context, buffer);
     const gain = context.createGain();
     gain.gain.value =
       (trackGains?.[index] ?? 1) *

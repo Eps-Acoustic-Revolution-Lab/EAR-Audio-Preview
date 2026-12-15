@@ -6,7 +6,9 @@ import {
   type StftSettingsWireMessage,
 } from "../../message";
 import {
-  stftWireToSpectrogram,
+  flatSpectrogramToRows,
+  stftWireToFlatSpectrogram,
+  type FlatSpectrogram,
   type StftSettingsWire,
   type StftSpectrogramWire,
 } from "../../shared/stftEssentiaCompute";
@@ -15,8 +17,13 @@ export interface EssentiaHostClientOptions {
   stftWorkerUri?: string;
   essentiaWasmUri?: string;
   hostAvailable?: boolean;
+  precomputedStftAvailable?: boolean;
   timeoutMs?: number;
   createWorkerClient?: () => StftWorkerClient;
+}
+
+export interface RequestStftOptions {
+  isDerived?: boolean;
 }
 
 function stftCacheKey(
@@ -48,7 +55,7 @@ function stftCacheKey(
 export default class EssentiaHostClient {
   private _requestIds = new Set<string>();
   private _workers = new Set<StftWorkerClient>();
-  private _cache = new Map<string, number[][]>();
+  private _cache = new Map<string, FlatSpectrogram>();
   private _disposed = false;
 
   constructor(
@@ -69,6 +76,18 @@ export default class EssentiaHostClient {
     this._workers.clear();
   }
 
+  public getCachedFlat(
+    ch: number,
+    sampleRate: number,
+    dataLength: number,
+    settings: StftSettingsWire,
+    sourceId = 0,
+  ): FlatSpectrogram | undefined {
+    return this._cache.get(
+      stftCacheKey(ch, sampleRate, dataLength, settings, sourceId),
+    );
+  }
+
   public getCached(
     ch: number,
     sampleRate: number,
@@ -76,9 +95,14 @@ export default class EssentiaHostClient {
     settings: StftSettingsWire,
     sourceId = 0,
   ): number[][] | undefined {
-    return this._cache.get(
-      stftCacheKey(ch, sampleRate, dataLength, settings, sourceId),
+    const flat = this.getCachedFlat(
+      ch,
+      sampleRate,
+      dataLength,
+      settings,
+      sourceId,
     );
+    return flat ? flatSpectrogramToRows(flat) : undefined;
   }
 
   private _isInactive(signal?: AbortSignal): boolean {
@@ -92,8 +116,8 @@ export default class EssentiaHostClient {
   private _cacheSpectrogram(
     cacheKey: string,
     wire: StftSpectrogramWire,
-  ): number[][] {
-    const spectrogram = stftWireToSpectrogram(wire);
+  ): FlatSpectrogram {
+    const spectrogram = stftWireToFlatSpectrogram(wire);
     this._cache.set(cacheKey, spectrogram);
     if (this._cache.size > 4) {
       this._cache.delete(this._cache.keys().next().value);
@@ -107,7 +131,7 @@ export default class EssentiaHostClient {
     settings: StftSettingsWire,
     cacheKey: string,
     signal?: AbortSignal,
-  ): Promise<number[][] | null> {
+  ): Promise<FlatSpectrogram | null> {
     if (this._isInactive(signal)) {
       return null;
     }
@@ -144,14 +168,69 @@ export default class EssentiaHostClient {
     }
   }
 
-  public async requestStft(
+  private async _requestHostWire(
+    ch: number,
+    sampleRate: number,
+    settings: StftSettingsWire,
+    cacheKey: string,
+    samples: ArrayBufferLike | undefined,
+    usePrecomputed: boolean,
+    signal?: AbortSignal,
+  ): Promise<StftSpectrogramWire | null> {
+    const rpc = this._rpc;
+    if (!rpc) {
+      return null;
+    }
+    let requestId = "";
+    const onSignalAbort = () => {
+      if (requestId) {
+        rpc.cancel(requestId);
+      }
+    };
+    signal?.addEventListener("abort", onSignalAbort, { once: true });
+    try {
+      const value = await rpc.request(
+        ExtMessageType.STFT_RESULT,
+        (id) => {
+          requestId = id;
+          this._requestIds.add(id);
+          return {
+            type: WebviewMessageType.ANALYZE_STFT,
+            data: {
+              requestId: id,
+              cacheKey,
+              channel: ch,
+              ...(samples ? { samples } : {}),
+              usePrecomputed,
+              sampleRate,
+              settings: settings as StftSettingsWireMessage,
+            },
+          };
+        },
+        this._options.timeoutMs ?? 10 * 60 * 1000,
+        () => rpc.postCancellation(requestId),
+      );
+      if (this._isInactive(signal)) {
+        return null;
+      }
+      return (value as StftSpectrogramWire | undefined) ?? null;
+    } finally {
+      signal?.removeEventListener("abort", onSignalAbort);
+      if (requestId) {
+        this._requestIds.delete(requestId);
+      }
+    }
+  }
+
+  public async requestStftFlat(
     ch: number,
     channelData: Float32Array,
     sampleRate: number,
     settings: StftSettingsWire,
     sourceId = 0,
     signal?: AbortSignal,
-  ): Promise<number[][] | null> {
+    options?: RequestStftOptions,
+  ): Promise<FlatSpectrogram | null> {
     if (this._isInactive(signal)) {
       return null;
     }
@@ -186,45 +265,56 @@ export default class EssentiaHostClient {
       );
     }
 
-    const samples = channelData.buffer.slice(
-      channelData.byteOffset,
-      channelData.byteOffset + channelData.byteLength,
-    );
-    const rpc = this._rpc;
-    let requestId = "";
-    const onSignalAbort = () => {
-      if (requestId) {
-        rpc.cancel(requestId);
-      }
-    };
-    signal?.addEventListener("abort", onSignalAbort, { once: true });
+    const isDerived = options?.isDerived === true;
+    const tryPrecomputedFirst =
+      !isDerived && this._options.precomputedStftAvailable === true;
 
     try {
-      const value = await rpc.request(
-        ExtMessageType.STFT_RESULT,
-        (id) => {
-          requestId = id;
-          this._requestIds.add(id);
-          return {
-            type: WebviewMessageType.ANALYZE_STFT,
-            data: {
-              requestId: id,
-              cacheKey,
-              channel: ch,
-              samples,
-              sampleRate,
-              settings: settings as StftSettingsWireMessage,
-            },
-          };
-        },
-        this._options.timeoutMs ?? 10 * 60 * 1000,
-        () => rpc.postCancellation(requestId),
+      if (tryPrecomputedFirst) {
+        try {
+          const fastWire = await this._requestHostWire(
+            ch,
+            sampleRate,
+            settings,
+            cacheKey,
+            undefined,
+            true,
+            signal,
+          );
+          if (this._isInactive(signal)) {
+            return null;
+          }
+          if (fastWire) {
+            return this._cacheSpectrogram(cacheKey, fastWire);
+          }
+        } catch (precomputeError) {
+          if (this._isInactive(signal)) {
+            return null;
+          }
+          if (isPageRpcAbortError(precomputeError)) {
+            throw precomputeError;
+          }
+        }
+      }
+
+      const samples = channelData.buffer.slice(
+        channelData.byteOffset,
+        channelData.byteOffset + channelData.byteLength,
+      );
+      const wire = await this._requestHostWire(
+        ch,
+        sampleRate,
+        settings,
+        cacheKey,
+        samples,
+        !isDerived,
+        signal,
       );
       if (this._isInactive(signal)) {
         return null;
       }
-      if (value) {
-        return this._cacheSpectrogram(cacheKey, value as StftSpectrogramWire);
+      if (wire) {
+        return this._cacheSpectrogram(cacheKey, wire);
       }
       if (hasWorkerResources) {
         console.warn(
@@ -260,13 +350,27 @@ export default class EssentiaHostClient {
         );
       }
       throw error;
-    } finally {
-      signal?.removeEventListener("abort", onSignalAbort);
-      if (requestId) {
-        this._requestIds.delete(requestId);
-      }
     }
+  }
+
+  public async requestStft(
+    ch: number,
+    channelData: Float32Array,
+    sampleRate: number,
+    settings: StftSettingsWire,
+    sourceId = 0,
+    signal?: AbortSignal,
+  ): Promise<number[][] | null> {
+    const flat = await this.requestStftFlat(
+      ch,
+      channelData,
+      sampleRate,
+      settings,
+      sourceId,
+      signal,
+    );
+    return flat ? flatSpectrogramToRows(flat) : null;
   }
 }
 
-export type { StftSettingsWire };
+export type { FlatSpectrogram, StftSettingsWire };

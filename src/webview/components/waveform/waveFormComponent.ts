@@ -7,20 +7,92 @@ import {
   readTimelinePadFromElement,
 } from "../../utils/timelinePlotLayout";
 
+export interface ChannelPeaks {
+  readonly blockSize: number;
+  readonly mins: Float32Array;
+  readonly maxs: Float32Array;
+}
+
 export interface WaveformAppearance {
   color?: string;
-  /** Optional precomputed envelope keeps long comparison redraws bounded. */
   envelope?: (from: number, to: number) => readonly [number, number];
-  /**
-   * Painted channel tag override (raw source labels such as `ch1…chN` or a FOA
-   * axis). Omit it to keep the legacy `Lch` / `Rch` / `ch<n>` text.
-   */
+  peaks?: ChannelPeaks;
   channelLabel?: string;
-  /**
-   * Set `false` when the caller renders the tag as DOM next to the canvas, so
-   * one lane never shows two different names.
-   */
   paintChannelLabel?: boolean;
+}
+
+export function sampleRangeMinMaxFromPeaks(
+  channelData: Float32Array,
+  peaks: ChannelPeaks,
+  from: number,
+  to: number,
+): readonly [number, number] {
+  const blockSize = peaks.blockSize;
+  const mins = peaks.mins;
+  const maxs = peaks.maxs;
+  let lo = Number.POSITIVE_INFINITY;
+  let hi = Number.NEGATIVE_INFINITY;
+
+  const firstFullBlock = Math.floor((from + blockSize - 1) / blockSize);
+  const lastFullBlock = Math.floor(to / blockSize);
+
+  if (firstFullBlock < lastFullBlock) {
+    const leftEnd = firstFullBlock * blockSize;
+    for (let i = from; i < leftEnd; i++) {
+      const v = channelData[i];
+      if (v < lo) {
+        lo = v;
+      }
+      if (v > hi) {
+        hi = v;
+      }
+    }
+    for (let b = firstFullBlock; b < lastFullBlock; b++) {
+      const bMin = mins[b];
+      const bMax = maxs[b];
+      if (bMin < lo) {
+        lo = bMin;
+      }
+      if (bMax > hi) {
+        hi = bMax;
+      }
+    }
+    const rightStart = lastFullBlock * blockSize;
+    for (let i = rightStart; i < to; i++) {
+      const v = channelData[i];
+      if (v < lo) {
+        lo = v;
+      }
+      if (v > hi) {
+        hi = v;
+      }
+    }
+    return [lo, hi];
+  }
+
+  for (let i = from; i < to; i++) {
+    const v = channelData[i];
+    if (v < lo) {
+      lo = v;
+    }
+    if (v > hi) {
+      hi = v;
+    }
+  }
+  return [lo, hi];
+}
+
+function hasValidChannelPeaks(
+  peaks: ChannelPeaks | undefined,
+  sampleLength: number,
+): peaks is ChannelPeaks {
+  if (!peaks || peaks.blockSize <= 0) {
+    return false;
+  }
+  const requiredBlocks = Math.ceil(sampleLength / peaks.blockSize);
+  return (
+    peaks.mins.length >= requiredBlocks && peaks.maxs.length >= requiredBlocks
+  );
 }
 export default class WaveFormComponent {
   public static readonly MIN_DATA_POINTS_PER_PIXEL = 5;
@@ -193,6 +265,12 @@ export default class WaveFormComponent {
       const ymin = new Float32Array(plotW).fill(Number.POSITIVE_INFINITY);
       const ymax = new Float32Array(plotW).fill(Number.NEGATIVE_INFINITY);
       const maxSamplesPerColumn = 16384;
+      const validPeaks = hasValidChannelPeaks(
+        appearance.peaks,
+        channelData.length,
+      )
+        ? appearance.peaks
+        : undefined;
       for (let col = 0; col < plotW; col++) {
         const t0i = Math.floor((col / plotW) * n);
         const t1i = Math.min(validSamples, Math.ceil(((col + 1) / plotW) * n));
@@ -209,6 +287,17 @@ export default class WaveFormComponent {
           continue;
         }
         const span = Math.max(1, t1i - t0i);
+        if (validPeaks && span >= validPeaks.blockSize) {
+          const [lo, hi] = sampleRangeMinMaxFromPeaks(
+            channelData,
+            validPeaks,
+            startIndex + t0i,
+            startIndex + t1i,
+          );
+          ymin[col] = lo;
+          ymax[col] = hi;
+          continue;
+        }
         const step = Math.max(1, Math.ceil(span / maxSamplesPerColumn));
         for (let k = t0i; k < t1i; k += step) {
           const v = channelData[startIndex + k];
