@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ear_dsp::biquad::{EqFilterBand, EqFilterType};
 use ear_dsp::eq_preset::{parse_eq_preset, sanitize_preset_file_name, EqPreset};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
@@ -35,12 +35,69 @@ pub enum AutoEqError {
     Io(String),
 }
 
+fn deserialize_null_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    let out = match val {
+        Some(Value::String(s)) => s,
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    };
+    Ok(out)
+}
+
+fn deserialize_null_opt_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    let out = match val {
+        Some(Value::String(s)) if !s.is_empty() => Some(s),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    Ok(out)
+}
+
+fn deserialize_null_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+fn deserialize_null_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    Ok(val.as_ref().and_then(json_as_f64).unwrap_or(0.0))
+}
+
+fn deserialize_null_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(false))
+}
+
+fn json_as_f64(val: &Value) -> Option<f64> {
+    val.as_f64()
+        .or_else(|| val.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        .filter(|v| v.is_finite())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoEqEntryVariant {
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub rig: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub form: String,
 }
 
@@ -48,19 +105,21 @@ pub type AutoEqEntries = BTreeMap<String, Vec<AutoEqEntryVariant>>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoEqTargetCompat {
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub form: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_opt_string")]
     pub rig: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AutoEqTarget {
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub label: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_vec")]
     pub compatible: Vec<AutoEqTargetCompat>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_vec")]
     pub recommended: Vec<AutoEqTargetCompat>,
 }
 
@@ -93,30 +152,35 @@ pub struct AutoEqEqualizePayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadphoneEqProfileMeta {
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub rig: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub form: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub target_label: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub origin: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_opt_string")]
     pub imported_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadphoneEqProfile {
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub id: String,
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub display_name: String,
     pub meta: HeadphoneEqProfileMeta,
+    #[serde(default, deserialize_with = "deserialize_null_f64")]
     pub preamp_db: f64,
+    #[serde(default, deserialize_with = "deserialize_null_vec")]
     pub filters: Vec<EqFilterBand>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_bool")]
     pub is_customized: bool,
 }
 
@@ -201,13 +265,18 @@ pub fn build_display_name(name: &str, target_label: &str) -> String {
 }
 
 pub fn parse_entries_json(text: &str) -> Result<AutoEqEntries, AutoEqError> {
-    serde_json::from_str::<AutoEqEntries>(text)
-        .map_err(|err| AutoEqError::Parse(format!("entries JSON invalid: {err}")))
+    let raw = serde_json::from_str::<BTreeMap<String, Option<Vec<AutoEqEntryVariant>>>>(text)
+        .map_err(|err| AutoEqError::Parse(format!("entries JSON invalid: {err}")))?;
+    Ok(raw
+        .into_iter()
+        .map(|(k, v)| (k, v.unwrap_or_default()))
+        .collect())
 }
 
 pub fn parse_targets_json(text: &str) -> Result<Vec<AutoEqTarget>, AutoEqError> {
-    serde_json::from_str::<Vec<AutoEqTarget>>(text)
-        .map_err(|err| AutoEqError::Parse(format!("targets JSON invalid: {err}")))
+    let raw = serde_json::from_str::<Option<Vec<AutoEqTarget>>>(text)
+        .map_err(|err| AutoEqError::Parse(format!("targets JSON invalid: {err}")))?;
+    Ok(raw.unwrap_or_default())
 }
 
 fn map_filter_type(raw: &str) -> EqFilterType {
@@ -247,18 +316,14 @@ pub fn parse_equalize_response(
         let raw_type = map.get("type").and_then(Value::as_str).unwrap_or("PEAKING");
         let frequency_hz = map
             .get("fc")
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite() && *v > 0.0)
+            .and_then(json_as_f64)
+            .filter(|v| *v > 0.0)
             .unwrap_or(1000.0);
-        let gain_db = map
-            .get("gain")
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0);
+        let gain_db = map.get("gain").and_then(json_as_f64).unwrap_or(0.0);
         let q = map
             .get("q")
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite() && *v > 0.0)
+            .and_then(json_as_f64)
+            .filter(|v| *v > 0.0)
             .unwrap_or(1.0);
         filters.push(EqFilterBand {
             enabled,
@@ -273,18 +338,14 @@ pub fn parse_equalize_response(
             "AutoEq returned no valid parametric EQ filters".to_string(),
         ));
     }
-    let preamp_db = peq
-        .get("preamp")
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite())
-        .unwrap_or_else(|| {
-            let max_boost = filters
-                .iter()
-                .filter(|f| f.gain_db > 0.0)
-                .map(|f| f.gain_db)
-                .fold(0.0_f64, f64::max);
-            -max_boost
-        });
+    let preamp_db = peq.get("preamp").and_then(json_as_f64).unwrap_or_else(|| {
+        let max_boost = filters
+            .iter()
+            .filter(|f| f.gain_db > 0.0)
+            .map(|f| f.gain_db)
+            .fold(0.0_f64, f64::max);
+        -max_boost
+    });
 
     Ok(HeadphoneEqProfile {
         id: build_profile_id(name, variant, target_label),
@@ -834,6 +895,88 @@ Filter 3: OFF HSC Fc 10000 Hz Gain -3.0 dB Q 0.71
         }
         assert!(got_err);
         let _ = server.join();
+        Ok(())
+    }
+
+    #[test]
+    fn parses_entries_targets_and_equalize_with_null_fields() -> Result<(), AutoEqError> {
+        let entries_raw = r#"{
+            "Abyss AB-1266 Phi": [
+                {"form":"over-ear","rig":"GRAS 43AG-7","source":"crinacle"},
+                {"form":"over-ear","rig":null,"source":"Kuulokenurkka"}
+            ],
+            "Missing Fields Model": [
+                {"source":null,"rig":null,"form":null}
+            ],
+            "Null List Model": null
+        }"#;
+        let entries = parse_entries_json(entries_raw)?;
+        assert_eq!(entries.len(), 3);
+        let abyss = entries
+            .get("Abyss AB-1266 Phi")
+            .ok_or_else(|| AutoEqError::Parse("missing Abyss entry".to_string()))?;
+        assert_eq!(abyss.len(), 2);
+        assert_eq!(abyss[0].rig, "GRAS 43AG-7");
+        assert_eq!(abyss[1].source, "Kuulokenurkka");
+        assert_eq!(abyss[1].rig, "");
+        assert!(entries.get("Null List Model").is_some_and(Vec::is_empty));
+
+        let targets_raw = r#"[
+            {
+                "label": "Harman over-ear 2018",
+                "compatible": [
+                    {"source":"Kuulokenurkka","form":"over-ear","rig":null},
+                    {"source":"crinacle","form":"over-ear","rig":"GRAS 43AG-7"}
+                ],
+                "recommended": null,
+                "bassBoost": {"fc": 105, "q": 0.7, "gain": 6}
+            },
+            {
+                "label": null,
+                "compatible": null
+            }
+        ]"#;
+        let targets = parse_targets_json(targets_raw)?;
+        assert_eq!(targets.len(), 2);
+        let compat = compatible_targets(&targets, &abyss[1]);
+        assert_eq!(compat.len(), 1);
+        assert_eq!(compat[0].label, "Harman over-ear 2018");
+
+        let eq_raw = r#"{"parametric_eq":{"preamp":null,"filters":[{"type":null,"fc":"1000","gain":3.5,"q":null,"enabled":null}]}}"#;
+        let profile = parse_equalize_response("Abyss AB-1266 Phi", &abyss[1], "Harman", eq_raw)?;
+        assert_eq!(profile.filters.len(), 1);
+        assert!((profile.filters[0].frequency_hz - 1000.0).abs() < 1e-6);
+        assert!((profile.preamp_db - (-3.5)).abs() < 1e-6);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore]
+    fn live_autoeq_smoke_fetches_entries_and_targets() -> Result<(), AutoEqError> {
+        let mut client = AutoEqClient::new();
+        client.request_entries();
+        client.request_targets();
+        let mut entries_count = 0_usize;
+        let mut targets_count = 0_usize;
+        for _ in 0..2000 {
+            while let Some(ev) = client.poll_event() {
+                match ev {
+                    AutoEqEvent::EntriesLoaded(map) => entries_count = map.len(),
+                    AutoEqEvent::TargetsLoaded(list) => targets_count = list.len(),
+                    AutoEqEvent::Error { operation, message } => {
+                        return Err(AutoEqError::Request(format!("{operation}: {message}")));
+                    }
+                    AutoEqEvent::ProfileEqualized(_) => {}
+                }
+            }
+            if entries_count > 0 && targets_count > 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(entries_count > 1000);
+        assert!(targets_count >= 5);
+        println!("live AutoEq smoke OK: entries={entries_count}, targets={targets_count}");
         Ok(())
     }
 }

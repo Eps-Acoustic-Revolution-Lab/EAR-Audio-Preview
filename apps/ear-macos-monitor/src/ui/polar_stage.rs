@@ -3,7 +3,10 @@ use egui::{Color32, Painter, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec
 
 use crate::metering::TelemetrySnapshot;
 use crate::monitor_dsp::MonitorMode;
-use crate::ui::pixel_canvas::{paint_dashed_segment, push_solid_quad, PixelRipple};
+use crate::ui::pixel_canvas::{
+    paint_dashed_segment, push_rounded_cell_quad, DotMatrixTextures, PixelRipple,
+    ROUNDED_CELL_PAD_RATIO,
+};
 use crate::ui::pixel_icons::{icon_button, PixelIcon};
 use crate::ui::pixel_theme::{
     ease_out_cubic, exp_approach, paint_hardware_well, status_readout_plate, with_alpha, FONT_BODY,
@@ -76,6 +79,7 @@ pub fn render_polar_stage(
     ui: &mut Ui,
     current_mode: MonitorMode,
     state: &mut PolarStageState,
+    textures: &DotMatrixTextures,
     desired_size: Vec2,
 ) -> Option<MonitorMode> {
     state.sync_mode(current_mode);
@@ -115,7 +119,7 @@ pub fn render_polar_stage(
     paint_hardware_well(painter, pad_rect, RADIUS_MD);
     let inner_well = pad_rect.shrink(1.5);
     let clipped = painter.with_clip_rect(inner_well);
-    paint_polar_stage_canvas(&clipped, pad_rect, state, hover_zone);
+    paint_polar_stage_canvas(&clipped, pad_rect, state, textures, hover_zone);
     state.ripple.paint(&clipped, pad_rect, RADIUS_MD);
 
     let title_pos = Pos2::new(pad_rect.left() + 9.0, pad_rect.top() + 8.0);
@@ -181,11 +185,12 @@ fn paint_polar_stage_canvas(
     painter: &Painter,
     rect: Rect,
     state: &PolarStageState,
+    textures: &DotMatrixTextures,
     hover_zone: Option<MonitorMode>,
 ) {
-    let (cx, cy, max_r, min_r) = polar_geometry(rect);
-    let guide_col = with_alpha(PHOSPHOR_ACCENT, 36);
-    let dash_col = with_alpha(PHOSPHOR_ACCENT, 40);
+    let (cx, cy, max_r, _min_r) = polar_geometry(rect);
+    let guide_col = with_alpha(PHOSPHOR_ACCENT, 42);
+    let dash_col = with_alpha(PHOSPHOR_ACCENT, 44);
 
     paint_semicircle_arc(
         painter,
@@ -197,7 +202,7 @@ fn paint_polar_stage_canvas(
         painter,
         Pos2::new(cx, cy),
         max_r,
-        Stroke::new(1.0_f32, guide_col),
+        Stroke::new(1.1_f32, with_alpha(PHOSPHOR_ACCENT, 64)),
     );
     painter.line_segment(
         [
@@ -217,15 +222,15 @@ fn paint_polar_stage_canvas(
         paint_dashed_segment(painter, p0, p1, 2.0, 4.0, Stroke::new(1.0_f32, dash_col));
     }
 
-    let pitch = 5.8_f32;
-    let cell_sz = 4.0_f32;
-    let half_cell = cell_sz * 0.5;
-    let half_diag = half_cell * std::f32::consts::SQRT_2;
-    let inner_clip_r = HUB_RADIUS + half_diag + 1.0;
-    let outer_clip_r = (max_r - half_diag - 0.5).max(inner_clip_r + 2.0);
-    let dy_start = half_cell + 1.2;
-    let max_rows = ((outer_clip_r - dy_start) / pitch).floor().max(0.0) as i32;
-    let half_cols = (outer_clip_r / pitch).floor().max(0.0) as i32;
+    let cell_sz = 3.9_f32;
+    let corner_extent = cell_sz * 0.59;
+    let r_outer = (max_r - corner_extent - 1.25).max(HUB_RADIUS + 8.0);
+    let r_inner = (HUB_RADIUS + corner_extent + 2.0).min(r_outer - 5.0);
+    let span_r = (r_outer - r_inner).max(1.0);
+    let ring_intervals = (span_r / 5.65_f32).round().max(3.0) as usize;
+    let radial_step = span_r / (ring_intervals as f32);
+    let min_dy = cell_sz * 0.5 + 1.5;
+
     let anim_t = state.anim_t();
     let full_hover = hover_zone.is_some_and(|z| z != MonitorMode::Lr)
         && matches!(state.current_mode, MonitorMode::Lr | MonitorMode::Swap);
@@ -235,33 +240,39 @@ fn paint_polar_stage_canvas(
         Pos2::new(cx + max_r, cy - 0.5),
     );
     let dome_painter = painter.with_clip_rect(dome_clip);
-    let mut dot_mesh = Mesh::default();
-    let est = ((max_rows + 1) * (half_cols * 2 + 1)).max(1) as usize;
-    dot_mesh.vertices.reserve(est * 3);
-    dot_mesh.indices.reserve(est * 4);
+    let mut dot_mesh = Mesh::with_texture(textures.rounded_cell_texture_id());
+    dot_mesh.vertices.reserve(1280);
+    dot_mesh.indices.reserve(1920);
 
-    for r in 0..=max_rows {
-        let dy = dy_start + (r as f32) * pitch;
-        let py = cy - dy;
-        for c in -half_cols..=half_cols {
-            let dx = (c as f32) * pitch;
-            let dist = dx.hypot(dy);
-            if dist < inner_clip_r || dist > outer_clip_r {
-                continue;
-            }
-            let px = cx + dx;
-            let deg = dx.atan2(dy.max(0.001)).to_degrees();
+    for ring_idx in 0..=ring_intervals {
+        let ring_r = r_inner + (ring_idx as f32) * radial_step;
+        let cos_max = (min_dy / ring_r.max(min_dy)).clamp(0.0, 0.995);
+        let max_rad = cos_max.acos();
+        let arc_len = 2.0 * max_rad * ring_r;
+        let raw_segs = (arc_len / radial_step).round().max(2.0) as usize;
+        let seg_count = ((raw_segs / 2).max(1)) * 2;
+        let r_norm = (ring_idx as f32) / (ring_intervals as f32);
+
+        for step in 0..=seg_count {
+            let frac = (step as f32) / (seg_count as f32);
+            let theta = -max_rad + frac * (2.0 * max_rad);
+            let px = cx + theta.sin() * ring_r;
+            let py = cy - theta.cos() * ring_r;
+            let deg = theta.to_degrees();
             let a_from = polar_cell_activation(deg, state.from_mode);
             let a_to = polar_cell_activation(deg, state.current_mode);
             let active = a_from + (a_to - a_from) * anim_t;
             let is_preview = hover_zone
                 .is_some_and(|z| z != state.current_mode && polar_cell_activation(deg, z) > 0.5);
-            let r_norm = ((dist - min_r) / (outer_clip_r - min_r).max(1.0)).clamp(0.0, 1.0);
             let (color, sz) =
                 classify_polar_cell(active, is_preview, full_hover, deg, r_norm, cell_sz, state);
-            let cell_rect =
-                Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(sz));
-            push_solid_quad(&mut dot_mesh, cell_rect, color);
+            push_rounded_cell_quad(
+                &mut dot_mesh,
+                Pos2::new(px, py),
+                sz,
+                ROUNDED_CELL_PAD_RATIO,
+                color,
+            );
         }
     }
     if !dot_mesh.indices.is_empty() {
@@ -296,7 +307,7 @@ fn paint_polar_stage_canvas(
         Pos2::new((cx - 2.0).round(), (cy - 6.0).round()),
         Vec2::splat(4.0),
     );
-    hub_painter.rect_filled(pip_rect, Rounding::same(0.8), hub_stroke);
+    hub_painter.rect_filled(pip_rect, Rounding::same(1.2), hub_stroke);
 }
 
 fn classify_polar_cell(
@@ -385,17 +396,16 @@ fn quad_bezier(p0: Pos2, p1: Pos2, p2: Pos2, t: f32) -> Pos2 {
 }
 
 fn paint_semicircle_arc(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) {
-    let steps = 40_usize;
-    let mut prev = Pos2::new(center.x - radius, center.y);
-    for step in 1..=steps {
+    let steps = 72_usize;
+    let mut pts = Vec::with_capacity(steps + 1);
+    for step in 0..=steps {
         let angle = std::f32::consts::PI * (1.0 + (step as f32) / (steps as f32));
-        let cur = Pos2::new(
+        pts.push(Pos2::new(
             center.x + angle.cos() * radius,
             center.y + angle.sin() * radius,
-        );
-        painter.line_segment([prev, cur], stroke);
-        prev = cur;
+        ));
     }
+    painter.add(Shape::line(pts, stroke));
 }
 
 fn polar_geometry(rect: Rect) -> (f32, f32, f32, f32) {

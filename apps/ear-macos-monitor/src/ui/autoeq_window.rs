@@ -430,14 +430,24 @@ fn render_autoeq_catalog_bar(
                     .unwrap_or_default();
                 let var_lbl = variants
                     .get(state.selected_variant_idx)
-                    .map(|v| format!("{} · {}", v.source, v.rig))
+                    .map(|v| {
+                        if v.rig.is_empty() {
+                            v.source.clone()
+                        } else {
+                            format!("{} · {}", v.source, v.rig)
+                        }
+                    })
                     .unwrap_or_else(|| "Measurement".to_string());
                 ComboBox::from_id_salt("autoeq_variant_combo")
                     .width(126.0)
                     .selected_text(truncate(&var_lbl, 16))
                     .show_ui(ui, |ui| {
                         for (idx, v) in variants.iter().enumerate() {
-                            let label = format!("{} ({})", v.source, v.rig);
+                            let label = if v.rig.is_empty() {
+                                v.source.clone()
+                            } else {
+                                format!("{} ({})", v.source, v.rig)
+                            };
                             if ui
                                 .selectable_value(&mut state.selected_variant_idx, idx, label)
                                 .changed()

@@ -385,6 +385,7 @@ impl EarMonitorApp {
                     &mut self.engine,
                     &mut self.matrix_bar,
                     &self.last_snapshot,
+                    textures,
                 );
                 if let Some(err) = self.matrix_bar.eq_error.take() {
                     self.top_bar.error_banner = Some(err);

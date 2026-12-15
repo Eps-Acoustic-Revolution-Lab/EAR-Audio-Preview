@@ -8,15 +8,22 @@ use crate::ui::pixel_theme::{
     ease_out_cubic, with_alpha, DOT_GRID_TINT, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, SURFACE_0,
 };
 
+pub const ROUNDED_CELL_PAD_RATIO: f32 = 32.0 / 28.0;
+pub const ROUNDED_MICRO_PAD_RATIO: f32 = 16.0 / 12.0;
+
 pub struct DotMatrixTextures {
     backdrop_tile: TextureHandle,
     hatch_tile: TextureHandle,
+    rounded_cell_tile: TextureHandle,
+    rounded_micro_tile: TextureHandle,
 }
 
 impl DotMatrixTextures {
     pub fn load(ctx: &Context) -> Self {
         let backdrop_img = make_dot_tile(8, 2);
         let hatch_img = make_dot_tile(4, 2);
+        let rounded_cell_img = make_rounded_cell_sprite(32, 2, 0.28);
+        let rounded_micro_img = make_rounded_cell_sprite(16, 2, 0.30);
         let backdrop_tile = ctx.load_texture(
             "ear_dot_matrix_backdrop",
             backdrop_img,
@@ -27,9 +34,21 @@ impl DotMatrixTextures {
             hatch_img,
             TextureOptions::NEAREST_REPEAT,
         );
+        let rounded_cell_tile = ctx.load_texture(
+            "ear_rounded_cell_sprite",
+            rounded_cell_img,
+            TextureOptions::LINEAR,
+        );
+        let rounded_micro_tile = ctx.load_texture(
+            "ear_rounded_micro_sprite",
+            rounded_micro_img,
+            TextureOptions::LINEAR,
+        );
         Self {
             backdrop_tile,
             hatch_tile,
+            rounded_cell_tile,
+            rounded_micro_tile,
         }
     }
 
@@ -43,6 +62,14 @@ impl DotMatrixTextures {
 
     pub fn hatch_texture_id(&self) -> egui::TextureId {
         self.hatch_tile.id()
+    }
+
+    pub fn rounded_cell_texture_id(&self) -> egui::TextureId {
+        self.rounded_cell_tile.id()
+    }
+
+    pub fn rounded_micro_texture_id(&self) -> egui::TextureId {
+        self.rounded_micro_tile.id()
     }
 
     fn paint_tiled(
@@ -76,6 +103,91 @@ fn make_dot_tile(pitch: usize, dot: usize) -> ColorImage {
         size: [pitch, pitch],
         pixels,
     }
+}
+
+fn rounded_cell_sdf(px: f32, py: f32, half_body: f32, corner_r: f32) -> f32 {
+    let bx = (half_body - corner_r).max(0.0);
+    let qx = px.abs() - bx;
+    let qy = py.abs() - bx;
+    if qx > 0.0 && qy > 0.0 {
+        let nx = qx / corner_r.max(1e-4);
+        let ny = qy / corner_r.max(1e-4);
+        let p = 2.6_f32;
+        let norm = (nx.powf(p) + ny.powf(p)).powf(1.0 / p);
+        (norm - 1.0) * corner_r
+    } else {
+        qx.max(qy) - corner_r
+    }
+}
+
+fn sample_rounded_cell_alpha(
+    row: usize,
+    col: usize,
+    size: usize,
+    half_body: f32,
+    corner_r: f32,
+) -> u8 {
+    let center = (size as f32) * 0.5;
+    let mut accum = 0.0_f32;
+    for sub in 0..16_usize {
+        let sx = ((sub % 4) as f32 + 0.5) * 0.25;
+        let sy = ((sub / 4) as f32 + 0.5) * 0.25;
+        let px = (col as f32) + sx - center;
+        let py = (row as f32) + sy - center;
+        let sdf = rounded_cell_sdf(px, py, half_body, corner_r);
+        accum += (0.5 - sdf).clamp(0.0, 1.0);
+    }
+    ((accum / 16.0).clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn make_rounded_cell_sprite(size: usize, pad: usize, corner_frac: f32) -> ColorImage {
+    let body = size.saturating_sub(pad * 2).max(2) as f32;
+    let half_body = body * 0.5;
+    let corner_r = (body * corner_frac).clamp(0.5, half_body);
+    let mut pixels = vec![Color32::TRANSPARENT; size * size];
+    for row in 0..size {
+        for col in 0..size {
+            let alpha = sample_rounded_cell_alpha(row, col, size, half_body, corner_r);
+            pixels[row * size + col] = Color32::from_rgba_unmultiplied(255, 255, 255, alpha);
+        }
+    }
+    ColorImage {
+        size: [size, size],
+        pixels,
+    }
+}
+
+pub fn push_rounded_cell_quad(
+    mesh: &mut Mesh,
+    center: Pos2,
+    cell_size: f32,
+    pad_ratio: f32,
+    color: Color32,
+) {
+    let rect = Rect::from_center_size(center, Vec2::splat(cell_size * pad_ratio));
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.push(Vertex {
+        pos: rect.left_top(),
+        uv: Pos2::new(0.0, 0.0),
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_top(),
+        uv: Pos2::new(1.0, 0.0),
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_bottom(),
+        uv: Pos2::new(1.0, 1.0),
+        color,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.left_bottom(),
+        uv: Pos2::new(0.0, 1.0),
+        color,
+    });
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
 pub fn push_solid_quad(mesh: &mut Mesh, rect: Rect, color: Color32) {
@@ -163,6 +275,7 @@ pub struct UiScratchBuffers {
     pub shapes: Vec<Shape>,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    pub goniometer_grid: Vec<f32>,
 }
 
 impl Default for UiScratchBuffers {
@@ -177,6 +290,7 @@ impl Default for UiScratchBuffers {
             shapes: Vec::with_capacity(256),
             vertices: Vec::with_capacity(256),
             indices: Vec::with_capacity(768),
+            goniometer_grid: Vec::with_capacity(120 * 96),
         }
     }
 }

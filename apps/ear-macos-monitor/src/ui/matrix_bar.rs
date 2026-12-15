@@ -8,6 +8,7 @@ use crate::monitor_dsp::{
 };
 use crate::ui::band_deck::{default_edges_hz, render_band_deck, BandDeckState};
 use crate::ui::groove_slider::{groove_slider, GrooveSliderSpec};
+use crate::ui::pixel_canvas::DotMatrixTextures;
 use crate::ui::pixel_icons::{icon_label_pill, PixelIcon};
 use crate::ui::pixel_theme::{
     paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, EDGE_LINE, EDGE_STRONG,
@@ -113,6 +114,7 @@ pub fn render_matrix_bar(
     engine: &mut AudioMonitorEngine,
     state: &mut MatrixBarState,
     snapshot: &TelemetrySnapshot,
+    textures: &DotMatrixTextures,
 ) -> bool {
     let mut filters_changed = false;
     let avail_w = ui.available_width().max(760.0);
@@ -130,6 +132,7 @@ pub fn render_matrix_bar(
                 ui,
                 state.mode,
                 &mut state.polar_stage,
+                textures,
                 Vec2::new(polar_w, dock_h),
             ) {
                 state.mode = next;
@@ -145,6 +148,7 @@ pub fn render_matrix_bar(
                 &state.band_edges_hz,
                 &mut state.band_deck,
                 snapshot,
+                textures,
                 Vec2::new(band_w, dock_h),
             ) {
                 engine.send_command(RtCommand::SetBandMasks {

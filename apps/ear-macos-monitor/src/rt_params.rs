@@ -17,7 +17,7 @@ pub const SPECTRUM_BANDS: usize = 96;
 pub const PHASE_BANDS: usize = 32;
 pub const PHASE_CORR_CURVE_POINTS: usize = 128;
 pub const POLAR_LEVEL_BINS: usize = POLAR_BIN_COUNT;
-pub const GONIOMETER_POINTS: usize = 512;
+pub const GONIOMETER_POINTS: usize = 2048;
 pub const LOUDNESS_HISTORY_LEN: usize = 180;
 pub const PEAK_HOLD_SECONDS: f32 = 2.0;
 

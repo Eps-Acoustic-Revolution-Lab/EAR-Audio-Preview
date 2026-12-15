@@ -7,7 +7,10 @@ use crate::metering::{TelemetrySnapshot, SPECTRUM_BANDS};
 use crate::monitor_dsp::{
     effective_band_mask, BAND_LABELS, DEFAULT_BAND_EDGES_HZ, FULL_BAND_MASK, MONITOR_BAND_COUNT,
 };
-use crate::ui::pixel_canvas::{paint_dashed_segment, push_solid_quad, PixelRipple};
+use crate::ui::pixel_canvas::{
+    paint_dashed_segment, push_rounded_cell_quad, DotMatrixTextures, PixelRipple,
+    ROUNDED_CELL_PAD_RATIO,
+};
 use crate::ui::pixel_theme::{
     exp_approach, paint_hardware_well, segmented_pill, status_readout_plate, with_alpha, FONT_BODY,
     FONT_MICRO, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, SIGNAL_RED, SURFACE_0, TEXT_FAINT,
@@ -67,6 +70,7 @@ impl BandDeckState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_band_deck(
     ui: &mut Ui,
     solo_mask: &mut u8,
@@ -74,6 +78,7 @@ pub fn render_band_deck(
     edges_hz: &[f64; MONITOR_BAND_COUNT + 1],
     state: &mut BandDeckState,
     snapshot: &TelemetrySnapshot,
+    textures: &DotMatrixTextures,
     desired_size: Vec2,
 ) -> bool {
     let mut changed = false;
@@ -130,7 +135,7 @@ pub fn render_band_deck(
     let inner_well = rect.shrink(1.5);
     let clipped = painter.with_clip_rect(inner_well);
     paint_band_canvas(
-        &clipped, plot, edges_hz, *mute_mask, hover_band, state, snapshot,
+        &clipped, plot, edges_hz, *mute_mask, hover_band, state, snapshot, textures,
     );
     state.ripple.paint(&clipped, rect, RADIUS_MD);
 
@@ -180,6 +185,7 @@ fn paint_band_canvas(
     hover_band: Option<usize>,
     state: &BandDeckState,
     snapshot: &TelemetrySnapshot,
+    textures: &DotMatrixTextures,
 ) {
     if plot.width() < 40.0 || plot.height() < 24.0 {
         return;
@@ -210,6 +216,7 @@ fn paint_band_canvas(
             hovered,
             state,
             snapshot,
+            textures,
         );
     }
 
@@ -258,6 +265,7 @@ fn paint_single_band(
     hovered: bool,
     state: &BandDeckState,
     snapshot: &TelemetrySnapshot,
+    textures: &DotMatrixTextures,
 ) {
     let span = (x1 - x0).max(4.0);
     let skirt = (span * 0.22).min(9.0);
@@ -304,6 +312,7 @@ fn paint_single_band(
             hovered,
             state,
             snapshot,
+            textures,
         );
     }
 
@@ -346,11 +355,12 @@ fn paint_band_matrix_cells(
     hovered: bool,
     state: &BandDeckState,
     snapshot: &TelemetrySnapshot,
+    textures: &DotMatrixTextures,
 ) {
-    let pitch = 6.0_f32;
-    let cell = 4.0_f32;
+    let pitch = 5.4_f32;
+    let cell = 3.8_f32;
     let half = cell * 0.5;
-    let margin = 1.4_f32;
+    let margin = 1.3_f32;
     let inner_left_bot = x0 + 1.0 + half + margin;
     let inner_right_bot = x1 - 1.0 - half - margin;
     if inner_right_bot < inner_left_bot {
@@ -368,7 +378,7 @@ fn paint_band_matrix_cells(
     }
     let row_count = (((y_bot - y_top) / pitch).floor() as usize) + 1;
 
-    let mut mesh = Mesh::default();
+    let mut mesh = Mesh::with_texture(textures.rounded_cell_texture_id());
     mesh.vertices.reserve(col_count * row_count * 4);
     mesh.indices.reserve(col_count * row_count * 6);
 
@@ -387,9 +397,13 @@ fn paint_band_matrix_cells(
             if left_ok && right_ok {
                 let col_c =
                     band_cell_color(row_frac, col_reach, lit, muted, hovered, state.spec_blend);
-                let cell_rect =
-                    Rect::from_center_size(Pos2::new(gx.round(), gy.round()), Vec2::splat(cell));
-                push_solid_quad(&mut mesh, cell_rect, col_c);
+                push_rounded_cell_quad(
+                    &mut mesh,
+                    Pos2::new(gx, gy),
+                    cell,
+                    ROUNDED_CELL_PAD_RATIO,
+                    col_c,
+                );
             }
         }
     }

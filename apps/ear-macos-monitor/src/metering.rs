@@ -684,7 +684,7 @@ impl MeteringEngine {
             &self.fft_frame_l,
             &self.fft_frame_r,
             &mut self.polar_instant,
-            2,
+            1,
         );
         shape_polar_instant_for_ballistics(
             &mut self.polar_instant,
