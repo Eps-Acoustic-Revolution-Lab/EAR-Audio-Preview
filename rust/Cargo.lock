@@ -148,6 +148,7 @@ dependencies = [
  "ear-protocol",
  "ear-spatial",
  "ear-stft",
+ "rayon",
  "serde",
  "serde_json",
 ]

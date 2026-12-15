@@ -1,13 +1,57 @@
 use std::io::{ErrorKind, Read, Write};
 
-use ear_core::{EarError, EarResult};
-use ear_protocol::{EarbFrame, EarbHeader, EARB_HEADER_SIZE};
+use ear_core::{EarError, EarResult, JobId};
+use ear_protocol::{EarbFrame, EarbHeader, FrameFlags, EARB_HEADER_SIZE, META_LEN_PREFIX_BYTES};
 
-pub const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+use crate::commands::EncodedResponse;
+
+pub const MAX_FRAME_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
+
+pub fn write_encoded_response<W: Write>(
+    writer: &mut W,
+    job_id: JobId,
+    response: &EncodedResponse,
+) -> EarResult<()> {
+    let meta_bytes = serde_json::to_vec(&response.meta)
+        .map_err(|err| EarError::ProtocolError(format!("meta json encode failed: {err}")))?;
+    let meta_len = u32::try_from(meta_bytes.len()).map_err(|_| {
+        EarError::ProtocolError("meta json length exceeds u32::MAX bytes".to_string())
+    })?;
+    let payload_len = META_LEN_PREFIX_BYTES
+        .checked_add(meta_bytes.len())
+        .and_then(|n| n.checked_add(response.binary.len()))
+        .ok_or_else(|| EarError::ProtocolError("response payload length overflow".to_string()))?;
+    let payload_len_u32 = u32::try_from(payload_len).map_err(|_| {
+        EarError::ProtocolError("response payload exceeds u32::MAX bytes".to_string())
+    })?;
+    let header = EarbHeader::new(
+        response.kind,
+        response.flags.with(FrameFlags::BINARY_ENVELOPE),
+        job_id,
+        payload_len_u32,
+    );
+    writer.write_all(&header.encode())?;
+    writer.write_all(&meta_len.to_le_bytes())?;
+    writer.write_all(&meta_bytes)?;
+    if !response.binary.is_empty() {
+        writer.write_all(&response.binary)?;
+    }
+    writer.flush()?;
+    Ok(())
+}
 
 pub fn write_earb_frame<W: Write>(writer: &mut W, frame: &EarbFrame) -> EarResult<()> {
-    let encoded = frame.encode_to_vec()?;
-    writer.write_all(&encoded)?;
+    let declared = frame.header.payload_len as usize;
+    if declared != frame.payload.len() {
+        return Err(EarError::BufferLengthMismatch {
+            expected: declared,
+            actual: frame.payload.len(),
+        });
+    }
+    writer.write_all(&frame.header.encode())?;
+    if !frame.payload.is_empty() {
+        writer.write_all(&frame.payload)?;
+    }
     writer.flush()?;
     Ok(())
 }
@@ -58,13 +102,13 @@ mod tests {
         let mut wire = Vec::new();
         let f1 = EarbFrame::new(
             FrameKind::Command,
-            FrameFlags::NONE,
+            FrameFlags::BINARY_ENVELOPE,
             JobId::new(1),
             b"hello".to_vec(),
         )?;
         let f2 = EarbFrame::new(
             FrameKind::Progress,
-            FrameFlags::FINAL_CHUNK,
+            FrameFlags::FINAL_CHUNK.with(FrameFlags::BINARY_ENVELOPE),
             JobId::new(2),
             b"world".to_vec(),
         )?;
