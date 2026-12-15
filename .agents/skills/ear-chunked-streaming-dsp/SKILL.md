@@ -35,8 +35,13 @@ Design every long-audio DSP pipeline in EAR-Audio-Preview as a fixed-chunk strea
 - Check `CancellationToken` (`Arc<AtomicBool>`) at chunk boundaries in Rust.
 - In browser/JS fallback paths, yield cooperatively only by wall-clock time budget (`performance.now() - lastYieldMs >= 12`), never unconditionally per chunk (`PERF-082`).
 
-### 5. Parallelism Without Memory Bloat
-- Parallelize across independent **chunk batches** or frame slices inside a bounded chunk (via `rayon::par_iter` with thread-local scratch), never by cloning the full recording per thread.
+### 5. Parallelism, Output Pre-Sizing & Inner-Loop Hotspots
+- Parallelize across independent **chunk batches** or frame slices inside a bounded chunk (via `rayon::par_iter` with thread-local scratch and `with_min_len(4)`), never by cloning the full recording per thread.
+- **Avoid the collect Amdahl + Vec-growth trap**: pre-reserve collected spectrogram output (`reserve_samples`), default to `65,536`-sample chunks, and parallelize post-pass `log10` dB conversion (`par_chunks_mut(16384)`). Prefer streaming sink callbacks (`push_chunk_with_sink`) whenever callers do not need a full materialized matrix (constant O(1) ~5.2 MiB peak RSS from 60s to 300s).
+- **Eliminate inner-loop transcendentals**: in harmonic/salience scatter loops (e.g. Melodia), factor `log2(f / h)` into `log2(f) - HARMONIC_BIN_OFFSETS[h]`, replace per-bin `cos(0.5 * pi * d)` with a small L1-resident `cos^2` LUT (129 entries), and prune peaks below `-40 dB` (`0.01 * max_mag`).
+- **Numerical stability pitfalls**:
+  - **YIN-FFT Hann autocorrelation decay**: `IRFFT(|FFT(x * w)|^2)` multiplies autocorrelation by Hann window autocorrelation `r_w(tau) / r_w(0)`. Zero DC and normalize `r(tau)` by precomputed linear Hann `r_w(tau) / r_w(0)` to preserve low-F0 (80 Hz) confidence and parabolic accuracy.
+  - **Fused residual null cancellation**: single-pass algebraic residual (`aa - gain * ab`) suffers IEEE-754 `f64` catastrophic cancellation on near-identical scaled pairs (`+inf dB` null). Keep single-pass stats for normal audio and trigger exact `sum((a - gain * b)^2)` refinement only when `algebraic <= aa * 1e-9`.
 
 ## Mandatory Proof Before Merging
 

@@ -53,6 +53,10 @@ Every ported module MUST ship automated tests against analytical reference signa
 | WAV 16/24/32f Export | Reference RIFF header + PCM bytes | Bit-exact |
 | FOA Rotation & Cardioid Matrix | `src/webview/utils/foaMath.ts` | `<= 1e-6` |
 
+### Known Legacy TS Parity Nuances
+- **IEC 61672 A-weighting pole precision**: `src/shared/aWeighting.ts` uses rounded poles (`20.6/107.7/737.9/12194` + `+2.0 dB`), whereas `src/webview/utils/frequencyWeightedRms.ts` uses exact IEC 61672-1 poles (`20.598997/107.65265/737.86223/12194.217` normalized at 1 kHz, differing by `0.0023 dB` at 100 Hz). Rust exposes both exact (`a_weighting_db`) and approximate (`a_weighting_approx_db`); parity tests targeting `<= 1e-6 dB` must explicitly declare which formula they compare against.
+- **Modified Akima tiny knot sets (`n == 2` / `n == 3`)**: `src/webview/utils/modifiedAkima.ts` reads `mExt[3]`/`mExt[4]` before `mExt[n+1]` is populated; handle `n == 2` linearly and compute `m_ext[1]` before `m_ext[0]` in Rust to avoid distorted boundary slopes.
+
 ## Verification Gate Checklist
 
 Run every gate before requesting `@verifier-rust`:
