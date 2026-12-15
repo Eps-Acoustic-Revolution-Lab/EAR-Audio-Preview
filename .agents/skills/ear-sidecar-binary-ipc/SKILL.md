@@ -43,6 +43,10 @@ Every frame on stdin/stdout uses a **24-byte LE header** followed by a binary-pa
 - **Outbound write**: `Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)` (zero-copy).
 - **Inbound decode**: `new Uint8Array(payload.subarray(start, end)).buffer` (single-copy, guaranteed 0-offset & 4-byte aligned for `new Float32Array(...)`).
 
+### 5. IPC Payload Sizing & Sidecar RSS High-Water-Mark
+- **Slice bounded windows BEFORE stdio transfer**: Never ship a multi-second `NativeAudioWindow` (`3.8–11.5 MB`) over EARB stdio for a single 50 ms live FFT frame (benchmarked `0.21x` vs in-process JS on 30s stereo even while `cmp_stft_30s` is `113.39x` faster). Slice `[first, first + count]` on the Node side (`subarray`) and adjust `origin` before writing to the pipe.
+- **Sidecar RSS high-water-mark on long tracks**: Steady-state `ear-engine` RSS is `~8.4–8.8 MB`, but a single 180s full-matrix STFT (`69 MB` output + `34.6 MB` input) causes the OS allocator (notably macOS) to retain `~290 MB` high-water-mark RSS for the rest of the sidecar lifetime. Prefer tiled/chunked streaming responses or an idle sidecar recycle threshold after very large whole-matrix jobs.
+
 ## Mechanical Verification Checklist
 
 All TypeScript rules above are enforced mechanically by `scripts/guards/check-binary-ipc.mjs` and `scripts/guards/check-layer-boundaries.mjs`:
