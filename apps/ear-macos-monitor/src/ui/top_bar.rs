@@ -1,12 +1,14 @@
 use std::path::PathBuf;
 
-use egui::{ComboBox, RichText, Slider, Ui};
+use egui::{Align, ComboBox, Layout, Pos2, Rect, RichText, Rounding, Sense, Slider, Ui, Vec2};
 
 use crate::audio_engine::{AudioMonitorEngine, RtCommand};
 use crate::signal_source::{ActiveSourceKind, GeneratorConfig, GeneratorWaveform};
-use crate::ui::theme::{
-    toggle_pill, ACCENT_CYAN, SIGNAL_AMBER, SIGNAL_GREEN, SIGNAL_RED, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY,
+use crate::ui::pixel_icons::{icon_button, icon_label_pill, paint_pixel_icon, PixelIcon};
+use crate::ui::pixel_theme::{
+    hardware_pill, segmented_pill, segmented_track_frame, with_alpha, FONT_BODY, FONT_LEAD,
+    FONT_MICRO, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, SIGNAL_AMBER, SIGNAL_OK, SIGNAL_RED, TEXT_FAINT,
+    TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 pub struct TopBarState {
@@ -40,63 +42,87 @@ impl TopBarState {
 }
 
 pub fn render_top_bar(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut TopBarState) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            RichText::new("EAR MONITOR")
-                .strong()
-                .monospace()
-                .size(13.0)
-                .color(ACCENT_CYAN),
+    ui.horizontal(|ui| {
+        let (mark_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        paint_pixel_icon(
+            &ui.painter_at(mark_rect),
+            mark_rect.center(),
+            14.0,
+            PixelIcon::BrandMark,
+            PHOSPHOR_BRIGHT,
         );
-        ui.separator();
+        ui.label(
+            RichText::new("EAR Monitor")
+                .strong()
+                .size(FONT_LEAD)
+                .color(PHOSPHOR_BRIGHT),
+        );
+        ui.add_space(6.0);
 
-        for kind in [
-            ActiveSourceKind::LiveInput,
-            ActiveSourceKind::LocalFile,
-            ActiveSourceKind::Generator,
-        ] {
-            let selected = state.active_source == kind;
-            if toggle_pill(ui, kind.label(), selected, ACCENT_CYAN).clicked() && !selected {
-                state.active_source = kind;
-                if kind == ActiveSourceKind::LiveInput {
-                    state.passthrough_enabled = false;
-                    engine.send_command(RtCommand::SetPassthroughEnabled(false));
+        segmented_track_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (kind, icon, label) in [
+                    (ActiveSourceKind::LiveInput, PixelIcon::Mic, "Input"),
+                    (ActiveSourceKind::LocalFile, PixelIcon::File, "File"),
+                    (ActiveSourceKind::Generator, PixelIcon::Wave, "Generator"),
+                ] {
+                    let selected = state.active_source == kind;
+                    if icon_label_pill(ui, icon, label, selected, PHOSPHOR_ACCENT).clicked()
+                        && !selected
+                    {
+                        state.active_source = kind;
+                        if kind == ActiveSourceKind::LiveInput {
+                            state.passthrough_enabled = false;
+                            engine.send_command(RtCommand::SetPassthroughEnabled(false));
+                        }
+                        engine.send_command(RtCommand::SetSourceKind(kind));
+                    }
                 }
-                engine.send_command(RtCommand::SetSourceKind(kind));
-            }
-        }
+            });
+        });
 
-        ui.separator();
+        ui.add_space(6.0);
         render_device_selectors(ui, engine, state);
 
-        ui.separator();
-        let rt_color = if engine.is_live_coreaudio() {
-            SIGNAL_GREEN
-        } else {
-            SIGNAL_AMBER
-        };
-        ui.label(
-            RichText::new(format!(
-                "{:.1} kHz | {}",
-                f64::from(engine.sample_rate_hz()) / 1000.0,
-                engine.status_text()
-            ))
-            .monospace()
-            .size(11.0)
-            .color(rt_color),
-        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let rt_ok = engine.is_live_coreaudio();
+            let led_col = if rt_ok { SIGNAL_OK } else { SIGNAL_AMBER };
+            ui.label(
+                RichText::new(format!(
+                    "{:.1} kHz",
+                    f64::from(engine.sample_rate_hz()) / 1000.0
+                ))
+                .monospace()
+                .size(FONT_BODY)
+                .color(TEXT_PRIMARY),
+            );
+            let (led_rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
+            let painter = ui.painter_at(led_rect);
+            painter.rect_filled(
+                Rect::from_center_size(led_rect.center(), Vec2::splat(6.0)),
+                Rounding::same(1.5),
+                led_col,
+            );
+            let status_short = if rt_ok { "CoreAudio" } else { "Clock" };
+            ui.label(
+                RichText::new(status_short)
+                    .size(FONT_MICRO)
+                    .color(TEXT_FAINT),
+            );
+        });
     });
 
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| match state.active_source {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| match state.active_source {
         ActiveSourceKind::LiveInput => render_live_input_controls(ui, engine, state),
         ActiveSourceKind::LocalFile => render_file_controls(ui, engine, state),
         ActiveSourceKind::Generator => render_generator_controls(ui, engine, state),
     });
 
     if let Some(err) = &state.error_banner {
-        ui.add_space(2.0);
-        ui.label(RichText::new(err).size(11.0).color(SIGNAL_RED));
+        ui.add_space(4.0);
+        ui.label(RichText::new(err).size(FONT_MICRO).color(SIGNAL_RED));
     }
 }
 
@@ -116,14 +142,14 @@ fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: 
 
     let mut device_changed = false;
 
-    ui.label(RichText::new("IN").size(10.0).color(TEXT_MUTED));
+    ui.label(RichText::new("In").size(FONT_MICRO).color(TEXT_FAINT));
     ComboBox::from_id_salt("coreaudio_in_combo")
-        .width(170.0)
-        .selected_text(truncate_label(&state.selected_input, 22))
+        .width(152.0)
+        .selected_text(truncate_label(&state.selected_input, 20))
         .show_ui(ui, |ui| {
             for (name, is_loopback) in &inputs {
                 let display = if *is_loopback {
-                    format!("[LOOP] {name}")
+                    format!("Loop · {name}")
                 } else {
                     name.clone()
                 };
@@ -136,14 +162,14 @@ fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: 
             }
         });
 
-    ui.label(RichText::new("OUT").size(10.0).color(TEXT_MUTED));
+    ui.label(RichText::new("Out").size(FONT_MICRO).color(TEXT_FAINT));
     ComboBox::from_id_salt("coreaudio_out_combo")
-        .width(170.0)
-        .selected_text(truncate_label(&state.selected_output, 22))
+        .width(152.0)
+        .selected_text(truncate_label(&state.selected_output, 20))
         .show_ui(ui, |ui| {
             for (name, is_loopback) in &outputs {
                 let display = if *is_loopback {
-                    format!("[VIRT] {name}")
+                    format!("Virt · {name}")
                 } else {
                     name.clone()
                 };
@@ -156,7 +182,16 @@ fn render_device_selectors(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: 
             }
         });
 
-    if toggle_pill(ui, "SCAN", false, TEXT_SECONDARY).clicked() {
+    if icon_button(
+        ui,
+        PixelIcon::Refresh,
+        Vec2::new(22.0, 22.0),
+        false,
+        PHOSPHOR_ACCENT,
+    )
+    .on_hover_text("Rescan CoreAudio devices")
+    .clicked()
+    {
         engine.refresh_devices();
     }
 
@@ -175,36 +210,63 @@ fn render_live_input_controls(
     engine: &mut AudioMonitorEngine,
     state: &mut TopBarState,
 ) {
-    let pass_label = if state.passthrough_enabled {
-        "PASSTHROUGH: ARMED (AUDIBLE)"
+    let icon = if state.passthrough_enabled {
+        PixelIcon::SpeakerOn
     } else {
-        "PASSTHROUGH: MUTED (SAFE)"
+        PixelIcon::SpeakerMuted
     };
-    let pass_accent = if state.passthrough_enabled {
+    let label = if state.passthrough_enabled {
+        "Passthrough live"
+    } else {
+        "Monitor muted"
+    };
+    let accent = if state.passthrough_enabled {
         SIGNAL_RED
     } else {
-        SIGNAL_GREEN
+        SIGNAL_OK
     };
-    if toggle_pill(ui, pass_label, state.passthrough_enabled, pass_accent).clicked() {
+    if icon_label_pill(ui, icon, label, state.passthrough_enabled, accent).clicked() {
         state.passthrough_enabled = !state.passthrough_enabled;
         engine.send_command(RtCommand::SetPassthroughEnabled(state.passthrough_enabled));
     }
+    let (pip_rect, _) = ui.allocate_exact_size(Vec2::new(6.0, 6.0), Sense::hover());
+    ui.painter_at(pip_rect).rect_filled(
+        Rect::from_center_size(pip_rect.center(), Vec2::splat(4.0)),
+        Rounding::same(1.0),
+        with_alpha(accent, 210),
+    );
     ui.label(
-        RichText::new("CoreAudio input feeds meters/DSP continuously. Output stays muted by default to prevent acoustic feedback.")
-            .size(11.0)
-            .color(TEXT_MUTED),
+        RichText::new(if state.passthrough_enabled {
+            "Output armed"
+        } else {
+            "Meters live · Output safe"
+        })
+        .size(FONT_MICRO)
+        .color(TEXT_SECONDARY),
     );
 }
 
 fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mut TopBarState) {
     let playing = engine.is_file_playing();
-    let play_label = if playing { "PAUSE" } else { "PLAY" };
-    if toggle_pill(ui, play_label, playing, SIGNAL_GREEN).clicked() {
+    let play_icon = if playing {
+        PixelIcon::Pause
+    } else {
+        PixelIcon::Play
+    };
+    if icon_button(ui, play_icon, Vec2::new(26.0, 22.0), playing, SIGNAL_OK).clicked() {
         engine.set_file_playing(!playing);
     }
 
     let looping = engine.is_file_looping();
-    if toggle_pill(ui, "LOOP", looping, ACCENT_CYAN).clicked() {
+    if icon_button(
+        ui,
+        PixelIcon::Loop,
+        Vec2::new(26.0, 22.0),
+        looping,
+        PHOSPHOR_ACCENT,
+    )
+    .clicked()
+    {
         engine.set_file_looping(!looping);
     }
 
@@ -214,13 +276,17 @@ fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mu
         let mut seek_pos = pos.clamp(0.0, dur);
         ui.label(
             RichText::new(format!(
-                "{} | {} {}ch {}Hz",
-                info.display_name, info.format_label, info.channels, info.sample_rate
+                "{} · {} {}ch {} Hz",
+                truncate_label(&info.display_name, 26),
+                info.format_label,
+                info.channels,
+                info.sample_rate
             ))
             .monospace()
-            .size(11.0)
+            .size(FONT_MICRO)
             .color(TEXT_PRIMARY),
         );
+        ui.spacing_mut().slider_width = 160.0;
         let seek_slider = Slider::new(&mut seek_pos, 0.0..=dur)
             .show_value(false)
             .trailing_fill(true);
@@ -231,30 +297,26 @@ fn render_file_controls(ui: &mut Ui, engine: &mut AudioMonitorEngine, state: &mu
                 .map(|e| e.to_string());
         }
         ui.label(
-            RichText::new(format!("{pos:.1}s / {dur:.1}s"))
+            RichText::new(format!("{pos:.1} / {dur:.1} s"))
                 .monospace()
-                .size(11.0)
+                .size(FONT_MICRO)
                 .color(TEXT_SECONDARY),
-        );
-    } else {
-        ui.label(
-            RichText::new("Drop WAV/FLAC/MP3/M4A/OGG/SPH file into window or paste path:")
-                .size(11.0)
-                .color(TEXT_MUTED),
         );
     }
 
-    let path_resp = ui.add(
-        egui::TextEdit::singleline(&mut state.manual_file_path)
-            .desired_width(220.0)
-            .hint_text("/path/to/audio.wav"),
-    );
-    let load_clicked = toggle_pill(ui, "OPEN", false, ACCENT_CYAN).clicked();
-    let enter_pressed = path_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if (load_clicked || enter_pressed) && !state.manual_file_path.trim().is_empty() {
-        let path = PathBuf::from(state.manual_file_path.trim());
-        state.error_banner = engine.open_audio_file(&path).err().map(|e| e.to_string());
-    }
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let load_clicked = hardware_pill(ui, "Open", false, PHOSPHOR_ACCENT).clicked();
+        let path_resp = ui.add(
+            egui::TextEdit::singleline(&mut state.manual_file_path)
+                .desired_width(210.0)
+                .hint_text("Drop audio file or path"),
+        );
+        let enter_pressed = path_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (load_clicked || enter_pressed) && !state.manual_file_path.trim().is_empty() {
+            let path = PathBuf::from(state.manual_file_path.trim());
+            state.error_banner = engine.open_audio_file(&path).err().map(|e| e.to_string());
+        }
+    });
 }
 
 fn render_generator_controls(
@@ -263,15 +325,27 @@ fn render_generator_controls(
     state: &mut TopBarState,
 ) {
     let mut changed = false;
-    for wf in GeneratorWaveform::ALL {
-        let active = state.generator_config.waveform == wf;
-        if toggle_pill(ui, wf.label(), active, ACCENT_CYAN).clicked() && !active {
-            state.generator_config.waveform = wf;
-            changed = true;
-        }
-    }
-    ui.separator();
-    ui.label(RichText::new("LEVEL").size(10.0).color(TEXT_MUTED));
+    segmented_track_frame().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (wf, short_lbl) in [
+                (GeneratorWaveform::Sine1kHz, "1 kHz Sine"),
+                (GeneratorWaveform::Sine440Hz, "440 Hz"),
+                (GeneratorWaveform::PhaseInverted1kHz, "1 kHz Inv"),
+                (GeneratorWaveform::PinkNoise, "Pink Noise"),
+            ] {
+                let active = state.generator_config.waveform == wf;
+                if segmented_pill(ui, short_lbl, active).clicked() && !active {
+                    state.generator_config.waveform = wf;
+                    changed = true;
+                }
+            }
+        });
+    });
+
+    ui.add_space(8.0);
+    ui.label(RichText::new("Level").size(FONT_MICRO).color(TEXT_FAINT));
+    ui.spacing_mut().slider_width = 110.0;
     let lvl_slider = Slider::new(&mut state.generator_config.level_db, -48.0..=0.0)
         .suffix(" dBFS")
         .fixed_decimals(1);
@@ -281,6 +355,7 @@ fn render_generator_controls(
     if changed {
         engine.send_command(RtCommand::SetGeneratorConfig(state.generator_config));
     }
+    let _ = Pos2::ZERO;
 }
 
 fn truncate_label(text: &str, max_chars: usize) -> String {
