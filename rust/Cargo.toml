@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ear-core",
+    "crates/ear-protocol",
+    "crates/ear-xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.dependencies]
+bytemuck = { version = "1.19", features = ["derive"] }
+ebur128 = "0.1"
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+rayon = "1.10"
+realfft = "3.4"
+rustfft = "6.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+symphonia = { version = "0.5", features = ["all-codecs", "all-formats"] }
+syn = { version = "2.0", features = ["full", "visit"] }
+thiserror = "2.0"
+toml = "0.8"
+walkdir = "2.5"
+ear-core = { path = "crates/ear-core" }
+ear-protocol = { path = "crates/ear-protocol" }
