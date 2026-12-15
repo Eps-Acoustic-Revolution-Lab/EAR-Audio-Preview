@@ -108,10 +108,8 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <!-- release:zh:start -->
 ## v0.8.0 更新
 
-- **Rust 离线 DSP 引擎（`ear-engine` 二进制 `EARB` Sidecar + 11 个 Crate + `ear-wasm`）。** 以常驻 Rust `ear-engine` 进程和 `EARB` 二进制 stdio 管道取代原有 Node.js Essentia/TS 离线热点链路（在 `vscode.dev` 浏览器环境或禁用时自动回退至 Essentia）。在 `darwin/arm64` 端到端实测中（`bench/rustBackendReport.json`）：多文件对比 STFT（30s）提速 **113.4×**（`740.6 ms → 6.53 ms`），序列 + 谐波分析（60s）提速 **43.8–45.7×**（`5,341 ms → 117.1 ms`），180s STFT 提速 **40.5×**（`2,581 ms → 63.7 ms`），F0 + 起音点提速 **21.9–31.9×**，首次 5s STFT 冷启动提速 **21.6×**（`133.1 ms → 6.16 ms`），对比实时频谱提速 **2.2–2.3×**。分块流式 STFT 将 300s 长音频峰值工作内存稳定在 `O(1)` **`~5.2–5.7 MB`**（对比整段 `277.0 MB` 降低约 **49×**），支持 `SIGKILL` 崩溃自动拉起（恢复误差 `0 dB`）且数值误差 `< 0.03 dB`。
-- **独立原生 Rust macOS 监听应用（`EAR Monitor.app`）。** 新增纯 Rust（`#![forbid(unsafe_code)]`）原生 macOS 实时监听工作站（`apps/ear-macos-monitor/`），支持 CoreAudio / BlackHole 系统环回直监、无锁 `rtrb` 环形队列与 60 Hz 点阵像素硬件 UI。在 48 kHz / 128 frames 全链路实时回调实测均值仅 **`10.81 µs`**（p99 `14.54 µs`，占预算 **`0.41%`**）；完成 **100/100** 压测漏洞清零（`MAC-001`..`MAC-100`）；内置与扩展 1:1 对齐的独立 L/R/M/S 包络 Channel Stage、细粒 Sound Field 与连续相位相关曲线、原生设置面板（`Cmd+,`）、实时 AutoEq 频响编辑器（`Cmd+Shift+E`）以及 Apple HIG `824/1024` 规范图标。
-- **单文件与多文件点阵视觉全面统一 + 细粒 Sound Field。** 将单文件与多文件对比视图统一至五级哑光工作室表面层级、三级硬件圆角与点阵示波器语言（消除对比视图侧边条杂乱感），Sound Field 升级为 **`100×50` / `96×96`** 高密度圆角微格，构建产物总 gzip 体积缩减 **`-17.3 KiB`**（最大 CSS 行数 `-48.2%`），全项目清零 `transition: all`，并通过 GPU `scaleX` 电平表消除对比视图空闲帧 DOM 变更。
-- **TypeScript P0 离线性能修复与机械化 CI 门禁。** 针对 100 项离线性能审计完成多项 P0 即时优化（消除 IPC 双拷贝、SPHERE 二次解码、Ogg Opus 三次 CRC 扫描、冗余 EBU R128 遍历及导出 `Float32Array.from` 内存尖峰），并新增 `scripts/guards/` 与 Rust `ear-xtask` 门禁，自动化守护零注释、文件行数、循环嵌套深度、二进制 IPC、Crate DAG 与 Remote SSH 回放不变量。
+- **原生 Rust 离线分析引擎（最高提速 113×，长音频恒定低内存）。** 打开长音频、并行对比多条音轨，以及计算 STFT 时频谱图、基频（$F_0$）、起音点与谐波时间线的响应速度大幅提升——实测多轨对比 STFT 提速高达 **113×**，谐波分析提速 **45×**，3 分钟时频谱图提速 **40×**；处理 5 分钟音频时工作内存稳定在约 **5.5 MB**（对比旧版 277 MB 降低约 **49×**），并在 VS Code 网页端自动兼容回退。
+- **全新独立原生 macOS 监听应用（`EAR Monitor.app`）。** 无需打开 VS Code，即可在 macOS 上随时监听音频——支持通过 CoreAudio 与 BlackHole 实时采集系统、DAW 或浏览器声音，也支持外接声卡、本地音频文件播放及校准测试信号。完整内置 60 Hz 实时仪表套件（频谱、立体声场、相位相关性、EBU R128 响度、通道监控与五段分频）、AutoEq 耳机频响校准（`Cmd+Shift+E`）以及原生设置面板（`Cmd+,`），全链路实时回调仅占不到 **0.5%** 的音频预算。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -142,21 +140,21 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 
 ### ⚡ Rust 离线引擎性能实测倍率
 
-v0.8.0 起，桌面端 Extension Host 离线分析默认由常驻纯 Rust `ear-engine` 进程通过二进制 `EARB` stdio 管道驱动（在 `vscode.dev` 或设置 `EAR_ENGINE_DISABLE=1` 时自动回退至 Essentia）。以下为 **`darwin/arm64`**（`Node v24.9.0`）上相对旧版 Node.js Essentia/TS 基线的端到端实测结果（[`bench/rustBackendReport.json`](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/rustBackendReport.json)）：
+从 v0.8.0 起，桌面端离线分析切换至原生 Rust DSP 引擎（在 VS Code 网页端自动回退至兼容引擎）。以下为 Apple Silicon（`macOS / arm64`）上相比旧版引擎的端到端实测结果：
 
-| 实测场景 | 旧版 Essentia/TS（均值） | Rust `ear-engine`（均值） | 实测提速倍率 |
+| 分析场景 | 旧版引擎（均值） | Rust 引擎（均值） | 实测提升 |
 | :--- | ---: | ---: | ---: |
-| **多文件对比 STFT（30s）**（`cmp_stft_30s`） | `740.62 ms` | `6.53 ms` | **快了 113.4×** |
-| **多文件对比 STFT（10s）**（`cmp_stft_10s`） | `252.83 ms` | `3.09 ms` | **快了 81.8×** |
-| **序列 + 谐波 Chroma/主旋律（30s / 60s）** | `2,695.13 / 5,341.15 ms` | `59.03 / 117.08 ms` | **快了 45.6–45.7×** |
-| **单文件 STFT 时频谱图（180s）**（`stft_180s`） | `2,581.33 ms` | `63.67 ms` | **快了 40.5×** |
+| **多轨对比 STFT（30s）** | `740.62 ms` | `6.53 ms` | **快了 113.4×** |
+| **多轨对比 STFT（10s）** | `252.83 ms` | `3.09 ms` | **快了 81.8×** |
+| **谐波 Chroma / 主旋律与序列分析（30s / 60s）** | `2,695.13 / 5,341.15 ms` | `59.03 / 117.08 ms` | **快了 45.6–45.7×** |
+| **单文件 STFT 时频谱图（3 分钟）** | `2,581.33 ms` | `63.67 ms` | **快了 40.5×** |
 | **单文件 STFT 时频谱图（5s / 30s / 60s）** | `79.84 / 444.69 / 844.62 ms` | `2.64 / 11.52 / 24.70 ms` | **快了 30.2–38.6×** |
-| **序列特征 F0 + 起音点（5s / 30s / 60s）** | `84.37 / 490.20 / 995.70 ms` | `3.85 / 16.88 / 31.26 ms` | **快了 21.9–31.9×** |
-| **首次 5s STFT 冷启动**（含 Sidecar 拉起） | `133.05 ms` | `6.16 ms` | **快了 21.6×** |
-| **多文件对比实时频谱（10s / 30s）**（切片窗口） | `0.97 / 0.83 ms` | `0.42 / 0.37 ms` | **快了 2.2–2.3×** |
-| **分块流式 STFT 峰值内存（300s @ 48 kHz）** | `277.0 MB`（整段缓存） | `~5.2–5.7 MB`（`O(1)` 流式） | **峰值 RSS 降低约 49×** |
+| **基频（$F_0$）与起音点分析（5s / 30s / 60s）** | `84.37 / 490.20 / 995.70 ms` | `3.85 / 16.88 / 31.26 ms` | **快了 21.9–31.9×** |
+| **首次打开 5s STFT 冷启动** | `133.05 ms` | `6.16 ms` | **快了 21.6×** |
+| **多轨对比实时频谱（10s / 30s）** | `0.97 / 0.83 ms` | `0.42 / 0.37 ms` | **快了 2.2–2.3×** |
+| **长音频流式 STFT 峰值内存（5 分钟 @ 48 kHz）** | `277.0 MB`（整段缓存） | `~5.2–5.7 MB`（流式处理） | **峰值 RSS 降低约 49×** |
 
-> *说明：以上数据在 Apple Silicon（`darwin/arm64`）上以旧版 Essentia/TS（`EAR_ENGINE_DISABLE=1`）为基线实测，实际倍率随硬件架构与音频时长略有差异；STFT 与对比分析最大数值误差 `< 0.03 dB`（中位 `≤ 0.00006 dB`），且支持 `SIGKILL` 崩溃自动恢复（误差 `0 dB`）。*
+> *说明：以上数据在 Apple Silicon（`macOS / arm64`）上实测，实际倍率随硬件与音频时长略有差异；频谱结果与旧版误差在 `< 0.03 dB` 以内，后台分析进程异常退出时可自动恢复。完整测试方法与原始数据见下方性能测试报告。*
 
 📊 [完整 Rust 后端性能测试报告](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/RUST_BACKEND_BENCHMARK.md) · 🔬 [与 6 款音频插件的详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)
 
@@ -166,15 +164,15 @@ v0.8.0 起，桌面端 Extension Host 离线分析默认由常驻纯 Rust `ear-e
 
 ## 🍎 macOS 原生独立监听应用（`EAR Monitor.app`）
 
-想在 VS Code 之外直接监听系统声音、DAW 或浏览器音频？**EAR Monitor**（`apps/ear-macos-monitor/`）是一款纯 Rust（`#![forbid(unsafe_code)]`）编写的原生 macOS 实时音频监听工作站，与插件共享底层 DSP Crate 与黑曜石点阵硬件美学：
+想在 VS Code 之外直接监听系统声音、DAW 或浏览器音频？**EAR Monitor** 是一款独立的原生 macOS 实时监听应用，将 EAR 的实时音频处理与点阵仪表体验完整带到桌面端：
 
-- **CoreAudio 与系统环回直监**：支持低延迟 CoreAudio 采集（麦克风、声卡或 **BlackHole** 虚拟环回监听系统/DAW 输出）、本地多格式音频直播（`WAV/FLAC/MP3/OGG/Opus/AAC/M4A/AIFF/SPH`）以及校准测试信号发生器。
-- **母带级实时回调性能**：在 48 kHz / 128 frames 下运行全链路 HPF + LPF + 5 段 PEQ + 相位一致 LR4/AP2 五段分频 + 通道矩阵 + True-Peak 限幅，回调耗时均值仅 **`10.81 µs`**（p99 `14.54 µs`，占 `2,666.7 µs` 实时预算 **`0.41%`**），**100/100** 项压测漏洞已清零（[报告](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/apps/ear-macos-monitor/audit/MACOS_100_FIX_REPORT.md)）。
-- **与插件 1:1 仪表对齐**：60 Hz 原生点阵界面，内置独立 L/R/M/S 包络 Channel Stage、细粒 Sound Field（`116×58` / `84×84` 圆角微格）+ 连续相位相关曲线、EBU R128 响度表、原生设置（`Cmd+,`）、实时 AutoEq 耳机校准编辑器（`Cmd+Shift+E`）以及 Apple HIG `824/1024` 规范图标。
+- **全场景音频监听：** 支持通过 CoreAudio 与 **BlackHole** 实时采集系统、DAW 或浏览器输出，兼容麦克风与外置声卡输入、本地多格式音频播放（`WAV / FLAC / MP3 / OGG / Opus / AAC / M4A / AIFF / SPH`），并内置校准测试信号发生器。
+- **超低实时开销与 60 Hz 流畅显示：** 完整开启高低通滤波、5 段参量 EQ、相位一致五段分频、通道矩阵与真峰值限幅时，实时音频回调均值仅 **`10.8 µs`**（48 kHz / 128 frames），占用不到 **`0.5%`** 的音频预算。
+- **完整的 EAR 仪表与耳机校准：** 覆盖实时频谱、高解析度立体声场、连续相位相关性、EBU R128 响度表（LUFS / LRA / 真峰值）、`L / R / M / S` 通道监控，并内置实时 **AutoEq** 耳机校准编辑器（`Cmd+Shift+E`）与原生 macOS 设置面板（`Cmd+,`）。
 
 ### 下载或本地构建
 
-- **GitHub Releases 下载**：前往 [Releases 页面](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/releases) 下载 `EAR-Monitor-v<version>-macos-arm64.zip`，解压后将 `EAR Monitor.app` 拖入 `/Applications`。*（当前为本地 ad-hoc 签名；首次启动请右键点击「打开」或在「隐私与安全性」中放行，并在使用 CoreAudio / BlackHole 采集时授予麦克风权限）。*
+- **GitHub Releases 下载：** 前往 [Releases 页面](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/releases) 下载 `EAR-Monitor-v<version>-macos-arm64.zip`，解压后将 `EAR Monitor.app` 拖入 `/Applications`。*（当前为本地 ad-hoc 签名；首次启动请右键点击「打开」或在「隐私与安全性」中放行，并在使用 CoreAudio / BlackHole 采集时授予麦克风权限）。*
 - **本地从源码构建**（macOS 12+，Rust 1.88+）：
 
 ```sh
@@ -233,7 +231,7 @@ open "apps/ear-macos-monitor/dist/EAR Monitor.app"
 - [x] **v0.7.0：** Waveform/STFT/编辑视图展示原始多声道，WAV 按原通道顺序原样导出（[说明](doc/raw-source-views.md)）。
 - [x] **v0.7.0：** 离线分析使用选中解码结果，并改进重载、对比加载与宿主确认导出流程的可靠性。
 - [x] **v0.7.1：** 五套低饱和度工作室配色主题、直操式极坐标声场与五段分频监听、全画布 Curve Correction、统一的点阵对比与双栏导出控制台、自适应像素涟漪加载及默认 Hybrid 频标。
-- [x] **v0.8.0：** 11-Crate 纯 Rust 离线 DSP 引擎（`ear-engine` 二进制 `EARB` Sidecar，对比 STFT 最高提速 **113×** 与 `O(1)` 分块流式）、独立原生 Rust macOS 监听应用（`EAR Monitor.app`）、单/多文件统一黑曜石点阵视觉与细粒 Sound Field、TS P0 性能优化及机械化 CI 门禁。
+- [x] **v0.8.0：** 原生 Rust 离线分析引擎（STFT 最高提速 **113×**，长音频恒定低内存）与独立原生 macOS 实时监听应用（`EAR Monitor.app`）。
 
 📋 [版本历史](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [提交功能建议](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
