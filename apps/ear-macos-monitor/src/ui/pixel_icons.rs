@@ -1,8 +1,8 @@
 use egui::{Color32, Painter, Pos2, Rect, Response, Rounding, Sense, Stroke, Ui, Vec2};
 
 use crate::ui::pixel_theme::{
-    with_alpha, EDGE_LINE, EDGE_STRONG, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_SM, SURFACE_1,
-    SURFACE_2, TEXT_SECONDARY,
+    lerp_color, paint_rounded_pill_shell, EDGE_LINE, EDGE_STRONG, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT,
+    RADIUS_SM, SURFACE_1, SURFACE_2, SURFACE_3, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,13 @@ pub enum PixelIcon {
     Hpf,
     Lpf,
     Limiter,
+    Gear,
+    Headphone,
+    Close,
+    Upload,
+    Save,
+    Plus,
+    Trash,
 }
 
 const GRID: usize = 10;
@@ -221,6 +228,90 @@ fn icon_rows(icon: PixelIcon) -> [u16; GRID] {
             0b00_0000_0000,
             0b00_0000_0000,
         ],
+        PixelIcon::Gear => [
+            0b00_0110_0000,
+            0b01_0110_1000,
+            0b00_1111_0000,
+            0b11_1001_1100,
+            0b11_1001_1100,
+            0b00_1111_0000,
+            0b01_0110_1000,
+            0b00_0110_0000,
+            0b00_0000_0000,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Headphone => [
+            0b00_1111_1100,
+            0b01_0000_0010,
+            0b10_0000_0001,
+            0b10_0000_0001,
+            0b11_1000_0111,
+            0b11_1000_0111,
+            0b11_1000_0111,
+            0b11_0000_0011,
+            0b00_0000_0000,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Close => [
+            0b00_0000_0000,
+            0b01_0000_0010,
+            0b00_1000_0100,
+            0b00_0100_1000,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b00_0100_1000,
+            0b00_1000_0100,
+            0b01_0000_0010,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Upload => [
+            0b00_0011_0000,
+            0b00_0111_1000,
+            0b00_1111_1100,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b10_0000_0001,
+            0b10_0000_0001,
+            0b11_1111_1111,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Save => [
+            0b01_1111_1100,
+            0b01_0111_0110,
+            0b01_0111_0110,
+            0b01_0000_0010,
+            0b01_0000_0010,
+            0b01_0111_1010,
+            0b01_0111_1010,
+            0b01_0111_1010,
+            0b01_1111_1110,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Plus => [
+            0b00_0000_0000,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b01_1111_1110,
+            0b01_1111_1110,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b00_0011_0000,
+            0b00_0000_0000,
+        ],
+        PixelIcon::Trash => [
+            0b00_0111_1000,
+            0b01_1111_1110,
+            0b00_1000_0100,
+            0b00_1010_1100,
+            0b00_1010_1100,
+            0b00_1010_1100,
+            0b00_1010_1100,
+            0b00_1000_0100,
+            0b00_1111_1100,
+            0b00_0000_0000,
+        ],
     }
 }
 
@@ -269,8 +360,17 @@ pub fn icon_button(
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
     let fill = if active {
-        with_alpha(accent, 34)
+        if pressed {
+            lerp_color(SURFACE_2, accent, 0.28)
+        } else if hovered {
+            lerp_color(SURFACE_2, accent, 0.22)
+        } else {
+            lerp_color(SURFACE_1, accent, 0.16)
+        }
+    } else if pressed {
+        SURFACE_3
     } else if hovered {
         SURFACE_2
     } else {
@@ -278,27 +378,24 @@ pub fn icon_button(
     };
     let border = if active {
         accent
+    } else if pressed {
+        PHOSPHOR_ACCENT
     } else if hovered {
         EDGE_STRONG
     } else {
         EDGE_LINE
     };
-    let fg = if active {
+    let fg = if active || pressed {
         PHOSPHOR_BRIGHT
     } else if hovered {
-        PHOSPHOR_ACCENT
+        TEXT_PRIMARY
     } else {
         TEXT_SECONDARY
     };
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        Rounding::same(RADIUS_SM),
-        fill,
-        Stroke::new(1.0_f32, border),
-    );
+    let painter = ui.painter();
+    paint_rounded_pill_shell(painter, rect, RADIUS_SM, fill, Stroke::new(1.0_f32, border));
     let icon_sz = (size.x.min(size.y) - 10.0).clamp(10.0, 16.0);
-    paint_pixel_icon(&painter, rect.center(), icon_sz, icon, fg);
+    paint_pixel_icon(painter, rect.center(), icon_sz, icon, fg);
     response
 }
 
@@ -309,19 +406,25 @@ pub fn icon_label_pill(
     active: bool,
     accent: Color32,
 ) -> Response {
-    let fg = if active {
-        PHOSPHOR_BRIGHT
-    } else {
-        TEXT_SECONDARY
-    };
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), fg);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(11.0),
+        TEXT_PRIMARY,
+    );
     let desired = Vec2::new(galley.size().x + 28.0, 22.0);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
     let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
     let fill = if active {
-        with_alpha(accent, 30)
+        if pressed {
+            lerp_color(SURFACE_2, accent, 0.28)
+        } else if hovered {
+            lerp_color(SURFACE_2, accent, 0.22)
+        } else {
+            lerp_color(SURFACE_1, accent, 0.16)
+        }
+    } else if pressed {
+        SURFACE_3
     } else if hovered {
         SURFACE_2
     } else {
@@ -329,32 +432,32 @@ pub fn icon_label_pill(
     };
     let border = if active {
         accent
+    } else if pressed {
+        PHOSPHOR_ACCENT
     } else if hovered {
         EDGE_STRONG
     } else {
         EDGE_LINE
     };
-    let draw_fg = if active {
+    let draw_fg = if active || pressed {
         PHOSPHOR_BRIGHT
     } else if hovered {
-        PHOSPHOR_ACCENT
+        TEXT_PRIMARY
     } else {
         TEXT_SECONDARY
     };
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        Rounding::same(RADIUS_SM),
-        fill,
-        Stroke::new(1.0_f32, border),
-    );
+    let painter = ui.painter();
+    paint_rounded_pill_shell(painter, rect, RADIUS_SM, fill, Stroke::new(1.0_f32, border));
     paint_pixel_icon(
-        &painter,
+        painter,
         Pos2::new(rect.left() + 11.0, rect.center().y),
         10.0,
         icon,
         draw_fg,
     );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), egui::FontId::proportional(11.0), draw_fg);
     painter.galley(
         Pos2::new(
             (rect.left() + 20.0).round(),

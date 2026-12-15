@@ -56,10 +56,11 @@ impl DotMatrixTextures {
         if rect.width() <= 1.0 || rect.height() <= 1.0 {
             return;
         }
+        let clipped = painter.with_clip_rect(rect);
         let u_max = (rect.width() / pitch).max(1.0);
         let v_max = (rect.height() / pitch).max(1.0);
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(u_max, v_max));
-        painter.image(handle.id(), rect, uv, tint);
+        clipped.image(handle.id(), rect, uv, tint);
     }
 }
 
@@ -157,6 +158,8 @@ pub struct UiScratchBuffers {
     pub spectrum_peak: Vec<Pos2>,
     pub loudness_m: Vec<Pos2>,
     pub loudness_s: Vec<Pos2>,
+    pub corr_pos: Vec<Pos2>,
+    pub corr_neg: Vec<Pos2>,
     pub shapes: Vec<Shape>,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -165,10 +168,12 @@ pub struct UiScratchBuffers {
 impl Default for UiScratchBuffers {
     fn default() -> Self {
         Self {
-            spectrum_main: Vec::with_capacity(128),
-            spectrum_peak: Vec::with_capacity(128),
+            spectrum_main: Vec::with_capacity(256),
+            spectrum_peak: Vec::with_capacity(256),
             loudness_m: Vec::with_capacity(256),
             loudness_s: Vec::with_capacity(256),
+            corr_pos: Vec::with_capacity(256),
+            corr_neg: Vec::with_capacity(256),
             shapes: Vec::with_capacity(256),
             vertices: Vec::with_capacity(256),
             indices: Vec::with_capacity(768),
@@ -181,9 +186,9 @@ impl UiScratchBuffers {
         &mut self,
         painter: &Painter,
         points: &[Pos2],
-        bottom_y: f32,
-        top_color: Color32,
-        bottom_color: Color32,
+        baseline_y: f32,
+        curve_color: Color32,
+        baseline_color: Color32,
     ) {
         if points.len() < 2 {
             return;
@@ -195,12 +200,12 @@ impl UiScratchBuffers {
             mesh.vertices.push(Vertex {
                 pos: pt,
                 uv: egui::epaint::WHITE_UV,
-                color: top_color,
+                color: curve_color,
             });
             mesh.vertices.push(Vertex {
-                pos: Pos2::new(pt.x, bottom_y),
+                pos: Pos2::new(pt.x, baseline_y),
                 uv: egui::epaint::WHITE_UV,
-                color: bottom_color,
+                color: baseline_color,
             });
             if idx + 1 < points.len() {
                 let base = (idx * 2) as u32;
@@ -225,6 +230,25 @@ impl UiScratchBuffers {
         texture_id: egui::TextureId,
         tint: Color32,
     ) {
+        self.paint_hatched_area_mesh_to_baseline(
+            painter,
+            points,
+            plot,
+            plot.bottom(),
+            texture_id,
+            tint,
+        );
+    }
+
+    pub fn paint_hatched_area_mesh_to_baseline(
+        &mut self,
+        painter: &Painter,
+        points: &[Pos2],
+        plot: Rect,
+        baseline_y: f32,
+        texture_id: egui::TextureId,
+        tint: Color32,
+    ) {
         if points.len() < 2 {
             return;
         }
@@ -232,20 +256,20 @@ impl UiScratchBuffers {
         mesh.vertices.reserve(points.len() * 2);
         mesh.indices.reserve((points.len() - 1) * 6);
         let inv_pitch = 1.0 / 4.0;
-        let bot_color = with_alpha(tint, tint.a() / 3);
-        let v_bot = (plot.bottom() - plot.top()) * inv_pitch;
+        let base_color = with_alpha(tint, tint.a() / 3);
+        let v_base = (baseline_y - plot.top()) * inv_pitch;
         for (idx, &pt) in points.iter().enumerate() {
             let u = (pt.x - plot.left()) * inv_pitch;
-            let v_top = (pt.y - plot.top()) * inv_pitch;
+            let v_pt = (pt.y - plot.top()) * inv_pitch;
             mesh.vertices.push(Vertex {
                 pos: pt,
-                uv: Pos2::new(u, v_top),
+                uv: Pos2::new(u, v_pt),
                 color: tint,
             });
             mesh.vertices.push(Vertex {
-                pos: Pos2::new(pt.x, plot.bottom()),
-                uv: Pos2::new(u, v_bot),
-                color: bot_color,
+                pos: Pos2::new(pt.x, baseline_y),
+                uv: Pos2::new(u, v_base),
+                color: base_color,
             });
             if idx + 1 < points.len() {
                 let base = (idx * 2) as u32;
@@ -291,8 +315,12 @@ impl PixelRipple {
         }
     }
 
-    pub fn paint(&self, painter: &Painter, rect: Rect) {
+    pub fn paint(&self, painter: &Painter, rect: Rect, corner_radius: f32) {
         if !self.active || self.duration_sec <= 0.0 {
+            return;
+        }
+        let inner = rect.shrink(2.5);
+        if inner.width() <= 4.0 || inner.height() <= 4.0 {
             return;
         }
         let t = (self.elapsed_sec / self.duration_sec).clamp(0.0, 1.0);
@@ -300,21 +328,23 @@ impl PixelRipple {
         if env <= 0.02 {
             return;
         }
-        let ox = rect.left() + self.origin_norm.x * rect.width();
-        let oy = rect.top() + self.origin_norm.y * rect.height();
-        let max_r = rect.width().hypot(rect.height()) * 0.55;
+        let ox = inner.left() + self.origin_norm.x * inner.width();
+        let oy = inner.top() + self.origin_norm.y * inner.height();
+        let max_r = inner.width().hypot(inner.height()) * 0.52;
         let radius = max_r * ease_out_cubic(t);
         let ring_alpha = (env * 120.0) as u8;
         let segments = 24_usize;
+        let clipped = painter.with_clip_rect(inner);
         let mut mesh = Mesh::default();
         mesh.vertices.reserve(segments * 4);
         mesh.indices.reserve(segments * 6);
+        let eff_r = (corner_radius - 2.0).max(0.0);
         for step in 0..segments {
             let angle = (step as f32) * std::f32::consts::TAU / (segments as f32);
             let px = (ox + angle.cos() * radius).round();
             let py = (oy + angle.sin() * radius).round();
             let p = Pos2::new(px, py);
-            if rect.contains(p) {
+            if rounded_rect_contains(inner, eff_r, p) {
                 let col = if step % 2 == 0 {
                     with_alpha(PHOSPHOR_BRIGHT, ring_alpha)
                 } else {
@@ -324,9 +354,26 @@ impl PixelRipple {
             }
         }
         if !mesh.indices.is_empty() {
-            painter.add(Shape::mesh(mesh));
+            clipped.add(Shape::mesh(mesh));
         }
     }
+}
+
+pub fn rounded_rect_contains(rect: Rect, radius: f32, p: Pos2) -> bool {
+    if !rect.contains(p) {
+        return false;
+    }
+    let r = radius.clamp(0.0, rect.width().min(rect.height()) * 0.5);
+    if r <= 0.5 {
+        return true;
+    }
+    let dx = (rect.left() + r - p.x)
+        .max(0.0)
+        .max(p.x - (rect.right() - r));
+    let dy = (rect.top() + r - p.y)
+        .max(0.0)
+        .max(p.y - (rect.bottom() - r));
+    dx * dx + dy * dy <= r * r
 }
 
 pub fn paint_dashed_segment(

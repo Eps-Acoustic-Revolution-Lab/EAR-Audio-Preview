@@ -30,7 +30,8 @@ pub fn render_spectrum_view(
     snapshot: &TelemetrySnapshot,
     textures: &DotMatrixTextures,
     scratch: &mut UiScratchBuffers,
-) {
+) -> bool {
+    let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Spectrum")
@@ -43,11 +44,17 @@ pub fn render_spectrum_view(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
                     let cur_weight = engine.spectrum_weighting();
+                    if segmented_pill(ui, "C", cur_weight == WeightingKind::C).clicked() {
+                        engine.set_spectrum_weighting(WeightingKind::C);
+                        changed = true;
+                    }
                     if segmented_pill(ui, "A", cur_weight == WeightingKind::A).clicked() {
                         engine.set_spectrum_weighting(WeightingKind::A);
+                        changed = true;
                     }
                     if segmented_pill(ui, "Z", cur_weight == WeightingKind::Z).clicked() {
                         engine.set_spectrum_weighting(WeightingKind::Z);
+                        changed = true;
                     }
                 });
             });
@@ -67,6 +74,7 @@ pub fn render_spectrum_view(
                         };
                         if segmented_pill(ui, &lbl, active).clicked() {
                             engine.set_spectrum_tilt(*tilt);
+                            changed = true;
                         }
                     }
                 });
@@ -83,26 +91,29 @@ pub fn render_spectrum_view(
     let avail = ui.available_size();
     let desired = Vec2::new(avail.x.max(220.0), avail.y.max(140.0));
     let (rect, response) = ui.allocate_exact_size(desired, Sense::hover());
-    let painter = ui.painter_at(rect);
-    paint_hardware_well(&painter, rect, RADIUS_MD);
+    let painter = ui.painter();
+    paint_hardware_well(painter, rect, RADIUS_MD);
+    let well_clipped = painter.with_clip_rect(rect.shrink(1.5));
 
     let plot = Rect::from_min_max(
         Pos2::new(rect.left() + 34.0, rect.top() + 10.0),
         Pos2::new(rect.right() - 10.0, rect.bottom() - 20.0),
     );
     if plot.width() < 24.0 || plot.height() < 24.0 {
-        return;
+        return changed;
     }
 
-    textures.paint_backdrop(&painter, plot);
-    paint_grid(&painter, plot);
-    paint_spectrum_curves(&painter, plot, snapshot, textures, scratch);
+    textures.paint_backdrop(&well_clipped, plot);
+    paint_grid(&well_clipped, plot);
+    let plot_clipped = painter.with_clip_rect(plot);
+    paint_spectrum_curves(&plot_clipped, plot, snapshot, textures, scratch);
 
     if let Some(pos) = response.hover_pos() {
         if plot.contains(pos) {
-            paint_hover_crosshair(&painter, plot, pos);
+            paint_hover_crosshair(&plot_clipped, plot, pos);
         }
     }
+    changed
 }
 
 fn paint_grid(painter: &Painter, plot: Rect) {
@@ -163,7 +174,7 @@ fn paint_spectrum_curves(
     for idx in 0..SPECTRUM_BANDS {
         let x = freq_to_x(snapshot.spectrum_freqs_hz[idx], plot);
         let y = db_to_y(snapshot.spectrum_db[idx], plot);
-        let yp = db_to_y(snapshot.spectrum_peak_db[idx], plot);
+        let yp = db_to_y(snapshot.spectrum_peak_display_db[idx], plot);
         scratch.spectrum_main.push(Pos2::new(x, y));
         scratch.spectrum_peak.push(Pos2::new(x, yp));
     }
@@ -186,7 +197,7 @@ fn paint_spectrum_curves(
         with_alpha(PHOSPHOR_ACCENT, 62),
     );
 
-    paint_polyline_mesh(painter, &peak_pts, 1.0_f32, with_alpha(PHOSPHOR_MID, 165));
+    paint_polyline_mesh(painter, &peak_pts, 1.05_f32, with_alpha(PHOSPHOR_MID, 175));
     paint_polyline_mesh(
         painter,
         &main_pts,

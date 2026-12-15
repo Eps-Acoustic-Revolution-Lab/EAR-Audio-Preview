@@ -21,6 +21,7 @@ const LUFS_MAX: f32 = -3.0;
 pub fn render_loudness_view(
     ui: &mut Ui,
     snapshot: &TelemetrySnapshot,
+    target_lufs: f32,
     textures: &DotMatrixTextures,
     scratch: &mut UiScratchBuffers,
 ) -> bool {
@@ -63,7 +64,7 @@ pub fn render_loudness_view(
     let avail = ui.available_size();
     let desired = Vec2::new(avail.x.max(200.0), avail.y.max(88.0));
     let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
-    paint_loudness_history(&ui.painter_at(rect), rect, snapshot, textures, scratch);
+    paint_loudness_history(ui.painter(), rect, snapshot, target_lufs, textures, scratch);
 
     reset_clicked
 }
@@ -71,9 +72,9 @@ pub fn render_loudness_view(
 fn paint_compact_r128_strip(ui: &mut Ui, items: &[(&str, String, Color32)]) {
     let total_w = (ui.available_width() - 78.0).clamp(260.0, 560.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 22.0), Sense::hover());
-    let painter = ui.painter_at(rect);
+    let painter = ui.painter();
     painter.rect(
-        rect,
+        rect.shrink(0.5),
         Rounding::same(RADIUS_SM),
         SURFACE_0,
         Stroke::new(1.0_f32, EDGE_LINE),
@@ -115,10 +116,12 @@ fn paint_loudness_history(
     painter: &Painter,
     rect: Rect,
     snapshot: &TelemetrySnapshot,
+    target_lufs: f32,
     textures: &DotMatrixTextures,
     scratch: &mut UiScratchBuffers,
 ) {
     paint_hardware_well(painter, rect, RADIUS_MD);
+    let well_clipped = painter.with_clip_rect(rect.shrink(1.5));
     let plot = Rect::from_min_max(
         Pos2::new(rect.left() + 34.0, rect.top() + 8.0),
         Pos2::new(rect.right() - 10.0, rect.bottom() - 8.0),
@@ -127,43 +130,51 @@ fn paint_loudness_history(
         return;
     }
 
-    textures.paint_backdrop(painter, plot);
+    textures.paint_backdrop(&well_clipped, plot);
 
     let targets = [
         (-14.0_f32, "-14", SIGNAL_AMBER),
+        (-16.0_f32, "-16", SIGNAL_TEAL),
         (-23.0_f32, "-23", SIGNAL_OK),
         (-36.0_f32, "-36", GRID_LINE),
     ];
     for (db, label, color) in targets {
+        let is_selected = (db - target_lufs).abs() < 0.6;
+        if (db - (-16.0)).abs() < 0.1 && !is_selected {
+            continue;
+        }
         let y = lufs_to_y(db, plot).round();
-        let stroke_col = if db > -30.0 {
-            with_alpha(color, 84)
+        let stroke_col = if is_selected {
+            with_alpha(color, 165)
+        } else if db > -30.0 {
+            with_alpha(color, 72)
         } else {
             GRID_LINE
         };
         paint_dashed_segment(
-            painter,
+            &well_clipped,
             Pos2::new(plot.left(), y),
             Pos2::new(plot.right(), y),
-            2.0,
-            4.0,
-            Stroke::new(1.0_f32, stroke_col),
+            if is_selected { 4.0 } else { 2.0 },
+            if is_selected { 3.0 } else { 4.0 },
+            Stroke::new(if is_selected { 1.2_f32 } else { 1.0_f32 }, stroke_col),
         );
-        painter.text(
+        well_clipped.text(
             Pos2::new(plot.left() - 5.0, y),
             Align2::RIGHT_CENTER,
             label,
             FontId::monospace(9.0),
-            TEXT_FAINT,
+            if is_selected { color } else { TEXT_FAINT },
         );
     }
 
     fill_trace_points(&mut scratch.loudness_m, plot, &snapshot.loudness_history_m);
     fill_trace_points(&mut scratch.loudness_s, plot, &snapshot.loudness_history_s);
 
+    let plot_clipped = painter.with_clip_rect(plot);
     if scratch.loudness_m.len() >= 2 {
         paint_polyline_mesh(
-            painter,
+            &plot_clipped,
             &scratch.loudness_m,
             1.3_f32,
             with_alpha(SIGNAL_AMBER, 225),
@@ -171,7 +182,7 @@ fn paint_loudness_history(
     }
     if scratch.loudness_s.len() >= 2 {
         paint_polyline_mesh(
-            painter,
+            &plot_clipped,
             &scratch.loudness_s,
             1.8_f32,
             with_alpha(SIGNAL_TEAL, 235),
@@ -179,7 +190,7 @@ fn paint_loudness_history(
     }
 
     paint_label_plate(
-        painter,
+        &plot_clipped,
         Pos2::new(plot.right() - 6.0, plot.top() + 6.0),
         Align2::RIGHT_TOP,
         "S",
@@ -187,7 +198,7 @@ fn paint_loudness_history(
         SIGNAL_TEAL,
     );
     paint_label_plate(
-        painter,
+        &plot_clipped,
         Pos2::new(plot.right() - 24.0, plot.top() + 6.0),
         Align2::RIGHT_TOP,
         "M",

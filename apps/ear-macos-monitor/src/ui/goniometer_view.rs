@@ -1,25 +1,36 @@
-use egui::epaint::Mesh;
-use egui::{
-    Align, Align2, Color32, FontId, Layout, Painter, Pos2, Rect, RichText, Rounding, Sense, Shape,
-    Stroke, Ui, Vec2,
-};
+use std::f32::consts::FRAC_1_SQRT_2;
 
-use crate::metering::{GoniometerMode, TelemetrySnapshot, PHASE_BANDS};
+use egui::epaint::Mesh;
+use egui::{Align, Align2, Layout, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
+
+use crate::metering::{GoniometerMode, TelemetrySnapshot};
+use crate::parity_ballistics::{
+    interpolate_polar_rms_at_angle, is_in_phase_stereo_angle, polar_level_draw_length,
+    polar_level_draw_norm, polar_sample_display_radius, polar_sample_fill_alpha,
+};
+use crate::settings_store::GoniometerSettings;
+use crate::ui::corr_curve_view::render_corr_curve_view;
 use crate::ui::pixel_canvas::{
-    paint_dashed_segment, paint_label_plate, push_solid_quad, DotMatrixTextures,
+    paint_dashed_segment, paint_label_plate, push_solid_quad, DotMatrixTextures, UiScratchBuffers,
 };
 use crate::ui::pixel_theme::{
-    paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, FONT_BODY, FONT_MICRO,
-    GRID_LINE, GRID_MAJOR, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, RADIUS_SM, SIGNAL_AMBER,
-    SIGNAL_OK, SIGNAL_RED, TEXT_FAINT, TEXT_SECONDARY, ZERO_LINE,
+    paint_hardware_well, segmented_pill, segmented_track_frame, with_alpha, DOT_GRID_TINT,
+    FONT_BODY, FONT_MICRO, GRID_LINE, GRID_MAJOR, PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD,
+    SIGNAL_AMBER, SIGNAL_EMERALD, TEXT_FAINT, TEXT_SECONDARY, ZERO_LINE,
 };
+
+const SEMI_COLS: usize = 52;
+const SEMI_ROWS: usize = 26;
+const CIRCLE_DIM: usize = 46;
 
 pub fn render_goniometer_view(
     ui: &mut Ui,
     snapshot: &TelemetrySnapshot,
-    mode: &mut GoniometerMode,
+    settings: &mut GoniometerSettings,
     textures: &DotMatrixTextures,
-) {
+    scratch: &mut UiScratchBuffers,
+) -> bool {
+    let mut mode_changed = false;
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -31,15 +42,31 @@ pub fn render_goniometer_view(
                 segmented_track_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 1.0;
-                        if segmented_pill(ui, "Lissajous", *mode == GoniometerMode::Lissajous)
-                            .clicked()
+                        if segmented_pill(
+                            ui,
+                            "Lissajous",
+                            settings.mode == GoniometerMode::Lissajous,
+                        )
+                        .clicked()
                         {
-                            *mode = GoniometerMode::Lissajous;
+                            settings.mode = GoniometerMode::Lissajous;
+                            mode_changed = true;
                         }
-                        if segmented_pill(ui, "Polar", *mode == GoniometerMode::PolarSample)
+                        if segmented_pill(ui, "Level", settings.mode == GoniometerMode::PolarLevel)
                             .clicked()
                         {
-                            *mode = GoniometerMode::PolarSample;
+                            settings.mode = GoniometerMode::PolarLevel;
+                            mode_changed = true;
+                        }
+                        if segmented_pill(
+                            ui,
+                            "Sample",
+                            settings.mode == GoniometerMode::PolarSample,
+                        )
+                        .clicked()
+                        {
+                            settings.mode = GoniometerMode::PolarSample;
+                            mode_changed = true;
                         }
                     });
                 });
@@ -48,169 +75,281 @@ pub fn render_goniometer_view(
 
         ui.add_space(5.0);
         let avail = ui.available_size();
-        let scope_h = (avail.y * 0.62).max(150.0);
+        let scope_h = (avail.y * 0.56).max(142.0);
         let (scope_rect, _) =
             ui.allocate_exact_size(Vec2::new(avail.x.max(180.0), scope_h), Sense::hover());
-        paint_goniometer_scope(
-            &ui.painter_at(scope_rect),
-            scope_rect,
+        paint_goniometer_scope(ui.painter(), scope_rect, snapshot, settings);
+
+        ui.add_space(6.0);
+        let corr_h = ui.available_height().max(92.0);
+        render_corr_curve_view(
+            ui,
             snapshot,
-            *mode,
             textures,
+            scratch,
+            Vec2::new(avail.x.max(180.0), corr_h),
         );
-
-        ui.add_space(6.0);
-        paint_broadband_corr_bar(ui, snapshot.broadband_correlation);
-
-        ui.add_space(6.0);
-        let band_h = ui.available_height().max(54.0);
-        let (band_rect, _) =
-            ui.allocate_exact_size(Vec2::new(avail.x.max(180.0), band_h), Sense::hover());
-        paint_phase_band_spectrum(&ui.painter_at(band_rect), band_rect, snapshot, textures);
     });
+    mode_changed
 }
 
 fn paint_goniometer_scope(
     painter: &Painter,
     rect: Rect,
     snapshot: &TelemetrySnapshot,
-    mode: GoniometerMode,
-    textures: &DotMatrixTextures,
+    settings: &GoniometerSettings,
 ) {
     paint_hardware_well(painter, rect, RADIUS_MD);
-    textures.paint_backdrop(painter, rect.shrink(6.0));
+    let inner = rect.shrink(2.0);
+    let clipped = painter.with_clip_rect(inner);
 
-    match mode {
-        GoniometerMode::PolarSample => paint_polar_dome(painter, rect, snapshot),
-        GoniometerMode::Lissajous => paint_lissajous_circle(painter, rect, snapshot),
+    match settings.mode {
+        GoniometerMode::PolarSample => paint_polar_dome(&clipped, inner, snapshot, settings),
+        GoniometerMode::PolarLevel => paint_polar_level_scope(&clipped, inner, snapshot),
+        GoniometerMode::Lissajous => paint_lissajous_scope(&clipped, inner, snapshot),
     }
 }
 
-fn paint_polar_dome(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot) {
-    let pad = 18.0_f32;
+fn semicircle_layout(rect: Rect) -> (f32, f32, f32) {
+    let pad_x = 18.0_f32;
+    let pad_top = 18.0_f32;
+    let pad_bot = 20.0_f32;
     let cx = rect.center().x;
-    let radius = ((rect.width() * 0.5 - pad).min(rect.height() - pad * 2.0)).max(36.0) * 0.92;
-    let cy = (rect.center().y + radius * 0.48).min(rect.bottom() - 22.0);
-    let center = Pos2::new(cx, cy);
+    let radius = ((rect.width() * 0.5 - pad_x).min(rect.height() - pad_top - pad_bot)).max(36.0);
+    let cy = rect.top() + pad_top + radius + ((rect.height() - pad_top - pad_bot - radius) * 0.5);
+    (cx, cy, radius)
+}
 
-    for frac in [0.25_f32, 0.5, 0.75, 1.0] {
-        paint_upper_arc(
-            painter,
-            center,
-            radius * frac,
-            Stroke::new(1.0_f32, GRID_LINE),
-        );
-    }
+fn paint_polar_dome(
+    painter: &Painter,
+    rect: Rect,
+    snapshot: &TelemetrySnapshot,
+    settings: &GoniometerSettings,
+) {
+    let (cx, cy, radius) = semicircle_layout(rect);
+    let step_px = (2.0 * radius) / (SEMI_COLS as f32);
+    let cell_px = (step_px * 0.72).clamp(1.8, 5.0);
+    let inset_norm = 1.0 - (cell_px * 0.65 / radius.max(1.0)).min(0.12);
 
-    let diag = radius * std::f32::consts::FRAC_1_SQRT_2;
-    paint_dashed_segment(
-        painter,
-        center,
-        Pos2::new(cx - diag, cy - diag),
-        3.0,
-        4.0,
-        Stroke::new(1.0_f32, GRID_MAJOR),
-    );
-    paint_dashed_segment(
-        painter,
-        center,
-        Pos2::new(cx + diag, cy - diag),
-        3.0,
-        4.0,
-        Stroke::new(1.0_f32, GRID_MAJOR),
-    );
-    paint_dashed_segment(
-        painter,
-        center,
-        Pos2::new(cx, cy - radius),
-        2.0,
-        4.0,
-        Stroke::new(1.0_f32, GRID_LINE),
-    );
-    painter.line_segment(
-        [Pos2::new(cx - radius, cy), Pos2::new(cx + radius, cy)],
-        Stroke::new(1.0_f32, ZERO_LINE),
-    );
-
+    let mut grid = [0.0_f32; SEMI_COLS * SEMI_ROWS];
     let pts = &snapshot.goniometer_points;
     let total = pts.len().max(1) as f32;
-    let mut dot_mesh = Mesh::default();
-    dot_mesh.vertices.reserve(pts.len() * 2);
-    dot_mesh.indices.reserve(pts.len() * 3);
-    for (idx, &(l, r)) in pts.iter().enumerate().step_by(2) {
+    for (idx, &(l, r)) in pts.iter().enumerate() {
         let side = r - l;
         let mid = l + r;
         let hypot = (side * side + mid * mid).sqrt();
         if hypot < 1.4e-4 {
             continue;
         }
-        let mag = (hypot * 0.5).clamp(0.0, 1.0);
-        let disp_r = mag.powf(0.6) * radius;
+        let mag = (l.hypot(r) * FRAC_1_SQRT_2).clamp(0.0, 1.0);
+        let disp_r = polar_sample_display_radius(mag, settings.radial_gamma) * inset_norm;
         let inv_h = 1.0 / hypot;
-        let px = cx + (side * inv_h) * disp_r;
-        let py = cy - (mid.abs() * inv_h) * disp_r;
-        let age = (idx as f32) / total;
-        let alpha = (34.0 + age * 205.0) as u8;
-        let in_phase = (l * r) >= -1e-4;
-        let base = if in_phase {
-            PHOSPHOR_BRIGHT
-        } else {
-            SIGNAL_RED
-        };
-        let cell = Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(2.8));
-        push_solid_quad(&mut dot_mesh, cell, with_alpha(base, alpha));
-    }
-    if !dot_mesh.indices.is_empty() {
-        painter.add(Shape::mesh(dot_mesh));
+        let ux = (side * inv_h) * disp_r;
+        let uy = (mid.abs() * inv_h) * disp_r;
+        let col = (((ux + 1.0) * 0.5 * (SEMI_COLS as f32)).floor() as usize).min(SEMI_COLS - 1);
+        let row = (((1.0 - uy) * (SEMI_ROWS as f32)).floor() as usize).min(SEMI_ROWS - 1);
+        let age = 0.25 + 0.75 * ((idx as f32) / total);
+        let cell_idx = row * SEMI_COLS + col;
+        grid[cell_idx] = (grid[cell_idx] + 0.42 * age).min(1.0);
     }
 
-    paint_label_plate(
-        painter,
-        Pos2::new(cx, cy - radius - 8.0),
-        Align2::CENTER_CENTER,
-        "M",
-        FONT_MICRO,
-        TEXT_SECONDARY,
+    let bright_scale = polar_sample_fill_alpha(0.86, settings.fill_brightness_pct);
+    let dome_clip = Rect::from_min_max(
+        Pos2::new(cx - radius, cy - radius),
+        Pos2::new(cx + radius, cy),
     );
-    paint_label_plate(
-        painter,
-        Pos2::new(cx - diag - 10.0, cy - diag - 4.0),
-        Align2::CENTER_CENTER,
-        "L",
-        FONT_MICRO,
-        TEXT_SECONDARY,
-    );
-    paint_label_plate(
-        painter,
-        Pos2::new(cx + diag + 10.0, cy - diag - 4.0),
-        Align2::CENTER_CENTER,
-        "R",
-        FONT_MICRO,
-        TEXT_SECONDARY,
-    );
-    paint_label_plate(
-        painter,
-        Pos2::new(cx - radius + 2.0, cy + 10.0),
-        Align2::LEFT_CENTER,
-        "-OOP",
-        9.0,
-        TEXT_FAINT,
-    );
-    paint_label_plate(
-        painter,
-        Pos2::new(cx + radius - 2.0, cy + 10.0),
-        Align2::RIGHT_CENTER,
-        "+OOP",
-        9.0,
-        TEXT_FAINT,
-    );
+    let dome_painter = painter.with_clip_rect(dome_clip);
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve(SEMI_COLS * SEMI_ROWS * 3);
+    mesh.indices.reserve(SEMI_COLS * SEMI_ROWS * 4);
+    let bg_sz = (cell_px * 0.64).max(1.4);
+
+    for row in 0..SEMI_ROWS {
+        let uy = 1.0 - ((row as f32) + 0.5) / (SEMI_ROWS as f32);
+        let py = cy - uy * radius;
+        for col in 0..SEMI_COLS {
+            let ux = (((col as f32) + 0.5) / (SEMI_COLS as f32)) * 2.0 - 1.0;
+            let r_sq = ux * ux + uy * uy;
+            if r_sq > inset_norm * inset_norm {
+                continue;
+            }
+            let px = cx + ux * radius;
+            let e = grid[row * SEMI_COLS + col];
+            if e < 0.04 {
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(bg_sz)),
+                    DOT_GRID_TINT,
+                );
+            } else {
+                let theta = uy.atan2(ux);
+                let in_phase = is_in_phase_stereo_angle(theta);
+                let alpha =
+                    (((0.24 + 0.72 * e.powf(0.75)) * bright_scale).clamp(0.1, 0.96) * 255.0) as u8;
+                let base = if in_phase {
+                    if e > 0.6 {
+                        PHOSPHOR_BRIGHT
+                    } else {
+                        SIGNAL_EMERALD
+                    }
+                } else {
+                    SIGNAL_AMBER
+                };
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(cell_px)),
+                    with_alpha(base, alpha),
+                );
+            }
+        }
+    }
+    if !mesh.indices.is_empty() {
+        dome_painter.add(Shape::mesh(mesh));
+    }
+    paint_semicircle_grid_and_labels(painter, cx, cy, radius);
 }
 
-fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot) {
-    let center = rect.center();
-    let radius = (rect.width().min(rect.height()) * 0.41).max(28.0);
-    let diag = radius * std::f32::consts::FRAC_1_SQRT_2;
+fn paint_polar_level_scope(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot) {
+    let (cx, cy, radius) = semicircle_layout(rect);
+    let step_px = (2.0 * radius) / (SEMI_COLS as f32);
+    let cell_px = (step_px * 0.72).clamp(1.8, 5.0);
+    let inset_norm = 1.0 - (cell_px * 0.65 / radius.max(1.0)).min(0.12);
+    let norm = polar_level_draw_norm(snapshot.polar_level_display_scale);
 
+    let dome_clip = Rect::from_min_max(
+        Pos2::new(cx - radius, cy - radius),
+        Pos2::new(cx + radius, cy),
+    );
+    let dome_painter = painter.with_clip_rect(dome_clip);
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve(SEMI_COLS * SEMI_ROWS * 3);
+    mesh.indices.reserve(SEMI_COLS * SEMI_ROWS * 4);
+    let bg_sz = (cell_px * 0.64).max(1.4);
+
+    for row in 0..SEMI_ROWS {
+        let uy = 1.0 - ((row as f32) + 0.5) / (SEMI_ROWS as f32);
+        let py = cy - uy * radius;
+        for col in 0..SEMI_COLS {
+            let ux = (((col as f32) + 0.5) / (SEMI_COLS as f32)) * 2.0 - 1.0;
+            let r_sq = ux * ux + uy * uy;
+            if r_sq > inset_norm * inset_norm {
+                continue;
+            }
+            let px = cx + ux * radius;
+            let r_norm = r_sq.sqrt() / inset_norm.max(0.1);
+            let theta = uy.atan2(ux);
+            let rms_val = interpolate_polar_rms_at_angle(&snapshot.polar_level_rms, theta);
+            let env_norm = if norm > 0.0 {
+                polar_level_draw_length(rms_val, norm)
+            } else {
+                0.0
+            };
+            if env_norm > 0.02 && r_norm <= env_norm {
+                let is_crest = (env_norm - r_norm) < 0.09;
+                let radial_ratio = (r_norm / env_norm.max(0.05)).clamp(0.0, 1.0);
+                let alpha = if is_crest {
+                    236
+                } else {
+                    ((0.24 + 0.52 * radial_ratio) * 255.0) as u8
+                };
+                let base = if is_crest {
+                    PHOSPHOR_BRIGHT
+                } else {
+                    SIGNAL_EMERALD
+                };
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(cell_px)),
+                    with_alpha(base, alpha),
+                );
+            } else {
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(bg_sz)),
+                    DOT_GRID_TINT,
+                );
+            }
+        }
+    }
+    if !mesh.indices.is_empty() {
+        dome_painter.add(Shape::mesh(mesh));
+    }
+    paint_semicircle_grid_and_labels(painter, cx, cy, radius);
+}
+
+fn paint_lissajous_scope(painter: &Painter, rect: Rect, snapshot: &TelemetrySnapshot) {
+    let center = rect.center();
+    let radius = (rect.width().min(rect.height()) * 0.42).max(30.0);
+    let step_px = (2.0 * radius) / (CIRCLE_DIM as f32);
+    let cell_px = (step_px * 0.72).clamp(1.8, 4.8);
+    let inset_norm = 1.0 - (cell_px * 0.65 / radius.max(1.0)).min(0.12);
+
+    let mut grid = [0.0_f32; CIRCLE_DIM * CIRCLE_DIM];
+    let pts = &snapshot.goniometer_points;
+    let total = pts.len().max(1) as f32;
+    for (idx, &(l, r)) in pts.iter().enumerate() {
+        let s = (r - l) * FRAC_1_SQRT_2;
+        let m = (l + r) * FRAC_1_SQRT_2;
+        let mag = s.hypot(m);
+        let scale = if mag > inset_norm {
+            inset_norm / mag
+        } else {
+            1.0
+        };
+        let ux = s * scale;
+        let uy = m * scale;
+        let col = (((ux + 1.0) * 0.5 * (CIRCLE_DIM as f32)).floor() as usize).min(CIRCLE_DIM - 1);
+        let row = (((1.0 - uy) * 0.5 * (CIRCLE_DIM as f32)).floor() as usize).min(CIRCLE_DIM - 1);
+        let age = 0.25 + 0.75 * ((idx as f32) / total);
+        let idx_c = row * CIRCLE_DIM + col;
+        if age > grid[idx_c] {
+            grid[idx_c] = age;
+        }
+    }
+
+    let circle_clip = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+    let c_painter = painter.with_clip_rect(circle_clip);
+    let mut mesh = Mesh::default();
+    mesh.vertices.reserve(CIRCLE_DIM * CIRCLE_DIM * 3);
+    mesh.indices.reserve(CIRCLE_DIM * CIRCLE_DIM * 4);
+    let bg_sz = (cell_px * 0.64).max(1.4);
+
+    for row in 0..CIRCLE_DIM {
+        let uy = 1.0 - (((row as f32) + 0.5) / (CIRCLE_DIM as f32)) * 2.0;
+        let py = center.y - uy * radius;
+        for col in 0..CIRCLE_DIM {
+            let ux = (((col as f32) + 0.5) / (CIRCLE_DIM as f32)) * 2.0 - 1.0;
+            if ux * ux + uy * uy > inset_norm * inset_norm {
+                continue;
+            }
+            let px = center.x + ux * radius;
+            let a = grid[row * CIRCLE_DIM + col];
+            if a < 0.04 {
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(bg_sz)),
+                    DOT_GRID_TINT,
+                );
+            } else {
+                let alpha = ((0.24 + a * 0.72).clamp(0.1, 0.96) * 255.0) as u8;
+                let base = if a > 0.55 {
+                    PHOSPHOR_BRIGHT
+                } else {
+                    PHOSPHOR_ACCENT
+                };
+                push_solid_quad(
+                    &mut mesh,
+                    Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(cell_px)),
+                    with_alpha(base, alpha),
+                );
+            }
+        }
+    }
+    if !mesh.indices.is_empty() {
+        c_painter.add(Shape::mesh(mesh));
+    }
+
+    let diag = radius * FRAC_1_SQRT_2;
     for frac in [0.33_f32, 0.66, 1.0] {
         painter.circle_stroke(center, radius * frac, Stroke::new(1.0_f32, GRID_LINE));
     }
@@ -244,26 +383,6 @@ fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySna
         4.0,
         Stroke::new(1.0_f32, GRID_MAJOR),
     );
-
-    let pts = &snapshot.goniometer_points;
-    let total = pts.len().max(1) as f32;
-    let mut dot_mesh = Mesh::default();
-    dot_mesh.vertices.reserve(pts.len() * 2);
-    dot_mesh.indices.reserve(pts.len() * 3);
-    for (idx, &(l, r)) in pts.iter().enumerate().step_by(2) {
-        let side = (r - l) * std::f32::consts::FRAC_1_SQRT_2;
-        let mid = (l + r) * std::f32::consts::FRAC_1_SQRT_2;
-        let px = center.x + side.clamp(-1.0, 1.0) * radius;
-        let py = center.y - mid.clamp(-1.0, 1.0) * radius;
-        let age = (idx as f32) / total;
-        let alpha = (34.0 + age * 205.0) as u8;
-        let cell = Rect::from_center_size(Pos2::new(px.round(), py.round()), Vec2::splat(2.6));
-        push_solid_quad(&mut dot_mesh, cell, with_alpha(PHOSPHOR_BRIGHT, alpha));
-    }
-    if !dot_mesh.indices.is_empty() {
-        painter.add(Shape::mesh(dot_mesh));
-    }
-
     paint_label_plate(
         painter,
         Pos2::new(center.x, center.y - radius - 9.0),
@@ -306,8 +425,89 @@ fn paint_lissajous_circle(painter: &Painter, rect: Rect, snapshot: &TelemetrySna
     );
 }
 
+fn paint_semicircle_grid_and_labels(painter: &Painter, cx: f32, cy: f32, radius: f32) {
+    let center = Pos2::new(cx, cy);
+    for frac in [0.25_f32, 0.5, 0.75, 1.0] {
+        paint_upper_arc(
+            painter,
+            center,
+            radius * frac,
+            Stroke::new(1.0_f32, GRID_LINE),
+        );
+    }
+    let diag = radius * FRAC_1_SQRT_2;
+    paint_dashed_segment(
+        painter,
+        center,
+        Pos2::new(cx - diag, cy - diag),
+        3.0,
+        4.0,
+        Stroke::new(1.0_f32, GRID_MAJOR),
+    );
+    paint_dashed_segment(
+        painter,
+        center,
+        Pos2::new(cx + diag, cy - diag),
+        3.0,
+        4.0,
+        Stroke::new(1.0_f32, GRID_MAJOR),
+    );
+    paint_dashed_segment(
+        painter,
+        center,
+        Pos2::new(cx, cy - radius),
+        2.0,
+        4.0,
+        Stroke::new(1.0_f32, GRID_LINE),
+    );
+    painter.line_segment(
+        [Pos2::new(cx - radius, cy), Pos2::new(cx + radius, cy)],
+        Stroke::new(1.0_f32, ZERO_LINE),
+    );
+    paint_label_plate(
+        painter,
+        Pos2::new(cx, cy - radius - 8.0),
+        Align2::CENTER_CENTER,
+        "M",
+        FONT_MICRO,
+        TEXT_SECONDARY,
+    );
+    paint_label_plate(
+        painter,
+        Pos2::new(cx - diag - 10.0, cy - diag - 4.0),
+        Align2::CENTER_CENTER,
+        "L",
+        FONT_MICRO,
+        TEXT_SECONDARY,
+    );
+    paint_label_plate(
+        painter,
+        Pos2::new(cx + diag + 10.0, cy - diag - 4.0),
+        Align2::CENTER_CENTER,
+        "R",
+        FONT_MICRO,
+        TEXT_SECONDARY,
+    );
+    paint_label_plate(
+        painter,
+        Pos2::new(cx - radius + 2.0, cy + 10.0),
+        Align2::LEFT_CENTER,
+        "-OOP",
+        9.0,
+        TEXT_FAINT,
+    );
+    paint_label_plate(
+        painter,
+        Pos2::new(cx + radius - 2.0, cy + 10.0),
+        Align2::RIGHT_CENTER,
+        "+OOP",
+        9.0,
+        TEXT_FAINT,
+    );
+}
+
 fn paint_upper_arc(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) {
-    let steps = 40_usize;
+    let steps = 44_usize;
     let mut pts = Vec::with_capacity(steps + 1);
     for step in 0..=steps {
         let angle = std::f32::consts::PI * (1.0 + (step as f32) / (steps as f32));
@@ -317,111 +517,4 @@ fn paint_upper_arc(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke)
         ));
     }
     painter.add(Shape::line(pts, stroke));
-}
-
-fn paint_broadband_corr_bar(ui: &mut Ui, corr: f32) {
-    let avail_w = ui.available_width().max(140.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, 20.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    paint_hardware_well(&painter, rect, RADIUS_SM);
-
-    let mid_x = rect.center().x;
-    let norm = corr.clamp(-1.0, 1.0);
-    let half_w = (rect.width() * 0.5 - 24.0).max(20.0);
-    let cells = 18_usize;
-    let pitch = half_w / (cells as f32);
-    let active_cells = (norm.abs() * (cells as f32)).round() as usize;
-    let color = corr_color(norm);
-
-    for step in 0..active_cells {
-        let offset = (step as f32 + 0.5) * pitch;
-        let cx = if norm >= 0.0 {
-            mid_x + offset
-        } else {
-            mid_x - offset
-        };
-        let cell = Rect::from_center_size(
-            Pos2::new(cx, rect.center().y),
-            Vec2::new((pitch - 1.5).max(2.0), rect.height() - 8.0),
-        );
-        painter.rect_filled(cell, Rounding::same(1.0), with_alpha(color, 210));
-    }
-
-    painter.line_segment(
-        [
-            Pos2::new(mid_x, rect.top() + 2.0),
-            Pos2::new(mid_x, rect.bottom() - 2.0),
-        ],
-        Stroke::new(1.0_f32, ZERO_LINE),
-    );
-    painter.text(
-        Pos2::new(rect.left() + 6.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        "-1",
-        FontId::monospace(9.0),
-        TEXT_FAINT,
-    );
-    painter.text(
-        Pos2::new(rect.right() - 6.0, rect.center().y),
-        Align2::RIGHT_CENTER,
-        "+1",
-        FontId::monospace(9.0),
-        TEXT_FAINT,
-    );
-    paint_label_plate(
-        &painter,
-        rect.center(),
-        Align2::CENTER_CENTER,
-        &format!("CORR {norm:+.2}"),
-        FONT_MICRO,
-        PHOSPHOR_BRIGHT,
-    );
-}
-
-fn paint_phase_band_spectrum(
-    painter: &Painter,
-    rect: Rect,
-    snapshot: &TelemetrySnapshot,
-    textures: &DotMatrixTextures,
-) {
-    paint_hardware_well(painter, rect, RADIUS_MD);
-    textures.paint_backdrop(painter, rect.shrink(4.0));
-
-    let mid_y = rect.center().y;
-    painter.line_segment(
-        [
-            Pos2::new(rect.left() + 6.0, mid_y),
-            Pos2::new(rect.right() - 6.0, mid_y),
-        ],
-        Stroke::new(1.0_f32, ZERO_LINE),
-    );
-
-    let inner_w = (rect.width() - 12.0).max(24.0);
-    let step = inner_w / (PHASE_BANDS as f32);
-    let half_h = (rect.height() * 0.42).max(8.0);
-
-    for (idx, &raw_corr) in snapshot.phase_band_corr.iter().enumerate() {
-        let corr = raw_corr.clamp(-1.0, 1.0);
-        let x0 = rect.left() + 6.0 + (idx as f32) * step + 1.0;
-        let x1 = (x0 + step - 2.0).max(x0 + 1.5);
-        let y_end = mid_y - corr * half_h;
-        let bar = Rect::from_min_max(
-            Pos2::new(x0, mid_y.min(y_end)),
-            Pos2::new(x1, mid_y.max(y_end)),
-        );
-        let col = corr_color(corr);
-        painter.rect_filled(bar, Rounding::same(1.0), with_alpha(col, 200));
-    }
-
-    let _ = PHOSPHOR_ACCENT;
-}
-
-fn corr_color(corr: f32) -> Color32 {
-    if corr >= 0.25 {
-        SIGNAL_OK
-    } else if corr >= -0.15 {
-        SIGNAL_AMBER
-    } else {
-        SIGNAL_RED
-    }
 }

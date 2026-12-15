@@ -71,8 +71,9 @@ pub fn render_level_meter(
         if response.clicked() {
             clear_clicked = true;
         }
-        let painter = ui.painter_at(rect);
-        paint_hardware_well(&painter, rect, RADIUS_MD);
+        let painter = ui.painter();
+        paint_hardware_well(painter, rect, RADIUS_MD);
+        let well_clipped = painter.with_clip_rect(rect.shrink(1.5));
 
         let pad = 8.0_f32;
         let clip_h = 12.0_f32;
@@ -93,7 +94,7 @@ pub fn render_level_meter(
             );
             let bar_rect =
                 Rect::from_min_max(Pos2::new(x0, bar_top), Pos2::new(x0 + single_w, bar_bottom));
-            paint_channel_column(&painter, bar_rect, clip_rect, reading, textures);
+            paint_channel_column(&well_clipped, bar_rect, clip_rect, reading, textures);
         }
 
         for (tick_db, tick_text) in SCALE_TICKS {
@@ -103,7 +104,7 @@ pub fn render_level_meter(
             } else {
                 with_alpha(SURFACE_0, 185)
             };
-            painter.line_segment(
+            well_clipped.line_segment(
                 [Pos2::new(bars_left, y), Pos2::new(bars_left + bars_w, y)],
                 Stroke::new(1.0_f32, groove_col),
             );
@@ -112,7 +113,7 @@ pub fn render_level_meter(
             } else {
                 TEXT_FAINT
             };
-            painter.text(
+            well_clipped.text(
                 Pos2::new(rect.right() - 5.0, y),
                 Align2::RIGHT_CENTER,
                 tick_text,
@@ -146,27 +147,36 @@ fn paint_channel_column(
         EDGE_LINE
     };
     painter.rect(
-        clip_rect,
-        Rounding::same(RADIUS_SM - 1.0),
+        clip_rect.shrink(0.5),
+        Rounding::same(RADIUS_SM - 1.5),
         clip_fill,
         Stroke::new(1.0_f32, clip_stroke),
     );
 
     painter.rect(
-        bar_rect,
+        bar_rect.shrink(0.5),
         Rounding::same(3.0),
         SURFACE_0,
         Stroke::new(1.0_f32, EDGE_LINE),
     );
-    let inner = bar_rect.shrink(1.5);
+    let inner = bar_rect.shrink(2.0);
     if inner.width() <= 2.0 || inner.height() <= 6.0 {
         return;
     }
 
-    textures.paint_hatch(painter, inner, with_alpha(PHOSPHOR_ACCENT, 22));
+    let inner_clipped = painter.with_clip_rect(inner);
+    textures.paint_hatch(&inner_clipped, inner, with_alpha(PHOSPHOR_ACCENT, 22));
 
-    let pitch = 4.5_f32;
     let cell_h = 3.0_f32;
+    let gap_y = 1.5_f32;
+    let rows = ((inner.height() + gap_y) / (cell_h + gap_y))
+        .floor()
+        .max(1.0) as usize;
+    let step_y = if rows > 1 {
+        (inner.height() - cell_h) / ((rows - 1) as f32)
+    } else {
+        cell_h
+    };
     let peak_y = db_to_y(reading.peak_db, inner.top(), inner.height());
     let rms_y = db_to_y(reading.rms_db, inner.top(), inner.height());
 
@@ -176,11 +186,10 @@ fn paint_channel_column(
     let right_x0 = inner.left() + half_w + col_gap;
 
     let mut led_mesh = Mesh::default();
-    let est_rows = ((inner.height() / pitch).ceil() as usize).max(1);
-    led_mesh.vertices.reserve(est_rows * 8);
-    led_mesh.indices.reserve(est_rows * 12);
-    let mut y = inner.bottom() - cell_h;
-    while y >= inner.top() {
+    led_mesh.vertices.reserve(rows * 8);
+    led_mesh.indices.reserve(rows * 12);
+    for row in 0..rows {
+        let y = inner.bottom() - cell_h - (row as f32) * step_y;
         let row_center_y = y + cell_h * 0.5;
         let row_db = y_to_db(row_center_y, inner.top(), inner.height());
         let base_col = band_led_color(row_db);
@@ -193,15 +202,14 @@ fn paint_channel_column(
             push_solid_quad(&mut led_mesh, r_left, col);
             push_solid_quad(&mut led_mesh, r_right, col);
         }
-        y -= pitch;
     }
     if !led_mesh.indices.is_empty() {
-        painter.add(Shape::mesh(led_mesh));
+        inner_clipped.add(Shape::mesh(led_mesh));
     }
 
     if reading.peak_db > MIN_DB + 0.5 {
         let cap_y = peak_y.clamp(inner.top(), inner.bottom() - 2.0);
-        painter.rect_filled(
+        inner_clipped.rect_filled(
             Rect::from_min_max(
                 Pos2::new(inner.left(), cap_y),
                 Pos2::new(inner.right(), cap_y + 2.0),
@@ -212,13 +220,14 @@ fn paint_channel_column(
     }
 
     if reading.peak_hold_db > MIN_DB + 0.5 {
-        let hold_y = db_to_y(reading.peak_hold_db, inner.top(), inner.height());
+        let hold_y = db_to_y(reading.peak_hold_db, inner.top(), inner.height())
+            .clamp(inner.top() + 0.8, inner.bottom() - 0.8);
         let hold_col = if reading.peak_hold_db >= 0.0 {
             SIGNAL_RED
         } else {
             PHOSPHOR_BRIGHT
         };
-        painter.line_segment(
+        inner_clipped.line_segment(
             [
                 Pos2::new(inner.left(), hold_y),
                 Pos2::new(inner.right(), hold_y),
@@ -231,9 +240,9 @@ fn paint_channel_column(
 fn paint_meter_footer(ui: &mut Ui, meters: &[ChannelMeterReading; 2], labels: [&str; 2]) {
     let w = ui.available_width().max(104.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-    let painter = ui.painter_at(rect);
+    let painter = ui.painter();
     painter.rect(
-        rect,
+        rect.shrink(0.5),
         Rounding::same(RADIUS_SM),
         SURFACE_0,
         Stroke::new(1.0_f32, EDGE_LINE),

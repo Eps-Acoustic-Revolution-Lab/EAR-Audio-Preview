@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ear_macos_monitor::cli::{run_bench_rt, run_list_devices, run_self_test};
-use ear_macos_monitor::ui::launch_gui;
+use ear_macos_monitor::ui::{launch_gui, run_bench_ui_60hz};
 
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -18,6 +18,7 @@ fn print_usage() {
          ear-macos-monitor --list-devices   Print CoreAudio input/output devices as JSON\n  \
          ear-macos-monitor --self-test      Run deterministic DSP/metering/codec/soak self-test\n  \
          ear-macos-monitor --bench-rt       Benchmark multi-rate RT callback latency\n  \
+         ear-macos-monitor --bench-ui-60hz  Benchmark 60Hz cockpit UI update + tessellation latency\n  \
          ear-macos-monitor --version, -V    Show version\n  \
          ear-macos-monitor --help, -h       Show this help message"
     );
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
             "--list-devices" => run_list_devices(),
             "--self-test" => run_self_test(),
             "--bench-rt" => run_bench_rt(),
+            "--bench-ui-60hz" => run_bench_ui_60hz(),
             "--version" | "-V" => {
                 println!("ear-macos-monitor {PKG_VERSION}");
                 Ok(())
