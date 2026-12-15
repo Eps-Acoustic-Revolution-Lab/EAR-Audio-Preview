@@ -1,3 +1,4 @@
+import * as childProcess from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -346,5 +347,44 @@ describe("RustEngineClient lifecycle and resilience", () => {
     expect(seq).not.toBeNull();
     expect(seq?.sampleRate).toBe(16000);
     expect(new Float32Array(seq?.f0Hz as ArrayBuffer)[0]).toBeCloseTo(440);
+  });
+
+  test("keeps event loop alive across await dispose() in a standalone Node process", () => {
+    const outDir = path.join(tempDir, "compiled-dispose-check");
+    const tscBin = path.resolve(process.cwd(), "node_modules", ".bin", "tsc");
+    const build = childProcess.spawnSync(
+      tscBin,
+      [
+        "--module",
+        "commonjs",
+        "--target",
+        "es2020",
+        "--esModuleInterop",
+        "--outDir",
+        outDir,
+        path.resolve(__dirname, "rustEngineClient.ts"),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(build.status).toBe(0);
+    const clientMod = path.join(outDir, "rustEngineClient.js");
+    const probeScript = [
+      `const { getDefaultRustEngineClient, disposeRustEngineClient, buildWireRecord } = require(${JSON.stringify(clientMod)});`,
+      "(async () => {",
+      "  await getDefaultRustEngineClient().request(buildWireRecord([['op', 'echo']]));",
+      "  await disposeRustEngineClient();",
+      "  console.log('AFTER_DISPOSE_SENTINEL');",
+      "})().catch((err) => { console.error(err); process.exit(1); });",
+    ].join("\n");
+    const probeEnv: NodeJS.ProcessEnv = { ...process.env };
+    probeEnv["EAR_ENGINE_BIN"] = mockBin;
+    probeEnv["EAR_ENGINE_DISABLE"] = "0";
+    const run = childProcess.spawnSync(process.execPath, ["-e", probeScript], {
+      env: probeEnv,
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("AFTER_DISPOSE_SENTINEL");
   });
 });

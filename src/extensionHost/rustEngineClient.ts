@@ -250,6 +250,7 @@ export class RustEngineClient {
       return;
     }
     this._disposing = true;
+    this.syncChildRefState();
     this.rejectAllPending(
       new RustEngineCancelledError("Rust engine client disposed"),
     );
@@ -521,7 +522,6 @@ export class RustEngineClient {
       exitPromise.then(() => false),
       new Promise<boolean>((resolve) => {
         timer = setTimeout(() => resolve(true), timeoutMs);
-        setHandleRefState(timer, false);
       }),
     ]);
     if (timer !== null) {
@@ -537,7 +537,6 @@ export class RustEngineClient {
             this.terminateChild(child, "SIGKILL");
             resolve();
           }, 100);
-          setHandleRefState(killTimer, false);
         }),
       ]);
       if (killTimer !== null) {
@@ -575,7 +574,7 @@ export class RustEngineClient {
     if (!child) {
       return;
     }
-    const active = this._pending.size > 0;
+    const active = this._pending.size > 0 || this._disposing;
     setHandleRefState(child, active);
     setHandleRefState(child.stdin, active);
     setHandleRefState(child.stdout, active);
