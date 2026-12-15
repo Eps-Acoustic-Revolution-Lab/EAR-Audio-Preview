@@ -17,7 +17,6 @@ pub mod polar_stage;
 pub mod preview_capture;
 pub mod settings_window;
 pub mod spectrum_view;
-pub mod theme;
 pub mod top_bar;
 
 pub use app::{launch_gui, EarMonitorApp};

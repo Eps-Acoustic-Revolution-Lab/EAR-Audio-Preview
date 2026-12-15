@@ -597,7 +597,6 @@ name = "ear-dsp"
 version = "0.1.0"
 dependencies = [
  "realfft",
- "rustfft",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

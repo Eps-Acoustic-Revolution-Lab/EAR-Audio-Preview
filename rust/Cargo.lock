@@ -130,7 +130,6 @@ name = "ear-dsp"
 version = "0.1.0"
 dependencies = [
  "realfft",
- "rustfft",
  "serde",
  "serde_json",
  "thiserror",
@@ -193,7 +192,6 @@ version = "0.1.0"
 dependencies = [
  "ear-analysis",
  "ear-core",
- "ear-dsp",
  "ear-export",
  "ear-protocol",
  "ear-stft",

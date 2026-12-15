@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 ear-analysis.workspace = true
 ear-core.workspace = true
-ear-dsp.workspace = true
 ear-export.workspace = true
 ear-protocol.workspace = true
 ear-stft.workspace = true
