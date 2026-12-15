@@ -119,7 +119,21 @@ export class AlignmentClient {
   }
 }
 
-/** Session-only shift; retain the original buffer for reset and never mutate its channels. */
+const alignmentYieldIntervalMs = 12;
+const alignmentChunkSamples = 262144;
+
+function negateChunk(
+  src: Float32Array,
+  dst: Float32Array,
+  from: number,
+  end: number,
+  destOffset: number,
+): void {
+  for (let i = from; i < end; i++) {
+    dst[destOffset + i] = -src[i];
+  }
+}
+
 export async function alignedBuffer(
   input: AudioBuffer,
   offsetSamples: number,
@@ -141,24 +155,27 @@ export async function alignedBuffer(
     numberOfChannels: input.numberOfChannels,
     sampleRate: input.sampleRate,
   });
-  const first = Math.max(0, offsetSamples),
-    destination = Math.max(0, -offsetSamples);
+  const first = Math.max(0, offsetSamples);
+  const destination = Math.max(0, -offsetSamples);
+  const destOffset = destination - first;
+  let lastYieldMs = performance.now();
   for (let ch = 0; ch < input.numberOfChannels; ch++) {
-    const data = input.getChannelData(ch),
-      out = result.getChannelData(ch);
-    for (let from = first; from < data.length; from += 262144) {
+    const data = input.getChannelData(ch);
+    const out = result.getChannelData(ch);
+    for (let from = first; from < data.length; from += alignmentChunkSamples) {
       if (cancelled()) {
         throw new Error("Alignment cancelled");
       }
-      const end = Math.min(data.length, from + 262144);
+      const end = Math.min(data.length, from + alignmentChunkSamples);
       if (polarity === 1) {
-        out.set(data.subarray(from, end), destination + from - first);
+        out.set(data.subarray(from, end), destOffset + from);
       } else {
-        for (let i = from; i < end; i++) {
-          out[destination + i - first] = -data[i];
-        }
+        negateChunk(data, out, from, end, destOffset);
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (performance.now() - lastYieldMs >= alignmentYieldIntervalMs) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        lastYieldMs = performance.now();
+      }
     }
   }
   return result;

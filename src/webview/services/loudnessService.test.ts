@@ -5,6 +5,7 @@ import LoudnessService, {
   LOUDNESS_ANALYSIS_INVALIDATED,
   type LoudnessAnalysisContext,
 } from "./loudnessService";
+import * as ebur128Loader from "../utils/ebur128Loader";
 import type {
   OfflineMonitorRender,
   OfflineMonitorRenderProvider,
@@ -229,6 +230,86 @@ describe("LoudnessService — FOA monitor option", () => {
     expect(tp.max).toBeCloseTo(20 * Math.log10(0.1), 4);
     expect(provider.calls).toHaveLength(0);
     svc.dispose();
+  });
+
+  test("truePeakWindow stereo avoids redundant third stereo WASM pass", async () => {
+    const sr = 48000;
+    const buf = makeBuffer(sr, 2, 0.01, (ch) => (ch === 0 ? 0.5 : 0.25));
+    const svc = new LoudnessService(buf);
+    await svc.ensureReady();
+    const monoSpy = jest.spyOn(ebur128Loader, "ebur128TruePeakMono");
+    const stereoSpy = jest.spyOn(ebur128Loader, "ebur128TruePeakStereo");
+    try {
+      const tp = svc.truePeakWindow(
+        buf.getChannelData(0),
+        buf.getChannelData(1),
+        sr,
+      );
+      expect(monoSpy).toHaveBeenCalledTimes(2);
+      expect(stereoSpy).not.toHaveBeenCalled();
+      expect(tp.l).toBeCloseTo(20 * Math.log10(0.5), 4);
+      expect(tp.r).toBeCloseTo(20 * Math.log10(0.25), 4);
+      expect(tp.max).toBeCloseTo(20 * Math.log10(0.5), 4);
+    } finally {
+      monoSpy.mockRestore();
+      stereoSpy.mockRestore();
+      svc.dispose();
+    }
+  });
+
+  test("analyzeFileProfile skips ebur128 when worklet provides finite true peak and falls back when NaN", async () => {
+    const sr = 48000;
+    const buf = makeBuffer(sr, 2, 0.01, (ch) => (ch === 0 ? 0.5 : 0.25));
+    const monoSpy = jest.spyOn(ebur128Loader, "ebur128TruePeakMono");
+    const stereoSpy = jest.spyOn(ebur128Loader, "ebur128TruePeakStereo");
+    const finiteSvc = new LoudnessService(buf, {
+      provider: providerOf({ status: "cancelled", revision: 1 }),
+      settings: settingsSource({ mode: "off" }),
+      runWorkletPass: async () => ({
+        timeSec: new Float32Array([0]),
+        momentaryLufs: new Float32Array([-18]),
+        shortTermLufs: new Float32Array([-18]),
+        truePeakDbTp: new Float32Array([-3]),
+        integratedLufs: -18,
+        loudnessRangeLu: 2,
+        maxTruePeakDbTp: -3,
+        plrLu: 15,
+      }),
+    });
+    const nanSvc = new LoudnessService(buf, {
+      provider: providerOf({ status: "cancelled", revision: 1 }),
+      settings: settingsSource({ mode: "off" }),
+      runWorkletPass: async () => ({
+        timeSec: new Float32Array([]),
+        momentaryLufs: new Float32Array([]),
+        shortTermLufs: new Float32Array([]),
+        truePeakDbTp: new Float32Array([]),
+        integratedLufs: -18,
+        loudnessRangeLu: NaN,
+        maxTruePeakDbTp: NaN,
+        plrLu: NaN,
+      }),
+    });
+    try {
+      const finiteProfile = await finiteSvc.analyzeFileProfile(0.1);
+      expect(finiteProfile.maxTruePeakDbTp).toBe(-3);
+      expect(monoSpy).not.toHaveBeenCalled();
+      expect(stereoSpy).not.toHaveBeenCalled();
+
+      const fallbackProfile = await nanSvc.analyzeFileProfile(0.1);
+      expect(monoSpy).not.toHaveBeenCalled();
+      expect(stereoSpy).toHaveBeenCalledTimes(1);
+      expect(fallbackProfile.maxTruePeakDbTp).toBeCloseTo(
+        20 * Math.log10(0.5),
+        4,
+      );
+      expect(fallbackProfile.plrLu).toBeCloseTo(20 * Math.log10(0.5) - -18, 4);
+    } finally {
+      monoSpy.mockRestore();
+      stereoSpy.mockRestore();
+      finiteSvc.dispose();
+      nanSvc.dispose();
+    }
   });
 
   test("stereo is labelled and lazy: no render until analysis is requested", async () => {

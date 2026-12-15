@@ -698,19 +698,15 @@ export default class WebView extends Component {
   private async activateUI(lease: LoadLease): Promise<boolean> {
     const decoder = await this._createDecoder(this._fileData, this._fileExt);
     if (!lease.isCurrent()) {
-      // The page this decoder was requested for is gone (RELOAD/close) or was
-      // superseded. Release the decoder without touching the current page:
-      // no DOM, no settings service, no second AudioContext.
       try {
         decoder.dispose();
       } catch {
-        // No page remains that could report this failure to the user.
+        return false;
       }
       return false;
     }
     const sourceBitDepth = decoder.bitDepth;
 
-    // Phase 1: show header info immediately (fast path)
     decoder.readAudioInfo();
     const infoTableComponent = new InfoTableComponent(
       this._metaFab?.audioMetaSelector ?? "#audioMeta",
@@ -724,8 +720,9 @@ export default class WebView extends Component {
       decoder.bitDepth,
     );
 
-    // decode audio data
-    decoder.decode();
+    if (decoder.samples.length === 0) {
+      decoder.decode();
+    }
 
     infoTableComponent.showAdditionalInfo(decoder.duration);
     this._disposables.push(infoTableComponent);
@@ -736,9 +733,9 @@ export default class WebView extends Component {
       decoder.length,
       decoder.sampleRate,
     );
+    const channels = decoder.samples;
     for (let ch = 0; ch < decoder.numChannels; ch++) {
-      const d = Float32Array.from(decoder.samples[ch]);
-      audioBuffer.copyToChannel(d, ch);
+      audioBuffer.copyToChannel(channels[ch], ch);
     }
 
     const playerSettingsService = this._register(

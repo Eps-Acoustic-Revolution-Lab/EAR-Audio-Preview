@@ -94,9 +94,13 @@ function primaryMeasurement(
   return snap.currentMeasurements[0];
 }
 
-function finiteMax(values: number[]): number {
-  const finite = values.filter((v) => Number.isFinite(v));
-  return finite.length ? Math.max(...finite) : NaN;
+function finiteMax2(a: number, b: number): number {
+  const fa = Number.isFinite(a);
+  const fb = Number.isFinite(b);
+  if (fa && fb) {
+    return a >= b ? a : b;
+  }
+  return fa ? a : fb ? b : NaN;
 }
 
 function defaultStereoBuffer(
@@ -117,36 +121,39 @@ function defaultStereoBuffer(
 }
 
 export function mergeSnapshots(snapshots: LoudnessSnapshot[]): LoudnessProfile {
-  const times: number[] = [];
-  const momentary: number[] = [];
-  const shortTerm: number[] = [];
-  const truePeak: number[] = [];
+  const total = snapshots.length;
+  const times = new Float32Array(total);
+  const momentary = new Float32Array(total);
+  const shortTerm = new Float32Array(total);
+  const truePeak = new Float32Array(total);
+  let count = 0;
   let previousMaximumTruePeak = Number.NEGATIVE_INFINITY;
 
-  for (const snap of snapshots) {
+  for (let i = 0; i < total; i++) {
+    const snap = snapshots[i];
     const m = primaryMeasurement(snap);
     if (!m) {
       continue;
     }
-    times.push(snap.currentTime);
-    momentary.push(sanitizeLufs(m.momentaryLoudness));
-    shortTerm.push(sanitizeLufs(m.shortTermLoudness));
+    times[count] = snap.currentTime;
+    momentary[count] = sanitizeLufs(m.momentaryLoudness);
+    shortTerm[count] = sanitizeLufs(m.shortTermLoudness);
     const currentMaximumTruePeak = m.maximumTruePeakLevel;
-    truePeak.push(
+    truePeak[count] =
       Number.isFinite(currentMaximumTruePeak) &&
-        currentMaximumTruePeak > previousMaximumTruePeak + 1e-6
+      currentMaximumTruePeak > previousMaximumTruePeak + 1e-6
         ? currentMaximumTruePeak
-        : NaN,
-    );
+        : NaN;
     if (
       Number.isFinite(currentMaximumTruePeak) &&
       currentMaximumTruePeak > previousMaximumTruePeak
     ) {
       previousMaximumTruePeak = currentMaximumTruePeak;
     }
+    count += 1;
   }
 
-  const last = snapshots[snapshots.length - 1];
+  const last = snapshots[total - 1];
   const finalM = primaryMeasurement(last);
   const integratedLufs = finalM?.integratedLoudness ?? NaN;
   const loudnessRangeLu = finalM?.loudnessRange ?? NaN;
@@ -157,10 +164,10 @@ export function mergeSnapshots(snapshots: LoudnessSnapshot[]): LoudnessProfile {
       : NaN;
 
   return {
-    timeSec: Float32Array.from(times),
-    momentaryLufs: Float32Array.from(momentary),
-    shortTermLufs: Float32Array.from(shortTerm),
-    truePeakDbTp: Float32Array.from(truePeak),
+    timeSec: count === total ? times : times.slice(0, count),
+    momentaryLufs: count === total ? momentary : momentary.slice(0, count),
+    shortTermLufs: count === total ? shortTerm : shortTerm.slice(0, count),
+    truePeakDbTp: count === total ? truePeak : truePeak.slice(0, count),
     integratedLufs,
     loudnessRangeLu,
     maxTruePeakDbTp,
@@ -286,7 +293,6 @@ export default class LoudnessService extends Service {
     return promise;
   }
 
-  /** True peak (dBTP) for a window slice — used by waveform hover. */
   public truePeakWindow(
     left: Float32Array,
     right: Float32Array | null,
@@ -295,17 +301,15 @@ export default class LoudnessService extends Service {
     if (left.length < 1) {
       return { l: NaN, r: NaN, max: NaN };
     }
+    const lDb = this._safeTruePeakMono(sampleRate, left);
     if (right && right.length === left.length) {
-      const lDb = this._safeTruePeakMono(sampleRate, left);
       const rDb = this._safeTruePeakMono(sampleRate, right);
-      const linked = this._safeTruePeakStereo(sampleRate, left, right);
       return {
         l: lDb,
         r: rDb,
-        max: finiteMax([lDb, rDb, linked]),
+        max: finiteMax2(lDb, rDb),
       };
     }
-    const lDb = this._safeTruePeakMono(sampleRate, left);
     return { l: lDb, r: NaN, max: lDb };
   }
 
@@ -410,16 +414,19 @@ export default class LoudnessService extends Service {
   ): Promise<LoudnessProfile> {
     await this.ensureReady();
     const profile = await pass(this._audioBuffer, hopSec);
-    return this._applyFileTruePeak(profile, this.truePeakFile());
+    const ch0 = this._audioBuffer.getChannelData(0);
+    const ch1 =
+      this._audioBuffer.numberOfChannels >= 2
+        ? this._audioBuffer.getChannelData(1)
+        : null;
+    return this._applyFallbackTruePeak(
+      profile,
+      ch0,
+      ch1,
+      this._audioBuffer.sampleRate,
+    );
   }
 
-  /**
-   * Whole-file profile from the shared FOA render.
-   *
-   * A cancelled request (a newer effective key) and an unavailable renderer are
-   * surfaced as errors: the pane must never show legacy numbers under an FOA
-   * label.
-   */
   private async _runMonitorAnalysis(
     hopSec: number,
     pass: (buffer: AudioBuffer, hopSec: number) => Promise<LoudnessProfile>,
@@ -440,9 +447,6 @@ export default class LoudnessService extends Service {
     if (this._isDisposed) {
       throw new OfflineMonitorCancelledError();
     }
-    // The running render cannot be aborted. If the source changed while it was
-    // rendering (for example the monitor went off), the output is stale: do not
-    // spend a whole worklet pass measuring numbers nobody may display.
     if (this._effectiveSourceKey() !== monitorRenderKey(program, settings)) {
       throw new OfflineMonitorCancelledError();
     }
@@ -457,9 +461,11 @@ export default class LoudnessService extends Service {
     if (this._isDisposed) {
       throw new OfflineMonitorCancelledError();
     }
-    return this._applyFileTruePeak(
+    return this._applyFallbackTruePeak(
       profile,
-      this.truePeakWindow(render.left, render.right, render.sampleRate),
+      render.left,
+      render.right,
+      render.sampleRate,
     );
   }
 
@@ -492,20 +498,29 @@ export default class LoudnessService extends Service {
     return mergeSnapshots(snapshots);
   }
 
-  private _applyFileTruePeak(
+  private _applyFallbackTruePeak(
     profile: LoudnessProfile,
-    fileTp: TruePeakWindowResult,
+    left: Float32Array,
+    right: Float32Array | null,
+    sampleRate: number,
   ): LoudnessProfile {
-    if (Number.isFinite(fileTp.max) && fileTp.max > profile.maxTruePeakDbTp) {
-      return {
-        ...profile,
-        maxTruePeakDbTp: fileTp.max,
-        plrLu: Number.isFinite(profile.integratedLufs)
-          ? fileTp.max - profile.integratedLufs
-          : profile.plrLu,
-      };
+    if (Number.isFinite(profile.maxTruePeakDbTp) || left.length < 1) {
+      return profile;
     }
-    return profile;
+    const maxTp =
+      right && right.length === left.length
+        ? this._safeTruePeakStereo(sampleRate, left, right)
+        : this._safeTruePeakMono(sampleRate, left);
+    if (!Number.isFinite(maxTp)) {
+      return profile;
+    }
+    return {
+      ...profile,
+      maxTruePeakDbTp: maxTp,
+      plrLu: Number.isFinite(profile.integratedLufs)
+        ? maxTp - profile.integratedLufs
+        : profile.plrLu,
+    };
   }
 
   private _safeTruePeakMono(sampleRate: number, samples: Float32Array): number {
