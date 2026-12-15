@@ -436,7 +436,7 @@ pub struct AudioMonitorEngine {
     cmd_drops: u64,
     telemetry_cons: StereoRingConsumer,
     counters: RtTelemetryCounters,
-    metering: MeteringEngine,
+    pub(crate) metering: MeteringEngine,
     file_worker: FileDecodeWorker,
     _aux_join_slot: Option<JoinHandle<()>>,
     file_info: Option<FilePlaybackInfo>,

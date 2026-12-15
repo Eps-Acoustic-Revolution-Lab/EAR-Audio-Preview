@@ -4,7 +4,7 @@ use std::sync::Arc;
 use ear_dsp::biquad::BiquadCoeffs;
 use thiserror::Error;
 
-use crate::monitor_dsp::{MonitorDsp, MonitorMode, MAX_EQ_BANDS};
+use crate::monitor_dsp::{MonitorDsp, MonitorMode, DEFAULT_BAND_EDGES_HZ, MAX_EQ_BANDS};
 use crate::signal_source::{
     ActiveSourceKind, GeneratorConfig, SignalGenerator, StereoRingConsumer, StereoRingProducer,
 };
@@ -29,6 +29,7 @@ pub enum RtCommand {
         solo_mask: u8,
         mute_mask: u8,
     },
+    SetBandEdges([f64; 6]),
     SetHpf {
         enabled: bool,
         freq_hz: f32,
@@ -69,6 +70,7 @@ pub struct CachedDspState {
     pub mode: MonitorMode,
     pub solo_mask: u8,
     pub mute_mask: u8,
+    pub band_edges_hz: [f64; 6],
     pub hpf_enabled: bool,
     pub hpf_freq_hz: f32,
     pub lpf_enabled: bool,
@@ -89,6 +91,7 @@ impl Default for CachedDspState {
             mode: MonitorMode::Lr,
             solo_mask: 0,
             mute_mask: 0,
+            band_edges_hz: DEFAULT_BAND_EDGES_HZ,
             hpf_enabled: false,
             hpf_freq_hz: 80.0,
             lpf_enabled: false,
@@ -116,6 +119,7 @@ impl CachedDspState {
                 self.solo_mask = solo_mask;
                 self.mute_mask = mute_mask;
             }
+            RtCommand::SetBandEdges(edges) => self.band_edges_hz = edges,
             RtCommand::SetHpf { enabled, freq_hz } => {
                 self.hpf_enabled = enabled;
                 self.hpf_freq_hz = freq_hz;
@@ -156,13 +160,14 @@ impl CachedDspState {
         }
     }
 
-    pub fn replay_commands(&self) -> [RtCommand; 8] {
+    pub fn replay_commands(&self) -> [RtCommand; 9] {
         [
             RtCommand::SetMode(self.mode),
             RtCommand::SetBandMasks {
                 solo_mask: self.solo_mask,
                 mute_mask: self.mute_mask,
             },
+            RtCommand::SetBandEdges(self.band_edges_hz),
             RtCommand::SetHpf {
                 enabled: self.hpf_enabled,
                 freq_hz: self.hpf_freq_hz,
@@ -524,6 +529,7 @@ pub fn apply_dsp_only(dsp: &mut MonitorDsp, cmd: RtCommand) {
             solo_mask,
             mute_mask,
         } => dsp.set_band_masks(solo_mask, mute_mask),
+        RtCommand::SetBandEdges(edges) => dsp.set_band_edges_hz(edges),
         RtCommand::SetHpf { enabled, freq_hz } => dsp.set_hpf(enabled, freq_hz),
         RtCommand::SetLpf { enabled, freq_hz } => dsp.set_lpf(enabled, freq_hz),
         RtCommand::SetMasterGainDb(db) => dsp.set_master_gain_db(db),

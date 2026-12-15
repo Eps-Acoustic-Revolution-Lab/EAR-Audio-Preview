@@ -37,56 +37,37 @@ chmod +x "${MACOS_DIR}/${BINARY_NAME}"
 
 generate_app_icon() {
   local icns_out="$1"
+  local source_png="${APP_ROOT}/../../ear_audio.png"
+  if [[ ! -f "${source_png}" ]]; then
+    echo "ERROR: official icon source not found at ${source_png}" >&2
+    exit 1
+  fi
+  if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; then
+    echo "ERROR: macOS sips and iconutil are required to build AppIcon.icns" >&2
+    exit 1
+  fi
   local tmp_dir
   tmp_dir="$(mktemp -d)"
   local iconset="${tmp_dir}/AppIcon.iconset"
   mkdir -p "${iconset}"
-  python3 - "${iconset}" <<'PY'
-import os, struct, sys, zlib
 
-out_dir = sys.argv[1]
+  sips -z 16 16     "${source_png}" --out "${iconset}/icon_16x16.png" >/dev/null
+  sips -z 32 32     "${source_png}" --out "${iconset}/icon_16x16@2x.png" >/dev/null
+  sips -z 32 32     "${source_png}" --out "${iconset}/icon_32x32.png" >/dev/null
+  sips -z 64 64     "${source_png}" --out "${iconset}/icon_32x32@2x.png" >/dev/null
+  sips -z 128 128   "${source_png}" --out "${iconset}/icon_128x128.png" >/dev/null
+  sips -z 256 256   "${source_png}" --out "${iconset}/icon_128x128@2x.png" >/dev/null
+  sips -z 256 256   "${source_png}" --out "${iconset}/icon_256x256.png" >/dev/null
+  sips -z 512 512   "${source_png}" --out "${iconset}/icon_256x256@2x.png" >/dev/null
+  sips -z 512 512   "${source_png}" --out "${iconset}/icon_512x512.png" >/dev/null
+  sips -z 1024 1024 "${source_png}" --out "${iconset}/icon_512x512@2x.png" >/dev/null
 
-def write_png(path, size):
-    rows = []
-    for y in range(size):
-        row = bytearray([0])
-        for x in range(size):
-            nx = (x + 0.5) / size
-            ny = (y + 0.5) / size
-            r, g, b, a = 12, 14, 14, 255
-            border = nx < 0.06 or nx > 0.94 or ny < 0.06 or ny > 0.94
-            if border:
-                r, g, b = 38, 44, 44
-            else:
-                cell_x = int(nx * 16)
-                cell_y = int(ny * 16)
-                in_dot = ((nx * 16) - cell_x - 0.5) ** 2 + ((ny * 16) - cell_y - 0.5) ** 2 < 0.14
-                bar_heights = [3, 6, 9, 12, 10, 13, 8, 5]
-                bar_idx = min(7, max(0, (cell_x - 4)))
-                is_bar = 4 <= cell_x <= 11 and (15 - cell_y) <= bar_heights[bar_idx] and cell_y >= 2
-                if is_bar and in_dot:
-                    r, g, b = 152, 240, 212
-                elif in_dot:
-                    r, g, b = 30, 38, 38
-            row.extend((r, g, b, a))
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-    def chunk(tag, data):
-        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
-        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", crc)
-    ihdr = struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
-    with open(path, "wb") as fh:
-        fh.write(png)
-
-for sz in (16, 32, 128, 256, 512):
-    write_png(os.path.join(out_dir, f"icon_{sz}x{sz}.png"), sz)
-    write_png(os.path.join(out_dir, f"icon_{sz}x{sz}@2x.png"), sz * 2)
-PY
-  if command -v iconutil >/dev/null 2>&1; then
-    iconutil -c icns "${iconset}" -o "${icns_out}"
-  fi
+  iconutil -c icns "${iconset}" -o "${icns_out}"
   rm -rf "${tmp_dir}"
+  if [[ ! -s "${icns_out}" ]]; then
+    echo "ERROR: failed to generate ${icns_out}" >&2
+    exit 1
+  fi
 }
 
 generate_app_icon "${RESOURCES_DIR}/AppIcon.icns"

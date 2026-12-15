@@ -301,6 +301,7 @@ pub struct MonitorDsp {
     solo_mask: u8,
     mute_mask: u8,
     effective_mask: u8,
+    band_edges_hz: [f64; MONITOR_BAND_COUNT + 1],
     crossover: CrossoverTree5,
     hpf_enabled: bool,
     hpf_freq_hz: f64,
@@ -358,6 +359,7 @@ impl MonitorDsp {
             solo_mask: 0,
             mute_mask: 0,
             effective_mask: FULL_BAND_MASK,
+            band_edges_hz: DEFAULT_BAND_EDGES_HZ,
             crossover,
             hpf_enabled: false,
             hpf_freq_hz,
@@ -413,6 +415,35 @@ impl MonitorDsp {
             self.crossover.reset();
             self.effective_mask = next_mask;
         }
+    }
+
+    pub fn set_band_edges_hz(&mut self, edges: [f64; MONITOR_BAND_COUNT + 1]) {
+        let ny_hi = (self.sample_rate_hz * 0.475).max(500.0);
+        let mut clean = DEFAULT_BAND_EDGES_HZ;
+        for i in 0..6 {
+            clean[i] = if edges[i].is_finite() {
+                edges[i].clamp(10.0, ny_hi)
+            } else {
+                DEFAULT_BAND_EDGES_HZ[i].clamp(10.0, ny_hi)
+            };
+        }
+        for i in 1..6 {
+            if clean[i] <= clean[i - 1] {
+                clean[i] = (clean[i - 1] + 10.0).min(ny_hi);
+            }
+        }
+        let changed = clean
+            .iter()
+            .zip(self.band_edges_hz.iter())
+            .any(|(a, b)| (a - b).abs() > 0.05);
+        if changed {
+            self.band_edges_hz = clean;
+            self.crossover.set_edges(self.sample_rate_hz, clean);
+        }
+    }
+
+    pub fn band_edges_hz(&self) -> [f64; MONITOR_BAND_COUNT + 1] {
+        self.band_edges_hz
     }
 
     pub fn set_hpf(&mut self, enabled: bool, freq_hz: f32) {

@@ -156,16 +156,24 @@ pub struct CrossoverTree5 {
 
 impl CrossoverTree5 {
     pub fn new(sr: f64) -> Self {
+        Self::with_edges(sr, DEFAULT_BAND_EDGES_HZ)
+    }
+
+    pub fn with_edges(sr: f64, edges: [f64; 6]) -> Self {
         Self {
-            split_240: StereoLr4Split::new(DEFAULT_BAND_EDGES_HZ[2], sr),
-            split_60: StereoLr4Split::new(DEFAULT_BAND_EDGES_HZ[1], sr),
-            split_900: StereoLr4Split::new(DEFAULT_BAND_EDGES_HZ[3], sr),
-            split_5000: StereoLr4Split::new(DEFAULT_BAND_EDGES_HZ[4], sr),
-            ap_low_900: StereoBiquad::new(allpass2_coeffs(DEFAULT_BAND_EDGES_HZ[3], sr)),
-            ap_low_5000: StereoBiquad::new(allpass2_coeffs(DEFAULT_BAND_EDGES_HZ[4], sr)),
-            ap_hi_60: StereoBiquad::new(allpass2_coeffs(DEFAULT_BAND_EDGES_HZ[1], sr)),
-            ap_b2_5000: StereoBiquad::new(allpass2_coeffs(DEFAULT_BAND_EDGES_HZ[4], sr)),
+            split_240: StereoLr4Split::new(edges[2], sr),
+            split_60: StereoLr4Split::new(edges[1], sr),
+            split_900: StereoLr4Split::new(edges[3], sr),
+            split_5000: StereoLr4Split::new(edges[4], sr),
+            ap_low_900: StereoBiquad::new(allpass2_coeffs(edges[3], sr)),
+            ap_low_5000: StereoBiquad::new(allpass2_coeffs(edges[4], sr)),
+            ap_hi_60: StereoBiquad::new(allpass2_coeffs(edges[1], sr)),
+            ap_b2_5000: StereoBiquad::new(allpass2_coeffs(edges[4], sr)),
         }
+    }
+
+    pub fn set_edges(&mut self, sr: f64, edges: [f64; 6]) {
+        *self = Self::with_edges(sr, edges);
     }
 
     pub fn reset(&mut self) {

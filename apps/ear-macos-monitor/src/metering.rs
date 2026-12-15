@@ -2,106 +2,30 @@ use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 
 use ear_analysis::{LoudnessConfig, LoudnessProfile, StreamingLoudnessAnalyzer};
-use ear_dsp::fft::{Complex32, RealFftEngine, RealFftScratch};
+use ear_dsp::fft::{RealFftEngine, RealFftScratch};
 use ear_dsp::weighting::{weighting_db, WeightingKind};
 use ear_dsp::window::{WindowKind, WindowLut, WindowSymmetry};
 use ebur128::{EbuR128, Mode};
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
-use crate::monitor_dsp::linear_to_db;
+use crate::monitor_dsp::{linear_to_db, MONITOR_BAND_COUNT};
+use crate::parity_ballistics::{
+    clamp_live_spectrum_peak_hold_sec, clamp_release_db_per_sec, compute_instant_polar_bins,
+    compute_rho_curve_from_spectra, ema_decay_from_release_dt, log_freq_points,
+    polar_level_display_scale_decay, shape_polar_instant_for_ballistics,
+    smooth_peak_display_along_bins_into, step_spectral_peak_display, update_polar_display_scale,
+    update_polar_rms_peak, PhaseCorrScratch, CORR_FREQ_MAX_HZ, CORR_FREQ_MIN_HZ,
+    SPECTRAL_PEAK_DISPLAY_CHASE_K,
+};
+use crate::rt_params::{
+    compute_band_phase_corr, step_five_band_envelopes, stereo_band_peak_power_range,
+};
+pub use crate::rt_params::{
+    ChannelMeterReading, GoniometerMode, LoudnessReading, MeterChannelMode, MeteringConfig,
+    MeteringError, TelemetrySnapshot, ALLOWED_FFT_SIZES, FFT_SIZE, GONIOMETER_POINTS,
+    LOUDNESS_HISTORY_LEN, PEAK_HOLD_SECONDS, PHASE_BANDS, PHASE_CORR_CURVE_POINTS,
+    POLAR_LEVEL_BINS, SPECTRUM_BANDS,
+};
 use crate::signal_source::StereoRingConsumer;
-
-pub const FFT_SIZE: usize = 2048;
-pub const SPECTRUM_BANDS: usize = 96;
-pub const PHASE_BANDS: usize = 32;
-pub const GONIOMETER_POINTS: usize = 512;
-pub const LOUDNESS_HISTORY_LEN: usize = 180;
-pub const PEAK_HOLD_SECONDS: f32 = 2.0;
-
-#[derive(Debug, Error)]
-pub enum MeteringError {
-    #[error("ebur128 initialization error: {0}")]
-    Loudness(String),
-    #[error("fft initialization error: {0}")]
-    Fft(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MeterChannelMode {
-    Lr,
-    Ms,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum GoniometerMode {
-    PolarSample,
-    Lissajous,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct ChannelMeterReading {
-    pub peak_db: f32,
-    pub rms_db: f32,
-    pub peak_hold_db: f32,
-    pub clipped: bool,
-}
-
-impl Default for ChannelMeterReading {
-    fn default() -> Self {
-        Self {
-            peak_db: -120.0,
-            rms_db: -120.0,
-            peak_hold_db: -120.0,
-            clipped: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct LoudnessReading {
-    pub momentary_lufs: f32,
-    pub short_term_lufs: f32,
-    pub integrated_lufs: f32,
-    pub lra_lu: f32,
-    pub true_peak_l_dbtp: f32,
-    pub true_peak_r_dbtp: f32,
-    pub true_peak_max_dbtp: f32,
-    pub plr_lu: f32,
-}
-
-impl Default for LoudnessReading {
-    fn default() -> Self {
-        Self {
-            momentary_lufs: -70.0,
-            short_term_lufs: -70.0,
-            integrated_lufs: -70.0,
-            lra_lu: 0.0,
-            true_peak_l_dbtp: -120.0,
-            true_peak_r_dbtp: -120.0,
-            true_peak_max_dbtp: -120.0,
-            plr_lu: 0.0,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TelemetrySnapshot {
-    pub lr_meters: [ChannelMeterReading; 2],
-    pub ms_meters: [ChannelMeterReading; 2],
-    pub loudness: LoudnessReading,
-    pub loudness_history_m: Vec<f32>,
-    pub loudness_history_s: Vec<f32>,
-    pub spectrum_freqs_hz: [f32; SPECTRUM_BANDS],
-    pub spectrum_db: [f32; SPECTRUM_BANDS],
-    pub spectrum_peak_db: [f32; SPECTRUM_BANDS],
-    pub phase_band_freqs_hz: [f32; PHASE_BANDS],
-    pub phase_band_corr: [f32; PHASE_BANDS],
-    pub broadband_correlation: f32,
-    pub goniometer_points: Vec<(f32, f32)>,
-    pub limiter_gr_db: f32,
-    pub total_frames_processed: u64,
-}
 
 struct ChannelTracker {
     peak_db: f32,
@@ -124,7 +48,14 @@ impl Default for ChannelTracker {
 }
 
 impl ChannelTracker {
-    fn update(&mut self, block_peak_lin: f32, block_rms_lin: f32, dt_sec: f32) {
+    fn update(
+        &mut self,
+        block_peak_lin: f32,
+        block_rms_lin: f32,
+        dt_sec: f32,
+        release_db_per_sec: f32,
+        peak_hold_sec: f32,
+    ) {
         let dt = if dt_sec.is_finite() {
             dt_sec.clamp(0.0, 10.0)
         } else {
@@ -135,24 +66,26 @@ impl ChannelTracker {
         }
         let peak_db = linear_to_db(block_peak_lin);
         let rms_db = linear_to_db(block_rms_lin);
-        let decay = 32.0 * dt;
+        let decay = (release_db_per_sec.max(0.5) * 2.0) * dt;
         self.peak_db = peak_db.max(self.peak_db - decay).max(-120.0);
         let rms_alpha = (1.0 - (-dt / 0.12).exp()).clamp(0.0, 1.0);
         self.rms_db = (self.rms_db + rms_alpha * (rms_db - self.rms_db)).max(-120.0);
 
+        let hold_fall_rate = release_db_per_sec.max(0.5) * 1.2;
         if peak_db >= self.peak_hold_db {
             self.peak_hold_db = peak_db;
-            self.hold_remaining_sec = PEAK_HOLD_SECONDS;
+            self.hold_remaining_sec = peak_hold_sec.clamp(0.0, 5.0);
         } else if self.hold_remaining_sec > 0.0 {
             if dt <= self.hold_remaining_sec {
                 self.hold_remaining_sec -= dt;
             } else {
                 let decay_dt = dt - self.hold_remaining_sec;
                 self.hold_remaining_sec = 0.0;
-                self.peak_hold_db = (self.peak_hold_db - 18.0 * decay_dt).max(self.peak_db);
+                self.peak_hold_db =
+                    (self.peak_hold_db - hold_fall_rate * decay_dt).max(self.peak_db);
             }
         } else {
-            self.peak_hold_db = (self.peak_hold_db - 18.0 * dt).max(self.peak_db);
+            self.peak_hold_db = (self.peak_hold_db - hold_fall_rate * dt).max(self.peak_db);
         }
     }
 
@@ -225,33 +158,56 @@ fn sanitize_tp_db(lin: f64) -> f32 {
     }
 }
 
+fn validate_fft_size(raw: usize) -> usize {
+    if ALLOWED_FFT_SIZES.contains(&raw) {
+        raw
+    } else {
+        FFT_SIZE
+    }
+}
+
 pub struct MeteringEngine {
     sample_rate_hz: u32,
     ebur: EbuR128,
     cached_loudness: Cell<LoudnessReading>,
     loudness_dirty: Cell<bool>,
+    fft_size: usize,
     fft_engine: RealFftEngine,
     fft_scratch_l: RealFftScratch,
     fft_scratch_r: RealFftScratch,
     window_lut: WindowLut,
-    fft_ring_l: [f32; FFT_SIZE],
-    fft_ring_r: [f32; FFT_SIZE],
+    fft_ring_l: Vec<f32>,
+    fft_ring_r: Vec<f32>,
     fft_write_pos: usize,
-    fft_frame_l: [f32; FFT_SIZE],
-    fft_frame_r: [f32; FFT_SIZE],
+    fft_frame_l: Vec<f32>,
+    fft_frame_r: Vec<f32>,
     frames_since_fft: usize,
     fft_hop_frames: usize,
     fft_dt_acc_sec: f32,
     spectrum_ranges: [LogBinRange; SPECTRUM_BANDS],
+    spectrum_freqs_hz: [f32; SPECTRUM_BANDS],
     phase_ranges: [LogBinRange; PHASE_BANDS],
     spectrum_offset_db: [f32; SPECTRUM_BANDS],
     spectrum_db: [f32; SPECTRUM_BANDS],
     spectrum_peak_db: [f32; SPECTRUM_BANDS],
+    spectrum_peak_display_db: [f32; SPECTRUM_BANDS],
+    spectrum_peak_scratch: [f32; SPECTRUM_BANDS],
     spectrum_hold_sec: [f32; SPECTRUM_BANDS],
     phase_band_corr: [f32; PHASE_BANDS],
+    phase_corr_freqs_f64: Vec<f64>,
+    phase_corr_freqs_f32: Vec<f32>,
+    phase_corr_inst: Vec<f32>,
+    phase_corr_curve: Vec<f32>,
+    phase_corr_valid: Vec<bool>,
+    phase_corr_scratch: PhaseCorrScratch,
     broadband_correlation: f32,
-    tilt_db_per_oct: f32,
-    weighting: WeightingKind,
+    polar_instant: [f32; POLAR_LEVEL_BINS],
+    polar_scratch: [f32; POLAR_LEVEL_BINS],
+    polar_level_rms: [f32; POLAR_LEVEL_BINS],
+    polar_level_peak: [f32; POLAR_LEVEL_BINS],
+    polar_level_display_scale: f32,
+    band_envelopes: [f32; MONITOR_BAND_COUNT],
+    config: MeteringConfig,
     lr_trackers: [ChannelTracker; 2],
     ms_trackers: [ChannelTracker; 2],
     goniometer_ring: Vec<(f32, f32)>,
@@ -274,19 +230,26 @@ impl MeteringEngine {
             )));
         }
         let sr = sample_rate_hz;
+        let fft_size = FFT_SIZE;
         let mode = Mode::M | Mode::S | Mode::I | Mode::LRA | Mode::TRUE_PEAK;
         let ebur = EbuR128::new(2, sr, mode).map_err(|e| MeteringError::Loudness(e.to_string()))?;
         let fft_engine =
-            RealFftEngine::new(FFT_SIZE).map_err(|e| MeteringError::Fft(e.to_string()))?;
+            RealFftEngine::new(fft_size).map_err(|e| MeteringError::Fft(e.to_string()))?;
         let fft_scratch_l = fft_engine.make_scratch();
         let fft_scratch_r = fft_engine.make_scratch();
-        let window_lut = WindowLut::new(FFT_SIZE, WindowKind::Hann, WindowSymmetry::Periodic)
+        let window_lut = WindowLut::new(fft_size, WindowKind::Hann, WindowSymmetry::Periodic)
             .map_err(|e| MeteringError::Fft(e.to_string()))?;
         let spectrum_ranges =
-            build_log_ranges::<SPECTRUM_BANDS>(f64::from(sr), FFT_SIZE, 20.0, 20_000.0);
-        let phase_ranges = build_log_ranges::<PHASE_BANDS>(f64::from(sr), FFT_SIZE, 20.0, 20_000.0);
+            build_log_ranges::<SPECTRUM_BANDS>(f64::from(sr), fft_size, 20.0, 20_000.0);
+        let spectrum_freqs_hz = std::array::from_fn(|i| spectrum_ranges[i].center_hz);
+        let phase_ranges = build_log_ranges::<PHASE_BANDS>(f64::from(sr), fft_size, 20.0, 20_000.0);
+        let max_corr_hz = CORR_FREQ_MAX_HZ.min(f64::from(sr) * 0.5).max(40.0);
+        let phase_corr_freqs_f64 =
+            log_freq_points(CORR_FREQ_MIN_HZ, max_corr_hz, PHASE_CORR_CURVE_POINTS);
+        let phase_corr_freqs_f32: Vec<f32> =
+            phase_corr_freqs_f64.iter().map(|&f| f as f32).collect();
         let history_hop_frames = ((sr as f64) * 0.1).round() as usize;
-        let fft_hop_frames = (((sr as f64) * 0.025).round() as usize).clamp(512, FFT_SIZE);
+        let fft_hop_frames = (((sr as f64) * 0.025).round() as usize).clamp(512, fft_size);
         let drain_cap = ((sr as usize) / 2).max(16_384) * 2;
 
         let mut engine = Self {
@@ -294,28 +257,43 @@ impl MeteringEngine {
             ebur,
             cached_loudness: Cell::new(LoudnessReading::default()),
             loudness_dirty: Cell::new(false),
+            fft_size,
             fft_engine,
             fft_scratch_l,
             fft_scratch_r,
             window_lut,
-            fft_ring_l: [0.0; FFT_SIZE],
-            fft_ring_r: [0.0; FFT_SIZE],
+            fft_ring_l: vec![0.0; fft_size],
+            fft_ring_r: vec![0.0; fft_size],
             fft_write_pos: 0,
-            fft_frame_l: [0.0; FFT_SIZE],
-            fft_frame_r: [0.0; FFT_SIZE],
+            fft_frame_l: vec![0.0; fft_size],
+            fft_frame_r: vec![0.0; fft_size],
             frames_since_fft: 0,
             fft_hop_frames,
             fft_dt_acc_sec: 0.0,
             spectrum_ranges,
+            spectrum_freqs_hz,
             phase_ranges,
             spectrum_offset_db: [0.0; SPECTRUM_BANDS],
             spectrum_db: [-120.0; SPECTRUM_BANDS],
             spectrum_peak_db: [-120.0; SPECTRUM_BANDS],
+            spectrum_peak_display_db: [-120.0; SPECTRUM_BANDS],
+            spectrum_peak_scratch: [-120.0; SPECTRUM_BANDS],
             spectrum_hold_sec: [0.0; SPECTRUM_BANDS],
             phase_band_corr: [0.0; PHASE_BANDS],
+            phase_corr_freqs_f64,
+            phase_corr_freqs_f32,
+            phase_corr_inst: vec![0.0; PHASE_CORR_CURVE_POINTS],
+            phase_corr_curve: vec![0.0; PHASE_CORR_CURVE_POINTS],
+            phase_corr_valid: vec![false; PHASE_CORR_CURVE_POINTS],
+            phase_corr_scratch: PhaseCorrScratch::with_capacity(4096, PHASE_CORR_CURVE_POINTS),
             broadband_correlation: 0.0,
-            tilt_db_per_oct: 3.0,
-            weighting: WeightingKind::Z,
+            polar_instant: [0.0; POLAR_LEVEL_BINS],
+            polar_scratch: [0.0; POLAR_LEVEL_BINS],
+            polar_level_rms: [0.0; POLAR_LEVEL_BINS],
+            polar_level_peak: [0.0; POLAR_LEVEL_BINS],
+            polar_level_display_scale: 0.0,
+            band_envelopes: [0.0; MONITOR_BAND_COUNT],
+            config: MeteringConfig::default(),
             lr_trackers: [ChannelTracker::default(), ChannelTracker::default()],
             ms_trackers: [ChannelTracker::default(), ChannelTracker::default()],
             goniometer_ring: vec![(0.0, 0.0); GONIOMETER_POINTS],
@@ -336,32 +314,113 @@ impl MeteringEngine {
     fn rebuild_spectrum_offset_lut(&mut self) {
         let sr = f64::from(self.sample_rate_hz);
         for idx in 0..SPECTRUM_BANDS {
-            let hz = self.spectrum_ranges[idx].center_hz;
-            let tilt_db = self.tilt_db_per_oct * (hz / 1000.0).log2();
-            let weight_db = weighting_db(f64::from(hz), self.weighting, sr).unwrap_or(0.0) as f32;
+            let hz = self.spectrum_freqs_hz[idx];
+            let tilt_db = self.config.tilt_db_per_oct * (hz / 1000.0).log2();
+            let weight_db =
+                weighting_db(f64::from(hz), self.config.weighting, sr).unwrap_or(0.0) as f32;
             self.spectrum_offset_db[idx] = tilt_db + weight_db;
         }
+    }
+
+    pub fn set_fft_size(&mut self, fft_size: usize) -> Result<(), MeteringError> {
+        let next = validate_fft_size(fft_size);
+        self.config.fft_size = next;
+        if next == self.fft_size {
+            return Ok(());
+        }
+        let fft_engine = RealFftEngine::new(next).map_err(|e| MeteringError::Fft(e.to_string()))?;
+        let window_lut = WindowLut::new(next, WindowKind::Hann, WindowSymmetry::Periodic)
+            .map_err(|e| MeteringError::Fft(e.to_string()))?;
+        let sr = f64::from(self.sample_rate_hz);
+        self.fft_scratch_l = fft_engine.make_scratch();
+        self.fft_scratch_r = fft_engine.make_scratch();
+        self.fft_engine = fft_engine;
+        self.window_lut = window_lut;
+        self.fft_size = next;
+        self.fft_ring_l.resize(next, 0.0);
+        self.fft_ring_r.resize(next, 0.0);
+        self.fft_ring_l.fill(0.0);
+        self.fft_ring_r.fill(0.0);
+        self.fft_frame_l.resize(next, 0.0);
+        self.fft_frame_r.resize(next, 0.0);
+        self.fft_write_pos = 0;
+        self.frames_since_fft = 0;
+        self.fft_hop_frames = ((sr * 0.025).round() as usize).clamp(512, next);
+        self.spectrum_ranges = build_log_ranges::<SPECTRUM_BANDS>(sr, next, 20.0, 20_000.0);
+        self.spectrum_freqs_hz = std::array::from_fn(|i| self.spectrum_ranges[i].center_hz);
+        self.phase_ranges = build_log_ranges::<PHASE_BANDS>(sr, next, 20.0, 20_000.0);
+        self.rebuild_spectrum_offset_lut();
+        Ok(())
+    }
+
+    pub fn fft_size(&self) -> usize {
+        self.fft_size
+    }
+
+    pub fn apply_config(&mut self, cfg: &MeteringConfig) -> Result<(), MeteringError> {
+        self.set_fft_size(cfg.fft_size)?;
+        let prev_tilt = self.config.tilt_db_per_oct;
+        let prev_wt = self.config.weighting;
+        self.config = MeteringConfig {
+            fft_size: self.fft_size,
+            tilt_db_per_oct: if cfg.tilt_db_per_oct.is_finite() {
+                cfg.tilt_db_per_oct.clamp(0.0, 6.0)
+            } else {
+                3.0
+            },
+            weighting: cfg.weighting,
+            spectrum_release_db_per_sec: clamp_release_db_per_sec(f64::from(
+                cfg.spectrum_release_db_per_sec,
+            )) as f32,
+            spectrum_peak_hold_sec: clamp_live_spectrum_peak_hold_sec(f64::from(
+                cfg.spectrum_peak_hold_sec,
+            )) as f32,
+            spectrum_smoothing: cfg.spectrum_smoothing,
+            level_release_db_per_sec: clamp_release_db_per_sec(f64::from(
+                cfg.level_release_db_per_sec,
+            )) as f32,
+            level_peak_hold_sec: cfg.level_peak_hold_sec.clamp(0.0, 5.0),
+            polar_release_db_per_sec: clamp_release_db_per_sec(f64::from(
+                cfg.polar_release_db_per_sec,
+            )) as f32,
+            polar_gate_floor_ratio: cfg.polar_gate_floor_ratio.clamp(0.0, 1.0),
+            band_edges_hz: cfg.band_edges_hz,
+        };
+        if (prev_tilt - self.config.tilt_db_per_oct).abs() > 1e-4
+            || prev_wt != self.config.weighting
+        {
+            self.rebuild_spectrum_offset_lut();
+        }
+        Ok(())
+    }
+
+    pub fn config(&self) -> MeteringConfig {
+        self.config
+    }
+
+    pub fn set_band_edges_hz(&mut self, edges: [f64; MONITOR_BAND_COUNT + 1]) {
+        self.config.band_edges_hz = edges;
     }
 
     pub fn set_tilt_db_per_oct(&mut self, tilt: f32) {
         if !tilt.is_finite() {
             return;
         }
-        self.tilt_db_per_oct = tilt.clamp(0.0, 6.0);
+        self.config.tilt_db_per_oct = tilt.clamp(0.0, 6.0);
         self.rebuild_spectrum_offset_lut();
     }
 
     pub fn tilt_db_per_oct(&self) -> f32 {
-        self.tilt_db_per_oct
+        self.config.tilt_db_per_oct
     }
 
     pub fn set_weighting(&mut self, weighting: WeightingKind) {
-        self.weighting = weighting;
+        self.config.weighting = weighting;
         self.rebuild_spectrum_offset_lut();
     }
 
     pub fn weighting(&self) -> WeightingKind {
-        self.weighting
+        self.config.weighting
     }
 
     pub fn set_limiter_gr_db(&mut self, gr_db: f32) {
@@ -376,6 +435,7 @@ impl MeteringEngine {
         self.ms_trackers[0].clear_clip();
         self.ms_trackers[1].clear_clip();
         self.spectrum_peak_db = self.spectrum_db;
+        self.spectrum_peak_display_db = self.spectrum_db;
         self.spectrum_hold_sec = [0.0; SPECTRUM_BANDS];
     }
 
@@ -385,16 +445,18 @@ impl MeteringEngine {
             .map_err(|e| MeteringError::Loudness(e.to_string()))?;
         self.cached_loudness.set(LoudnessReading::default());
         self.loudness_dirty.set(false);
-        for v in &mut self.loudness_history_m {
-            *v = -70.0;
-        }
-        for v in &mut self.loudness_history_s {
-            *v = -70.0;
-        }
+        self.loudness_history_m.fill(-70.0);
+        self.loudness_history_s.fill(-70.0);
         self.frames_since_history = 0;
         self.total_frames_processed = 0;
         self.broadband_correlation = 0.0;
         self.phase_band_corr = [0.0; PHASE_BANDS];
+        self.phase_corr_curve.fill(0.0);
+        self.phase_corr_valid.fill(false);
+        self.polar_level_rms = [0.0; POLAR_LEVEL_BINS];
+        self.polar_level_peak = [0.0; POLAR_LEVEL_BINS];
+        self.polar_level_display_scale = 0.0;
+        self.band_envelopes = [0.0; MONITOR_BAND_COUNT];
         Ok(())
     }
 
@@ -478,6 +540,7 @@ impl MeteringEngine {
         let mut sum_sq_r = 0.0_f64;
         let mut sum_sq_m = 0.0_f64;
         let mut sum_sq_s = 0.0_f64;
+        let fft_len = self.fft_size;
 
         for pair in clean_slice.as_chunks::<2>().0 {
             let l = pair[0];
@@ -495,7 +558,7 @@ impl MeteringEngine {
 
             self.fft_ring_l[self.fft_write_pos] = l;
             self.fft_ring_r[self.fft_write_pos] = r;
-            self.fft_write_pos = (self.fft_write_pos + 1) % FFT_SIZE;
+            self.fft_write_pos = (self.fft_write_pos + 1) % fft_len;
 
             self.goniometer_ring[self.goniometer_write] = (l, r);
             self.goniometer_write = (self.goniometer_write + 1) % GONIOMETER_POINTS;
@@ -503,10 +566,12 @@ impl MeteringEngine {
 
         let inv_n = 1.0 / (frames as f64);
         let dt_sec = (frames as f32) / (self.sample_rate_hz as f32);
-        self.lr_trackers[0].update(peak_l, (sum_sq_l * inv_n).sqrt() as f32, dt_sec);
-        self.lr_trackers[1].update(peak_r, (sum_sq_r * inv_n).sqrt() as f32, dt_sec);
-        self.ms_trackers[0].update(peak_m, (sum_sq_m * inv_n).sqrt() as f32, dt_sec);
-        self.ms_trackers[1].update(peak_s, (sum_sq_s * inv_n).sqrt() as f32, dt_sec);
+        let rel = self.config.level_release_db_per_sec;
+        let hold = self.config.level_peak_hold_sec;
+        self.lr_trackers[0].update(peak_l, (sum_sq_l * inv_n).sqrt() as f32, dt_sec, rel, hold);
+        self.lr_trackers[1].update(peak_r, (sum_sq_r * inv_n).sqrt() as f32, dt_sec, rel, hold);
+        self.ms_trackers[0].update(peak_m, (sum_sq_m * inv_n).sqrt() as f32, dt_sec, rel, hold);
+        self.ms_trackers[1].update(peak_s, (sum_sq_s * inv_n).sqrt() as f32, dt_sec, rel, hold);
 
         self.total_frames_processed = self.total_frames_processed.saturating_add(frames as u64);
         self.frames_since_fft = self.frames_since_fft.saturating_add(frames);
@@ -555,10 +620,11 @@ impl MeteringEngine {
     }
 
     fn update_fft_and_phase(&mut self, dt_sec: f32) {
+        let fft_len = self.fft_size;
         let mut sum_l = 0.0_f64;
         let mut sum_r = 0.0_f64;
-        for i in 0..FFT_SIZE {
-            let idx = (self.fft_write_pos + i) % FFT_SIZE;
+        for i in 0..fft_len {
+            let idx = (self.fft_write_pos + i) % fft_len;
             let l = self.fft_ring_l[idx];
             let r = self.fft_ring_r[idx];
             self.fft_frame_l[i] = l;
@@ -566,13 +632,13 @@ impl MeteringEngine {
             sum_l += f64::from(l);
             sum_r += f64::from(r);
         }
-        let mean_l = (sum_l / (FFT_SIZE as f64)) as f32;
-        let mean_r = (sum_r / (FFT_SIZE as f64)) as f32;
+        let mean_l = (sum_l / (fft_len as f64)) as f32;
+        let mean_r = (sum_r / (fft_len as f64)) as f32;
 
         let mut dot_lr = 0.0_f64;
         let mut energy_l = 0.0_f64;
         let mut energy_r = 0.0_f64;
-        for i in 0..FFT_SIZE {
+        for i in 0..fft_len {
             let l = self.fft_frame_l[i] - mean_l;
             let r = self.fft_frame_r[i] - mean_r;
             self.fft_frame_l[i] = l;
@@ -582,15 +648,17 @@ impl MeteringEngine {
             energy_r += f64::from(r) * f64::from(r);
         }
 
+        let dt = dt_sec.clamp(0.0, 10.0);
         let denom = (energy_l * energy_r).sqrt();
         let inst_corr = if denom > 1e-12 {
             (dot_lr / denom).clamp(-1.0, 1.0) as f32
         } else {
             0.0
         };
-        let dt = dt_sec.clamp(0.0, 10.0);
         let corr_alpha = (1.0 - (-dt / 0.08).exp()).clamp(0.0, 1.0);
         self.broadband_correlation += corr_alpha * (inst_corr - self.broadband_correlation);
+
+        self.update_polar_field_state(dt);
 
         let window = self.window_lut.coeffs();
         if self
@@ -608,34 +676,95 @@ impl MeteringEngine {
             return;
         }
 
+        self.update_spectrum_and_phase_curves(dt, corr_alpha);
+    }
+
+    fn update_polar_field_state(&mut self, dt: f32) {
+        compute_instant_polar_bins(
+            &self.fft_frame_l,
+            &self.fft_frame_r,
+            &mut self.polar_instant,
+            2,
+        );
+        shape_polar_instant_for_ballistics(
+            &mut self.polar_instant,
+            &mut self.polar_scratch,
+            self.config.polar_gate_floor_ratio,
+        );
+        let polar_rel = f64::from(self.config.polar_release_db_per_sec);
+        let rms_decay = ema_decay_from_release_dt(polar_rel, f64::from(dt)) as f32;
+        let peak_fall = self.config.polar_release_db_per_sec * dt;
+        update_polar_rms_peak(
+            &self.polar_instant,
+            &mut self.polar_level_rms,
+            &mut self.polar_level_peak,
+            rms_decay,
+            peak_fall,
+        );
+        let scale_decay = polar_level_display_scale_decay(polar_rel, f64::from(dt));
+        self.polar_level_display_scale = update_polar_display_scale(
+            self.polar_level_display_scale,
+            &self.polar_level_rms,
+            &self.polar_level_peak,
+            scale_decay,
+        );
+    }
+
+    fn update_spectrum_and_phase_curves(&mut self, dt: f32, corr_alpha: f32) {
         let spec_l = &self.fft_scratch_l.spectrum;
         let spec_r = &self.fft_scratch_r.spectrum;
         let scale = 2.0 / (self.window_lut.coherent_sum() as f32).max(1.0);
         let scale_sq = scale * scale;
-        let release = 26.0 * dt;
+        let spec_rel = self.config.spectrum_release_db_per_sec;
+        let release_step = spec_rel * 1.6 * dt;
+        let peak_fall_step = spec_rel * dt;
+        let hold_sec = self.config.spectrum_peak_hold_sec;
 
         for idx in 0..SPECTRUM_BANDS {
             let range = &self.spectrum_ranges[idx];
-            let band_power = stereo_band_peak_power(spec_l, spec_r, range);
+            let band_power = stereo_band_peak_power_range(
+                spec_l,
+                spec_r,
+                range.center_bin,
+                range.lo_bin,
+                range.hi_bin,
+            );
             let raw_db = 10.0 * (band_power * scale_sq).max(1e-12).log10();
             let total_db = (raw_db + self.spectrum_offset_db[idx]).clamp(-110.0, 6.0);
-            self.spectrum_db[idx] = total_db.max(self.spectrum_db[idx] - release).max(-110.0);
+            self.spectrum_db[idx] = total_db
+                .max(self.spectrum_db[idx] - release_step)
+                .max(-110.0);
             if total_db >= self.spectrum_peak_db[idx] {
                 self.spectrum_peak_db[idx] = total_db;
-                self.spectrum_hold_sec[idx] = 1.6;
+                self.spectrum_hold_sec[idx] = hold_sec;
             } else if self.spectrum_hold_sec[idx] > 0.0 {
                 if dt <= self.spectrum_hold_sec[idx] {
                     self.spectrum_hold_sec[idx] -= dt;
                 } else {
                     let decay_dt = dt - self.spectrum_hold_sec[idx];
                     self.spectrum_hold_sec[idx] = 0.0;
-                    self.spectrum_peak_db[idx] =
-                        (self.spectrum_peak_db[idx] - 14.0 * decay_dt).max(self.spectrum_db[idx]);
+                    self.spectrum_peak_db[idx] = (self.spectrum_peak_db[idx] - spec_rel * decay_dt)
+                        .max(self.spectrum_db[idx]);
                 }
             } else {
                 self.spectrum_peak_db[idx] =
-                    (self.spectrum_peak_db[idx] - 14.0 * dt).max(self.spectrum_db[idx]);
+                    (self.spectrum_peak_db[idx] - peak_fall_step).max(self.spectrum_db[idx]);
             }
+            self.spectrum_peak_scratch[idx] = step_spectral_peak_display(
+                self.spectrum_peak_db[idx],
+                self.spectrum_peak_display_db[idx],
+                peak_fall_step,
+                SPECTRAL_PEAK_DISPLAY_CHASE_K,
+            );
+        }
+
+        if self.config.spectrum_smoothing {
+            smooth_peak_display_along_bins_into(
+                &self.spectrum_peak_scratch,
+                &mut self.spectrum_peak_display_db,
+            );
+        } else {
+            self.spectrum_peak_display_db = self.spectrum_peak_scratch;
         }
 
         for idx in 0..PHASE_BANDS {
@@ -643,25 +772,40 @@ impl MeteringEngine {
             let band_corr = compute_band_phase_corr(spec_l, spec_r, range.lo_bin, range.hi_bin);
             self.phase_band_corr[idx] += corr_alpha * (band_corr - self.phase_band_corr[idx]);
         }
+
+        let _ = compute_rho_curve_from_spectra(
+            spec_l,
+            spec_r,
+            f64::from(self.sample_rate_hz),
+            self.fft_size,
+            &self.phase_corr_freqs_f64,
+            &mut self.phase_corr_inst,
+            &mut self.phase_corr_valid,
+            &mut self.phase_corr_scratch,
+        );
+        let rho_decay = ema_decay_from_release_dt(f64::from(spec_rel), f64::from(dt)) as f32;
+        for i in 0..PHASE_CORR_CURVE_POINTS {
+            let target = if self.phase_corr_valid[i] {
+                self.phase_corr_inst[i]
+            } else {
+                0.0
+            };
+            self.phase_corr_curve[i] = (rho_decay * self.phase_corr_curve[i]
+                + (1.0 - rho_decay) * target)
+                .clamp(-1.0, 1.0);
+        }
+
+        step_five_band_envelopes(
+            &self.spectrum_freqs_hz,
+            &self.spectrum_db,
+            &self.config.band_edges_hz,
+            dt,
+            &mut self.band_envelopes,
+        );
     }
 
     pub fn snapshot(&self) -> TelemetrySnapshot {
-        let mut snap = TelemetrySnapshot {
-            lr_meters: [ChannelMeterReading::default(); 2],
-            ms_meters: [ChannelMeterReading::default(); 2],
-            loudness: LoudnessReading::default(),
-            loudness_history_m: Vec::with_capacity(LOUDNESS_HISTORY_LEN),
-            loudness_history_s: Vec::with_capacity(LOUDNESS_HISTORY_LEN),
-            spectrum_freqs_hz: [0.0; SPECTRUM_BANDS],
-            spectrum_db: [-120.0; SPECTRUM_BANDS],
-            spectrum_peak_db: [-120.0; SPECTRUM_BANDS],
-            phase_band_freqs_hz: [0.0; PHASE_BANDS],
-            phase_band_corr: [0.0; PHASE_BANDS],
-            broadband_correlation: 0.0,
-            goniometer_points: Vec::with_capacity(GONIOMETER_POINTS),
-            limiter_gr_db: 0.0,
-            total_frames_processed: 0,
-        };
+        let mut snap = TelemetrySnapshot::empty_with_capacity();
         self.snapshot_into(&mut snap);
         snap
     }
@@ -678,16 +822,26 @@ impl MeteringEngine {
         dst.loudness_history_s
             .extend_from_slice(&self.loudness_history_s);
 
-        for idx in 0..SPECTRUM_BANDS {
-            dst.spectrum_freqs_hz[idx] = self.spectrum_ranges[idx].center_hz;
-        }
+        dst.spectrum_freqs_hz = self.spectrum_freqs_hz;
         dst.spectrum_db = self.spectrum_db;
         dst.spectrum_peak_db = self.spectrum_peak_db;
+        dst.spectrum_peak_display_db = self.spectrum_peak_display_db;
 
         for idx in 0..PHASE_BANDS {
             dst.phase_band_freqs_hz[idx] = self.phase_ranges[idx].center_hz;
         }
         dst.phase_band_corr = self.phase_band_corr;
+
+        dst.phase_corr_freqs_hz.clear();
+        dst.phase_corr_freqs_hz
+            .extend_from_slice(&self.phase_corr_freqs_f32);
+        dst.phase_corr_curve.clear();
+        dst.phase_corr_curve
+            .extend_from_slice(&self.phase_corr_curve);
+        dst.phase_corr_valid.clear();
+        dst.phase_corr_valid
+            .extend_from_slice(&self.phase_corr_valid);
+
         dst.broadband_correlation = self.broadband_correlation;
 
         dst.goniometer_points.clear();
@@ -697,60 +851,13 @@ impl MeteringEngine {
         dst.goniometer_points
             .extend_from_slice(&self.goniometer_ring[..split]);
 
+        dst.polar_level_rms = self.polar_level_rms;
+        dst.polar_level_peak = self.polar_level_peak;
+        dst.polar_level_display_scale = self.polar_level_display_scale;
+        dst.band_envelopes = self.band_envelopes;
+
         dst.limiter_gr_db = self.limiter_gr_db;
         dst.total_frames_processed = self.total_frames_processed;
-    }
-}
-
-#[inline]
-fn stereo_bin_power(spec_l: &[Complex32], spec_r: &[Complex32], k: usize) -> f32 {
-    let pl = spec_l[k].re * spec_l[k].re + spec_l[k].im * spec_l[k].im;
-    let pr = spec_r[k].re * spec_r[k].re + spec_r[k].im * spec_r[k].im;
-    0.5 * (pl + pr)
-}
-
-fn stereo_band_peak_power(spec_l: &[Complex32], spec_r: &[Complex32], range: &LogBinRange) -> f32 {
-    let max_idx = spec_l.len().saturating_sub(1);
-    if max_idx == 0 {
-        return 0.0;
-    }
-    if range.lo_bin == range.hi_bin {
-        let b0 = (range.center_bin.floor() as usize).min(max_idx);
-        let b1 = (b0 + 1).min(max_idx);
-        let frac = (range.center_bin - (b0 as f32)).clamp(0.0, 1.0);
-        let p0 = stereo_bin_power(spec_l, spec_r, b0);
-        let p1 = stereo_bin_power(spec_l, spec_r, b1);
-        return p0 * (1.0 - frac) + p1 * frac;
-    }
-    let mut peak = 0.0_f32;
-    let end = range.hi_bin.min(max_idx);
-    for k in range.lo_bin..=end {
-        peak = peak.max(stereo_bin_power(spec_l, spec_r, k));
-    }
-    peak
-}
-
-fn compute_band_phase_corr(
-    spec_l: &[Complex32],
-    spec_r: &[Complex32],
-    lo_bin: usize,
-    hi_bin: usize,
-) -> f32 {
-    let mut cross_re = 0.0_f64;
-    let mut pow_l = 0.0_f64;
-    let mut pow_r = 0.0_f64;
-    for k in lo_bin..=hi_bin.min(spec_l.len().saturating_sub(1)) {
-        let xl = spec_l[k];
-        let xr = spec_r[k];
-        cross_re += f64::from(xl.re) * f64::from(xr.re) + f64::from(xl.im) * f64::from(xr.im);
-        pow_l += f64::from(xl.re) * f64::from(xl.re) + f64::from(xl.im) * f64::from(xl.im);
-        pow_r += f64::from(xr.re) * f64::from(xr.re) + f64::from(xr.im) * f64::from(xr.im);
-    }
-    let denom = (pow_l * pow_r).sqrt();
-    if denom > 1e-12 {
-        (cross_re / denom).clamp(-1.0, 1.0) as f32
-    } else {
-        0.0
     }
 }
 
@@ -790,6 +897,17 @@ mod tests {
         let snap = engine.snapshot();
         assert!(snap.broadband_correlation < -0.95);
         assert!(snap.loudness.momentary_lufs > -22.0 && snap.loudness.momentary_lufs < -10.0);
+        assert_eq!(snap.phase_corr_curve.len(), PHASE_CORR_CURVE_POINTS);
+        assert_eq!(snap.phase_corr_valid.len(), PHASE_CORR_CURVE_POINTS);
+        let idx_1k = snap
+            .phase_corr_freqs_hz
+            .iter()
+            .position(|&f| f >= 1000.0)
+            .unwrap_or(64);
+        assert!(snap.phase_corr_valid[idx_1k]);
+        assert!(snap.phase_corr_curve[idx_1k] < -0.7);
+        assert!(snap.band_envelopes[3] > 0.2);
+
         let mut peak_bin = 0_usize;
         let mut peak_val = -200.0_f32;
         for (idx, &db) in snap.spectrum_db.iter().enumerate() {
@@ -800,6 +918,12 @@ mod tests {
         }
         let peak_hz = snap.spectrum_freqs_hz[peak_bin];
         assert!((peak_hz - 1000.0).abs() < 120.0);
+
+        engine.set_fft_size(4096)?;
+        assert_eq!(engine.fft_size(), 4096);
+        engine.ingest_interleaved(&block);
+        let snap2 = engine.snapshot();
+        assert!(snap2.polar_level_display_scale > 0.0);
         Ok(())
     }
 }
