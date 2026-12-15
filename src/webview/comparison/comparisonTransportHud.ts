@@ -60,7 +60,8 @@ export class ComparisonTransportHud {
       );
     }
 
-    if (this._lastDuration !== duration) {
+    const durationChanged = this._lastDuration !== duration;
+    if (durationChanged) {
       this._lastDuration = duration;
       const durStr = String(duration);
       this._seek.max = durStr;
@@ -68,9 +69,20 @@ export class ComparisonTransportHud {
       this._time.textContent = `/ ${duration.toFixed(2)} s`;
     }
 
-    if (this._lastTime !== time) {
+    const timeChanged = this._lastTime !== time;
+    if (timeChanged) {
       this._lastTime = time;
       this._seek.value = String(time);
+      if (document.activeElement !== this._timeInput) {
+        const formatted = time.toFixed(2);
+        if (this._lastTimeInputVal !== formatted) {
+          this._lastTimeInputVal = formatted;
+          this._timeInput.value = formatted;
+        }
+      }
+    }
+
+    if (timeChanged || durationChanged) {
       const seekPct =
         duration > 0
           ? `${Math.max(0, Math.min(100, (time / duration) * 100)).toFixed(2)}%`
@@ -78,13 +90,6 @@ export class ComparisonTransportHud {
       if (this._lastSeekPct !== seekPct) {
         this._lastSeekPct = seekPct;
         this._seek.style.setProperty("--ear-slider-pct", seekPct);
-      }
-      if (document.activeElement !== this._timeInput) {
-        const formatted = time.toFixed(2);
-        if (this._lastTimeInputVal !== formatted) {
-          this._lastTimeInputVal = formatted;
-          this._timeInput.value = formatted;
-        }
       }
     }
 

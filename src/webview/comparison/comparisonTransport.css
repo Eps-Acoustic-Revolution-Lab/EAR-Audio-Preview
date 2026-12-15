@@ -318,7 +318,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.comparisonMeter[data-overload="true"] {
+.comparisonMeter[data-overload="true"],
+.comparisonMeter [data-meter][data-overload="true"] {
   color: var(--signal-red);
 }
 

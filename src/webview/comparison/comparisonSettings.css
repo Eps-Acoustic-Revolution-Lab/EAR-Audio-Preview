@@ -1,4 +1,5 @@
 .comparisonApp .settingsOverlay .comparisonSettings {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -19,6 +20,7 @@
 .comparisonAdvancedSettings {
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -54,12 +56,15 @@
   grid-template-columns: 184px minmax(0, 1fr);
   min-height: 0;
   flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .compareSettings__nav {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-height: 0;
+  overflow-y: auto;
   padding: 0.9rem 0.75rem;
   border-right: 1px solid var(--edge-line);
   background: var(--surface-0);
@@ -301,13 +306,7 @@
 }
 
 .comparisonApp #settingTab {
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-
-.comparisonApp #settingTab > * {
-  flex-shrink: 0;
+  overflow: hidden;
 }
 
 @media (max-width: 640px) {
