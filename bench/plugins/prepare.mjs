@@ -83,7 +83,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   });
   console.log("Verified and installed " + name);
 }
-const ear = path.join(root, "ear-audio-preview-0.6.0.vsix");
+const pkg = JSON.parse(
+  await fs.readFile(path.join(root, "package.json"), "utf8"),
+);
+const ear =
+  process.env.EAR_VSIX_PATH ||
+  path.join(root, `ear-audio-preview-${pkg.version}.vsix`);
 await exec(
   binary,
   [

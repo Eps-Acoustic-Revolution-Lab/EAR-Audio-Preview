@@ -3,6 +3,7 @@
  * Preview timings retain each plugin's native analysis/render settings.
  */
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawn, execFileSync } from "node:child_process";
@@ -17,9 +18,15 @@ const root = path.resolve(
 const base = path.resolve(process.argv[2] || "");
 if (!process.argv[2])
   throw new Error("Supply the external installed-VSIX work directory");
-const app =
-  process.env.VSCODE_EXECUTABLE ||
-  "/Applications/Visual Studio Code.app/Contents/MacOS/Electron";
+const defaultMacApp = fsSync.existsSync(
+  "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
+)
+  ? "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
+  : "/Applications/Visual Studio Code.app/Contents/MacOS/Electron";
+const app = process.env.VSCODE_EXECUTABLE || defaultMacApp;
+const rootPkg = JSON.parse(
+  await fs.readFile(path.join(root, "package.json"), "utf8"),
+);
 const catalog = JSON.parse(
   await fs.readFile(path.join(root, "doc/metrics/plugin-catalog.json"), "utf8"),
 );
@@ -27,7 +34,7 @@ const entries = [
   {
     key: "ear",
     id: "Eps-Acoustic-Revolution-Lab.ear-audio-preview",
-    version: "0.6.0",
+    version: rootPkg.version,
     view: "earAudioPreview.audioPreview",
   },
   ...(await Promise.all(
@@ -119,29 +126,81 @@ function play(key) {
     : `document.querySelector(${JSON.stringify({ "sukumo28.wav-preview": ".playButton", "huachao.audio-player": "button.play", "jojonki.wave-explorer": ".play-btn", "sunxingwei.specview": "#btn-play", "YongsooIm.audioscope": "#play-toggle", "simzhou.audiolens": "#play" }[key])}).click();`;
 }
 const snapshot = `({text:document.body.innerText.slice(0,5000),visible:document.visibilityState,viewport:[innerWidth,innerHeight,devicePixelRatio],progress:[...document.querySelectorAll('input[type=range],.progressFill,.playhead,.waveform-progress,.progress')].map(e=>({id:e.id,cls:e.className,value:e.value,transform:e.style.transform,left:e.style.left,width:e.style.width})),media:[...document.querySelectorAll('audio')].map(e=>({currentTime:e.currentTime,paused:e.paused,ended:e.ended})),canvases:[...document.querySelectorAll('canvas')].filter(c=>c.offsetWidth>0).map(c=>({id:c.id,cls:c.className,width:c.width,height:c.height})),settings:[...document.querySelectorAll('input,select')].map(e=>({id:e.id,cls:e.className,label:e.getAttribute('aria-label'),value:e.value}))})`;
+const earAnalyzeDefault = process.env.EAR_BENCH_ANALYZE_DEFAULT
+  ? JSON.parse(process.env.EAR_BENCH_ANALYZE_DEFAULT)
+  : null;
+const earVariantLabel = process.env.EAR_BENCH_VARIANT || null;
+function captureDescendantRustEngines(rootPid) {
+  try {
+    const raw = execFileSync("ps", ["-axo", "pid=,ppid=,command="], {
+      encoding: "utf8",
+    });
+    const rows = raw
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const match = /^(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+        if (!match) return null;
+        return {
+          pid: Number(match[1]),
+          ppid: Number(match[2]),
+          command: match[3],
+        };
+      })
+      .filter(Boolean);
+    const descendants = new Set([rootPid]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const r of rows) {
+        if (descendants.has(r.ppid) && !descendants.has(r.pid)) {
+          descendants.add(r.pid);
+          grew = true;
+        }
+      }
+    }
+    const matched = rows.filter(
+      (r) => descendants.has(r.pid) && r.command.includes("ear-engine"),
+    );
+    return {
+      checked: true,
+      rootPid,
+      earEngineBinEnv: process.env.EAR_ENGINE_BIN || null,
+      earEngineDisableEnv: process.env.EAR_ENGINE_DISABLE || null,
+      matchedProcesses: matched,
+    };
+  } catch (err) {
+    return { checked: false, error: String(err), matchedProcesses: [] };
+  }
+}
 const results = [];
 for (const entry of entries) {
   if (selected.length && !selected.includes(entry.key)) continue;
   console.log("Benchmarking " + entry.id);
   const profile = path.join(base, "profiles", "measured-" + entry.key + (process.env.EAR_BENCH_PROFILE_SUFFIX || ""));
   await fs.mkdir(path.join(profile, "User"), { recursive: true });
+  const settingsObj = {
+    "workbench.startupEditor": "none",
+    "security.workspace.trust.enabled": false,
+    "telemetry.telemetryLevel": "off",
+    "update.mode": "none",
+    "workbench.enableExperiments": false,
+    "chat.disableAIFeatures": true,
+    "window.zoomLevel": 0,
+    "window.restoreWindows": "none",
+    "extensions.autoUpdate": false,
+    "extensions.autoCheckUpdates": false,
+    "workbench.colorTheme": "Default Dark Modern",
+    "EarAudioPreview.autoAnalyze": true,
+    "WavPreview.autoAnalyze": true,
+  };
+  if (entry.key === "ear" && earAnalyzeDefault) {
+    settingsObj["EarAudioPreview.analyzeDefault"] = earAnalyzeDefault;
+  }
   await fs.writeFile(
     path.join(profile, "User/settings.json"),
-    JSON.stringify({
-      "workbench.startupEditor": "none",
-      "security.workspace.trust.enabled": false,
-      "telemetry.telemetryLevel": "off",
-      "update.mode": "none",
-      "workbench.enableExperiments": false,
-      "chat.disableAIFeatures": true,
-      "window.zoomLevel": 0,
-      "window.restoreWindows": "none",
-      "extensions.autoUpdate": false,
-      "extensions.autoCheckUpdates": false,
-      "workbench.colorTheme": "Default Dark Modern",
-      "EarAudioPreview.autoAnalyze": true,
-      "WavPreview.autoAnalyze": true,
-    }),
+    JSON.stringify(settingsObj),
   );
   const args = [
     "--user-data-dir=" + profile,
@@ -166,7 +225,14 @@ for (const entry of entries) {
   });
   let outer;
   let debugContext;
-  const row = { ...entry, loads: [] };
+  const row = {
+    ...entry,
+    ...(entry.key === "ear" && earVariantLabel ? { variant: earVariantLabel } : {}),
+    ...(entry.key === "ear" && earAnalyzeDefault
+      ? { analyzeDefault: earAnalyzeDefault }
+      : {}),
+    loads: [],
+  };
   try {
     const editor = await waitFor(() => post("/status"));
     row.editorVersion = editor.vscode;
@@ -343,6 +409,9 @@ for (const entry of entries) {
       .update(screenshot)
       .digest("hex");
     row.runtimeStatus = await post("/status");
+    if (entry.key === "ear") {
+      row.rustEngineProcessEvidence = captureDescendantRustEngines(child.pid);
+    }
     c.close();
     row.status = "completed";
     console.log(
@@ -398,7 +467,7 @@ for (const entry of entries) {
   );
 }
 const report = {
-  date: "2026-10-16",
+  date: new Date().toISOString().slice(0, 10),
   environment: {
     node: process.version,
     cpu: os.cpus()[0].model,

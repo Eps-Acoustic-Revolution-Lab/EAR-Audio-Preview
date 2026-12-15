@@ -1,0 +1,487 @@
+{
+  "date": "2026-12-15T15:56:44.634Z",
+  "workload": {
+    "seed": 19,
+    "signalScale": 0.8,
+    "sampleRate": 48000,
+    "channels": 1,
+    "windowType": "hann",
+    "windowSize": 1024,
+    "hopSize": 80,
+    "warmupRuns": 2,
+    "sampleRuns": 10,
+    "durationsSec": [
+      3,
+      30,
+      60
+    ],
+    "historicalCaseMatch": "render.oouraSpectrogram.3s.w1024h80"
+  },
+  "environment": {
+    "node": "v24.9.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "cpuCores": 18,
+    "gcExposed": true,
+    "oouraVersion": "2.1.6",
+    "essentiaVersion": "0.1.3"
+  },
+  "provenance": {
+    "upstream": {
+      "repository": "https://github.com/sukumo28/vscode-audio-preview",
+      "version": "2.6.0",
+      "commit": "3edd1bc0761d026a2f24d96055ee7430365ba2aa",
+      "sourceSha256": "b1fbe49de3892488a888c6b8803fb4640082aaa5491e238f0b89053aa2771009"
+    },
+    "ear": {
+      "version": "0.8.0",
+      "head": "a5d0e05c226cbfa655b4d8d71b9e3290bad67179",
+      "analyzeServiceSha256": "8f2aec16e358c8189aa4c5fd3476097550d616946c8e2bdc694ab7c9a5bc90e1",
+      "rustBinaryPath": "rust/target/release/ear-engine",
+      "rustBinaryBytes": 5264368,
+      "rustBinarySha256": "41a2ae34060e40d6b9d64ebe0fa51b63834dd26e65086333d6ad5d0b8c9af045"
+    }
+  },
+  "durations": [
+    {
+      "durationSec": 3,
+      "sampleCount": 144000,
+      "frameCount": 1800,
+      "binCount": 512,
+      "rustWarmPid": 77379,
+      "parity": {
+        "frameCount": 1800,
+        "binCount": 512,
+        "totalCells": 921600,
+        "upstreamNonfinite": 3072,
+        "upstreamBadFrameCount": 6,
+        "upstreamBadFramesSample": [
+          1794,
+          1795,
+          1796,
+          1797,
+          1798,
+          1799
+        ],
+        "earJsNonfinite": 0,
+        "earRustNonfinite": 0,
+        "upstreamVsEarJsFinitePairs": 918528,
+        "upstreamVsEarJsIdentical": 918528,
+        "earRustVsEarJsComparedAboveFloor": 921600,
+        "earRustVsEarJsBelowFloorCount": 0,
+        "earRustVsEarJsMaxAbsDbDiff": 15.594767,
+        "earRustVsEarJsMedianAbsDbDiff": 0.009862,
+        "earRustVsEarJsP95AbsDbDiff": 0.051557,
+        "parityNote": "ear-engine computes symmetric Hann in f32 with -160 dB floor (matching Essentia), while Ooura AnalyzeService computes periodic Hann in f64."
+      },
+      "essentiaParity": {
+        "essentiaNonfinite": 0,
+        "comparedAboveFloor": 921600,
+        "maxAbsDbDiff": 0.00042,
+        "medianAbsDbDiff": 0.000001,
+        "p95AbsDbDiff": 0.000004
+      },
+      "results": {
+        "upstreamAudioPreview260": {
+          "samples": 10,
+          "meanMs": 28.6202,
+          "medianMs": 27.3732,
+          "p95Ms": 34.5772,
+          "minMs": 25.8248,
+          "maxMs": 34.5772,
+          "opsPerSec": 34.94,
+          "realtimeFactor": 109.6,
+          "allocKbPerOp": 6231,
+          "trialsMs": [
+            30.897,
+            27.3732,
+            27.3895,
+            27.143,
+            34.5772,
+            34.5692,
+            25.8295,
+            26.4566,
+            25.8248,
+            26.1422
+          ]
+        },
+        "earJsOoura": {
+          "samples": 10,
+          "meanMs": 23.4039,
+          "medianMs": 23.0313,
+          "p95Ms": 26.3925,
+          "minMs": 22.3944,
+          "maxMs": 26.3925,
+          "opsPerSec": 42.73,
+          "realtimeFactor": 130.26,
+          "allocKbPerOp": 3262,
+          "trialsMs": [
+            26.3925,
+            22.8211,
+            22.7805,
+            23.0313,
+            22.6474,
+            23.0491,
+            22.827,
+            22.3944,
+            23.9391,
+            24.1566
+          ]
+        },
+        "earRustWarm": {
+          "samples": 10,
+          "meanMs": 3.8762,
+          "medianMs": 3.8628,
+          "p95Ms": 5.7695,
+          "minMs": 2.429,
+          "maxMs": 5.7695,
+          "opsPerSec": 257.99,
+          "realtimeFactor": 776.64,
+          "allocKbPerOp": 0,
+          "trialsMs": [
+            2.6985,
+            5.6644,
+            3.8628,
+            5.4051,
+            2.9578,
+            5.7695,
+            3.0463,
+            3.056,
+            3.8722,
+            2.429
+          ]
+        },
+        "earRustCold": {
+          "samples": 10,
+          "meanMs": 6.364,
+          "medianMs": 6.4909,
+          "p95Ms": 8.4666,
+          "minMs": 4.9616,
+          "maxMs": 8.4666,
+          "opsPerSec": 157.13,
+          "realtimeFactor": 462.18,
+          "allocKbPerOp": 46.7,
+          "trialsMs": [
+            6.8448,
+            6.4909,
+            6.8388,
+            6.3533,
+            6.1586,
+            6.7148,
+            5.4473,
+            4.9616,
+            8.4666,
+            5.3634
+          ]
+        },
+        "earLegacyEssentia": {
+          "samples": 10,
+          "meanMs": 167.4976,
+          "medianMs": 167.8002,
+          "p95Ms": 169.603,
+          "minMs": 165.6105,
+          "maxMs": 169.603,
+          "opsPerSec": 5.97,
+          "realtimeFactor": 17.88,
+          "allocKbPerOp": 4262.2,
+          "trialsMs": [
+            169.603,
+            168.4765,
+            167.9655,
+            167.8002,
+            166.9753,
+            168.9412,
+            166.7707,
+            165.6105,
+            167.0273,
+            165.8059
+          ]
+        }
+      },
+      "speedups": {
+        "earRustWarmVsUpstreamMean": 7.38,
+        "earRustWarmVsUpstreamMedian": 7.09,
+        "earRustWarmVsEarJsMean": 6.04,
+        "earRustWarmVsEarJsMedian": 5.96,
+        "earRustColdVsUpstreamMean": 4.5,
+        "earJsVsUpstreamMean": 1.22,
+        "earRustWarmVsLegacyEssentiaMean": 43.21
+      }
+    },
+    {
+      "durationSec": 30,
+      "sampleCount": 1440000,
+      "frameCount": 18000,
+      "binCount": 512,
+      "rustWarmPid": 77379,
+      "parity": {
+        "frameCount": 18000,
+        "binCount": 512,
+        "totalCells": 9216000,
+        "upstreamNonfinite": 3072,
+        "upstreamBadFrameCount": 6,
+        "upstreamBadFramesSample": [
+          17994,
+          17995,
+          17996,
+          17997,
+          17998,
+          17999
+        ],
+        "earJsNonfinite": 0,
+        "earRustNonfinite": 0,
+        "upstreamVsEarJsFinitePairs": 9212928,
+        "upstreamVsEarJsIdentical": 9212928,
+        "earRustVsEarJsComparedAboveFloor": 9216000,
+        "earRustVsEarJsBelowFloorCount": 0,
+        "earRustVsEarJsMaxAbsDbDiff": 26.349107,
+        "earRustVsEarJsMedianAbsDbDiff": 0.009884,
+        "earRustVsEarJsP95AbsDbDiff": 0.05162,
+        "parityNote": "ear-engine computes symmetric Hann in f32 with -160 dB floor (matching Essentia), while Ooura AnalyzeService computes periodic Hann in f64."
+      },
+      "essentiaParity": null,
+      "results": {
+        "upstreamAudioPreview260": {
+          "samples": 10,
+          "meanMs": 288.8924,
+          "medianMs": 276.7584,
+          "p95Ms": 345.3104,
+          "minMs": 273.7261,
+          "maxMs": 345.3104,
+          "opsPerSec": 3.46,
+          "realtimeFactor": 108.4,
+          "allocKbPerOp": 36321.8,
+          "trialsMs": [
+            276.7584,
+            276.8908,
+            274.5621,
+            273.7261,
+            339.7594,
+            345.3104,
+            277.6145,
+            274.746,
+            275.4543,
+            274.1024
+          ]
+        },
+        "earJsOoura": {
+          "samples": 10,
+          "meanMs": 231.4652,
+          "medianMs": 229.8408,
+          "p95Ms": 245.3116,
+          "minMs": 226.4802,
+          "maxMs": 245.3116,
+          "opsPerSec": 4.32,
+          "realtimeFactor": 130.53,
+          "allocKbPerOp": 11478.3,
+          "trialsMs": [
+            231.3643,
+            227.9176,
+            229.8408,
+            227.9248,
+            226.4802,
+            227.1024,
+            230.3534,
+            227.2668,
+            241.0901,
+            245.3116
+          ]
+        },
+        "earRustWarm": {
+          "samples": 10,
+          "meanMs": 20.2777,
+          "medianMs": 20.3995,
+          "p95Ms": 20.9315,
+          "minMs": 19.4051,
+          "maxMs": 20.9315,
+          "opsPerSec": 49.32,
+          "realtimeFactor": 1470.62,
+          "allocKbPerOp": 107.6,
+          "trialsMs": [
+            19.4051,
+            20.9315,
+            20.2781,
+            20.9305,
+            19.814,
+            20.3995,
+            20.0314,
+            20.9031,
+            20.5573,
+            19.527
+          ]
+        },
+        "earRustCold": {
+          "samples": 10,
+          "meanMs": 29.3233,
+          "medianMs": 29.2246,
+          "p95Ms": 31.231,
+          "minMs": 27.1744,
+          "maxMs": 31.231,
+          "opsPerSec": 34.1,
+          "realtimeFactor": 1026.53,
+          "allocKbPerOp": 15.8,
+          "trialsMs": [
+            28.8677,
+            28.8138,
+            30.5351,
+            30.0487,
+            27.1744,
+            31.231,
+            29.2246,
+            29.2611,
+            29.0085,
+            29.0678
+          ]
+        },
+        "earLegacyEssentia": null
+      },
+      "speedups": {
+        "earRustWarmVsUpstreamMean": 14.25,
+        "earRustWarmVsUpstreamMedian": 13.57,
+        "earRustWarmVsEarJsMean": 11.41,
+        "earRustWarmVsEarJsMedian": 11.27,
+        "earRustColdVsUpstreamMean": 9.85,
+        "earJsVsUpstreamMean": 1.25,
+        "earRustWarmVsLegacyEssentiaMean": null
+      }
+    },
+    {
+      "durationSec": 60,
+      "sampleCount": 2880000,
+      "frameCount": 36000,
+      "binCount": 512,
+      "rustWarmPid": 77379,
+      "parity": {
+        "frameCount": 36000,
+        "binCount": 512,
+        "totalCells": 18432000,
+        "upstreamNonfinite": 3072,
+        "upstreamBadFrameCount": 6,
+        "upstreamBadFramesSample": [
+          35994,
+          35995,
+          35996,
+          35997,
+          35998,
+          35999
+        ],
+        "earJsNonfinite": 0,
+        "earRustNonfinite": 0,
+        "upstreamVsEarJsFinitePairs": 18428928,
+        "upstreamVsEarJsIdentical": 18428928,
+        "earRustVsEarJsComparedAboveFloor": 18432000,
+        "earRustVsEarJsBelowFloorCount": 0,
+        "earRustVsEarJsMaxAbsDbDiff": 31.721208,
+        "earRustVsEarJsMedianAbsDbDiff": 0.009891,
+        "earRustVsEarJsP95AbsDbDiff": 0.051634,
+        "parityNote": "ear-engine computes symmetric Hann in f32 with -160 dB floor (matching Essentia), while Ooura AnalyzeService computes periodic Hann in f64."
+      },
+      "essentiaParity": null,
+      "results": {
+        "upstreamAudioPreview260": {
+          "samples": 10,
+          "meanMs": 579.1844,
+          "medianMs": 554.916,
+          "p95Ms": 692.5368,
+          "minMs": 542.5309,
+          "maxMs": 692.5368,
+          "opsPerSec": 1.73,
+          "realtimeFactor": 108.12,
+          "allocKbPerOp": 35000.1,
+          "trialsMs": [
+            558.1723,
+            551.3342,
+            553.8701,
+            555.9187,
+            690.2875,
+            692.5368,
+            542.5309,
+            547.1591,
+            554.916,
+            545.1182
+          ]
+        },
+        "earJsOoura": {
+          "samples": 10,
+          "meanMs": 463.9379,
+          "medianMs": 463.0848,
+          "p95Ms": 487.9965,
+          "minMs": 453.949,
+          "maxMs": 487.9965,
+          "opsPerSec": 2.16,
+          "realtimeFactor": 129.57,
+          "allocKbPerOp": 15813.8,
+          "trialsMs": [
+            461.195,
+            455.3368,
+            453.949,
+            455.5075,
+            463.1933,
+            463.0848,
+            454.3821,
+            463.4428,
+            481.2913,
+            487.9965
+          ]
+        },
+        "earRustWarm": {
+          "samples": 10,
+          "meanMs": 41.2731,
+          "medianMs": 41.9795,
+          "p95Ms": 44.391,
+          "minMs": 38.7622,
+          "maxMs": 44.391,
+          "opsPerSec": 24.23,
+          "realtimeFactor": 1429.27,
+          "allocKbPerOp": 184.4,
+          "trialsMs": [
+            41.9795,
+            42.935,
+            39.8627,
+            42.1145,
+            39.5653,
+            42.3111,
+            44.391,
+            38.7622,
+            40.3589,
+            40.4509
+          ]
+        },
+        "earRustCold": {
+          "samples": 10,
+          "meanMs": 57.2523,
+          "medianMs": 56.4411,
+          "p95Ms": 60.5976,
+          "minMs": 54.9112,
+          "maxMs": 60.5976,
+          "opsPerSec": 17.47,
+          "realtimeFactor": 1063.06,
+          "allocKbPerOp": 44.9,
+          "trialsMs": [
+            56.0439,
+            57.8499,
+            59.2978,
+            60.3966,
+            56.2661,
+            55.1567,
+            60.5976,
+            56.4411,
+            55.562,
+            54.9112
+          ]
+        },
+        "earLegacyEssentia": null
+      },
+      "speedups": {
+        "earRustWarmVsUpstreamMean": 14.03,
+        "earRustWarmVsUpstreamMedian": 13.22,
+        "earRustWarmVsEarJsMean": 11.24,
+        "earRustWarmVsEarJsMedian": 11.03,
+        "earRustColdVsUpstreamMean": 10.12,
+        "earJsVsUpstreamMean": 1.25,
+        "earRustWarmVsLegacyEssentiaMean": null
+      }
+    }
+  ]
+}

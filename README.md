@@ -155,6 +155,8 @@ Starting in v0.8.0, desktop offline analysis runs on a native Rust DSP engine (w
 | **Long-Audio Streaming STFT Peak Memory (5 min @ 48 kHz)** | `277.0 MB` (whole-buffer) | `~5.2–5.7 MB` (streaming) | **~49× lower peak RSS** |
 
 > *Notes: Measured on Apple Silicon (`macOS / arm64`); exact speedups vary by hardware and audio length. Output stays within `< 0.03 dB` of the previous engine, with automatic recovery if the background analyzer restarts. See the benchmark report below for full methodology and raw data.*
+>
+> **Cross-Extension Benchmarks (v0.8.0):** On matched 3 s–60 s STFT spectrogram workloads (48 kHz, FFT 1024, hop 80), EAR v0.8.0's Rust engine runs **7.38×–14.25× faster** than upstream `audio-preview 2.6.0` (`4.50×–10.12×` including cold start) with zero invalid tail frames. In real VS Code workflow tests across six audio extensions, EAR v0.8.0 (Rust) opens 60 s stereo spectrograms **6.53× faster** than `audio-preview 2.6.0` (**209.8 ms** vs **1,369.7 ms**) and **2.27× faster** than EAR's previous WASM engine (**476.3 ms**), while keeping playback smooth (**10.0 ms** frame p95) — see the [full six-extension comparison](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.md) for all extensions, package sizes, and workflow notes.
 
 📊 [Full Rust Backend Benchmark Report](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/RUST_BACKEND_BENCHMARK.md) · 🔬 [Comparison against 6 Audio Extensions](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.md)
 

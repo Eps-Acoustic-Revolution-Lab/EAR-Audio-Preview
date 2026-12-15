@@ -155,6 +155,8 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 | **长音频流式 STFT 峰值内存（5 分钟 @ 48 kHz）** | `277.0 MB`（整段缓存） | `~5.2–5.7 MB`（流式处理） | **峰值 RSS 降低约 49×** |
 
 > *说明：以上数据在 Apple Silicon（`macOS / arm64`）上实测，实际倍率随硬件与音频时长略有差异；频谱结果与旧版误差在 `< 0.03 dB` 以内，后台分析进程异常退出时可自动恢复。完整测试方法与原始数据见下方性能测试报告。*
+>
+> **跨插件实测对比（v0.8.0）：** 在 3 秒至 60 秒等参数 STFT 时频谱图负载（48 kHz、FFT 1024、hop 80）下，EAR v0.8.0 的 Rust 引擎较原版 `audio-preview 2.6.0` 快 **7.38×–14.25×**（含冷启动快 **4.50×–10.12×**），且无尾端无效帧。在 6 款音频扩展的 VS Code 实机工作流测试中，EAR v0.8.0（Rust）打开 60 秒立体声频谱图较 `audio-preview 2.6.0` 快 **6.53×**（**209.8 ms** 对比 **1,369.7 ms**），较旧版 WASM 引擎快 **2.27×**（**476.3 ms**），同时保持流畅播放（帧间隔 p95 **10.0 ms**）——完整六款插件实测、包体积与口径说明详见[详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)。
 
 📊 [完整 Rust 后端性能测试报告](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/RUST_BACKEND_BENCHMARK.md) · 🔬 [与 6 款音频插件的详细横评](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.zh-CN.md)
 
