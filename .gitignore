@@ -31,3 +31,5 @@ CLAUDE.md
 /local-tests/
 /rust/target/
 rust/target/
+/apps/ear-macos-monitor/target/
+/apps/ear-macos-monitor/dist/
