@@ -152,13 +152,11 @@ export class ComparisonAlignment {
     dialog.className = "comparisonAlignment";
     dialog.setAttribute("aria-label", "Align audio files");
     dialog.innerHTML = `<h2>Align audio files</h2>
-      <p>Estimate a constant delay within ±2 seconds using the first 60 seconds. Files must have the same decoded sample rate.</p>
       <label>Reference <select data-alignment-reference></select></label>
-      <label>Move this file <select data-alignment-target></select></label>
+      <label>Target <select data-alignment-target></select></label>
       <output data-alignment-result role="status" aria-live="polite"></output>
-      <label class="comparisonAlignment__polarity"><input type="checkbox" data-alignment-polarity>Also compensate inverted polarity</label>
-      <p>Apply changes this comparison session only. Playback, analysis and export use the shifted copy. Moving earlier omits leading samples; moving later adds silence. Reset restores the decoded originals. No file is overwritten.</p>
-      <div class="comparisonAlignment__actions"><button data-alignment-estimate>Estimate</button><button data-alignment-apply disabled>Apply alignment</button><button data-alignment-reset>Reset alignments</button><button data-alignment-close>Close</button></div>`;
+      <label class="comparisonAlignment__polarity"><input type="checkbox" data-alignment-polarity>Compensate inverted polarity</label>
+      <div class="comparisonAlignment__actions"><button data-alignment-estimate>Estimate</button><button data-alignment-apply disabled>Apply</button><button data-alignment-reset>Reset</button><button data-alignment-close>Close</button></div>`;
     this._root.append(dialog);
     this.refreshChoices();
     this.invalidate();

@@ -16,9 +16,9 @@ export default class EqMonitorStripComponent extends Component {
 
     root.innerHTML = `
       <div class="eqMonitorStrip" role="group" aria-label="Headphone curve correction">
-        <button type="button" class="earEqPill js-he-bypass" title="Bypass headphone EQ">BYPASS</button>
+        <button type="button" class="earEqPill js-he-bypass" title="Bypass headphone EQ">Bypass</button>
         <button type="button" class="earEqPill eqMonitorStrip__profile js-he-profile" title="Open curve correction">
-          <span class="eqMonitorStrip__profileText js-he-profileText">No profile — click to set</span>
+          <span class="eqMonitorStrip__profileText js-he-profileText">No profile</span>
           <span class="eqMonitorStrip__chevron" aria-hidden="true">›</span>
         </button>
         <span class="eqMonitorStrip__meta js-he-meta" aria-live="polite"></span>
@@ -51,7 +51,7 @@ export default class EqMonitorStripComponent extends Component {
         bits.push(`${p.preampDb.toFixed(1)} dB`);
         metaEl.textContent = bits.join(" · ");
       } else {
-        profileText.textContent = "No profile — click to set";
+        profileText.textContent = "No profile";
         profileBtn.setAttribute(
           "aria-label",
           "Open curve correction to choose a headphone profile",

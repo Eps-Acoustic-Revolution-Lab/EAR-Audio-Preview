@@ -1,7 +1,4 @@
 import HarmonicTimeline from "./harmonicTimeline";
-/**
- * Inline or fullscreen pane: LUFS + F0 + Onset flux timeline strips.
- */
 import "./loudnessComponent.css";
 import Component from "../../component";
 import { EventType } from "../../events";
@@ -22,6 +19,7 @@ import LoudnessAnalysisState, {
   type LoudnessAnalysisSnapshot,
   type LoudnessProfilesSnapshot,
 } from "./loudnessAnalysisState";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import { quinticBSplineSmooth } from "../../utils/quinticBSpline";
 import {
   plotTimeSecFromClientX,
@@ -140,6 +138,7 @@ export default class LoudnessPane extends Component {
   private _analysisState: LoudnessAnalysisState | null;
   private _ownState: LoudnessAnalysisState | null = null;
   private _labelEl: HTMLElement | null = null;
+  private _cachedBgColor: string | null = null;
 
   constructor(
     mountEl: HTMLElement,
@@ -171,7 +170,7 @@ export default class LoudnessPane extends Component {
     mountEl.innerHTML = `
         <div class="loudnessComponent__summary js-loudnessSummary">
           <span class="loudnessComponent__metric loudnessComponent__metric--source">
-            <span class="loudnessComponent__metricLabel">Source</span>
+            <span class="loudnessComponent__metricLabel">Program</span>
             <span class="loudnessComponent__metricValue js-loudnessSource">Source</span>
           </span>
           <span class="loudnessComponent__metric">
@@ -284,6 +283,17 @@ export default class LoudnessPane extends Component {
 
     this._wirePointerInteraction();
 
+    if (typeof window !== "undefined") {
+      const onThemeChange = () => {
+        this._cachedBgColor = null;
+        this._draw();
+      };
+      window.addEventListener(UI_THEME_CHANGE_EVENT, onThemeChange);
+      this._register({
+        dispose: () =>
+          window.removeEventListener(UI_THEME_CHANGE_EVENT, onThemeChange),
+      });
+    }
     if (typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(() => this._draw());
       ro.observe(this._stripsEl);
@@ -304,9 +314,6 @@ export default class LoudnessPane extends Component {
 
     this._updateLabel();
     if (!this._analysisState) {
-      // A pane constructed directly (without the shared state that
-      // `LoudnessComponent` passes) still analyses its own services, through
-      // the same shared-state code path.
       this._ownState = new LoudnessAnalysisState({
         services: {
           loudness: loudnessService,
@@ -334,14 +341,11 @@ export default class LoudnessPane extends Component {
       this._onAnalysisStateChanged,
     );
     state.addEventListener(LOUDNESS_PROFILES_CHANGED, this._onProfilesChanged);
-    // The shared state owns the single analysis pass; mounting fullscreen joins
-    // it instead of running the services again.
     this._applySharedStatus(state.snapshot);
     this._applyProfiles(state.loudnessProfile, state.sequenceProfile);
     void state.ensureLoaded();
   }
 
-  /** Shared state changed: repaint label/status and drop invalidated curves. */
   private readonly _onAnalysisStateChanged = (event: Event): void => {
     const snapshot = (event as CustomEvent<LoudnessAnalysisSnapshot>).detail;
     if (!snapshot) {
@@ -351,7 +355,6 @@ export default class LoudnessPane extends Component {
     this._applySharedStatus(snapshot);
   };
 
-  /** Fresh profiles (or null after an invalidation) from the shared state. */
   private readonly _onProfilesChanged = (event: Event): void => {
     const detail = (event as CustomEvent<LoudnessProfilesSnapshot>).detail;
     if (!detail) {
@@ -598,12 +601,14 @@ export default class LoudnessPane extends Component {
   }
 
   private _canvasBackgroundColor(wrap: HTMLElement): string {
-    const css = getComputedStyle(wrap);
-    return (
-      css.getPropertyValue("--vscode-editor-background").trim() ||
-      css.backgroundColor ||
-      "#090e0b"
-    );
+    if (!this._cachedBgColor) {
+      const css = getComputedStyle(wrap);
+      this._cachedBgColor =
+        css.getPropertyValue("--vscode-editor-background").trim() ||
+        css.backgroundColor ||
+        "#090e0b";
+    }
+    return this._cachedBgColor;
   }
 
   private _plotCssRect(): { left: number; right: number; width: number } {

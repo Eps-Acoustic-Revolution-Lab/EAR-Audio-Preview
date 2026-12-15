@@ -148,7 +148,7 @@ export default class CurveCorrectionOverlayComponent extends Component {
                     </div>
                   </div>
                   <div class="curveCorrectionOverlay__autoEqFoot">
-                    <span class="curveCorrectionOverlay__previewTag">LIVE PREVIEW</span>
+                    <span class="curveCorrectionOverlay__previewTag">Preview</span>
                     <button type="button" class="panelAction panelAction--primary curveCorrectionOverlay__apply js-cc-apply">Apply preset</button>
                   </div>
                 </div>
@@ -178,7 +178,7 @@ export default class CurveCorrectionOverlayComponent extends Component {
 
           <div class="curveCorrectionOverlay__hudBottom">
             <p class="curveCorrectionOverlay__status js-cc-status" role="status"></p>
-            <span class="curveCorrectionOverlay__telemetry"><span class="curveCorrectionOverlay__bandSummary js-cc-band-summary"></span><span class="js-cc-telemetry">Drag handles · Wheel adjusts Q</span></span>
+            <span class="curveCorrectionOverlay__telemetry"><span class="curveCorrectionOverlay__bandSummary js-cc-band-summary"></span><span class="js-cc-telemetry"></span></span>
           </div>
         </div>
       </div>`;
@@ -759,18 +759,15 @@ export default class CurveCorrectionOverlayComponent extends Component {
       return;
     }
     const p = this._settings.profile;
-    const hint = p
-      ? "Drag handles · Wheel Q"
-      : "Drag handles · Wheel adjusts Q";
-    if (el.textContent !== hint) {
-      el.textContent = hint;
+    if (el.textContent !== "") {
+      el.textContent = "";
     }
     let bandSummary = "";
     if (p) {
       const activeBands = p.filters.filter((f) => f.enabled).length;
       const preamp =
         p.preampDb > 0 ? `+${p.preampDb.toFixed(1)}` : p.preampDb.toFixed(1);
-      bandSummary = `${activeBands} BANDS · PREAMP ${preamp} dB · `;
+      bandSummary = `${activeBands} bands · Preamp ${preamp} dB`;
     }
     if (summary.textContent !== bandSummary) {
       summary.textContent = bandSummary;

@@ -10,6 +10,7 @@ import {
   SEQUENCE_ANALYSIS_INVALIDATED,
   type SequenceAnalysisInvalidatedDetail,
 } from "../../services/sequenceFeatureService";
+import { UI_THEME_CHANGE_EVENT } from "../../utils/uiTheme";
 import "./harmonicTimeline.css";
 
 const pitchClasses = [
@@ -33,6 +34,7 @@ export default class HarmonicTimeline extends Component {
   private _canvas: HTMLCanvasElement;
   private _status: HTMLElement;
   private _button: HTMLButtonElement;
+  private _cachedTextColor: string | null = null;
 
   constructor(
     mount: HTMLElement,
@@ -51,9 +53,7 @@ export default class HarmonicTimeline extends Component {
     this._status = root.querySelector("span");
     this._button = root.querySelector("button");
     const reason = harmonicUnavailableReason(_duration, sampleRate);
-    this._status.textContent =
-      reason ??
-      "Optional · one predominant melody, not polyphonic transcription";
+    this._status.textContent = reason ?? "";
     this._button.disabled = !!reason;
     this._addEventlistener(this._button, "click", () => {
       void this._analyze();
@@ -107,6 +107,17 @@ export default class HarmonicTimeline extends Component {
       const hz = this._profile.melodyHz[i];
       this._status.textContent = `${time.toFixed(2)} s · melody ${Number.isFinite(hz) ? `${hz.toFixed(1)} Hz · confidence ${this._profile.melodyConfidence[i].toFixed(2)}` : "unvoiced"}`;
     });
+    if (typeof window !== "undefined") {
+      const onThemeChange = () => {
+        this._cachedTextColor = null;
+        this.redraw();
+      };
+      window.addEventListener(UI_THEME_CHANGE_EVENT, onThemeChange);
+      this._register({
+        dispose: () =>
+          window.removeEventListener(UI_THEME_CHANGE_EVENT, onThemeChange),
+      });
+    }
     if (typeof ResizeObserver !== "undefined") {
       const observer = new ResizeObserver(() => this.redraw());
       observer.observe(root);
@@ -128,8 +139,7 @@ export default class HarmonicTimeline extends Component {
       this._profile = profile.harmonic;
       this._canvas.hidden = false;
       this._button.textContent = "Chroma & melody analyzed";
-      this._status.textContent =
-        "Chroma: relative strength · Melody: predominant pitch (Hz), gaps are unvoiced";
+      this._status.textContent = "";
       this.redraw();
     } catch {
       if (this._isDisposed) {
@@ -164,7 +174,10 @@ export default class HarmonicTimeline extends Component {
     const { min, max } = this._range();
     const x = (time: number) =>
       44 + ((time - min) / (max - min)) * (width - 52);
-    ctx.fillStyle = getComputedStyle(this._canvas).color || "#aaa";
+    if (!this._cachedTextColor) {
+      this._cachedTextColor = getComputedStyle(this._canvas).color || "#aaa";
+    }
+    ctx.fillStyle = this._cachedTextColor;
     ctx.font = "10px sans-serif";
     for (let bin = 0; bin < 12; bin++) {
       ctx.fillText(pitchClasses[bin], 4, 12 + (11 - bin) * 12);
