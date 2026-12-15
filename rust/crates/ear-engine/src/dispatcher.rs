@@ -1,27 +1,43 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 
-use ear_codecs::SymphoniaStreamDecoder;
-use ear_core::{CancellationToken, EarResult, JobId};
-use ear_protocol::{pack_json_frame, unpack_json_frame, FrameFlags, FrameKind};
-use ear_stft::{CancelToken, ChunkedStftProcessor, StftConfig, StftOutputMode};
+use ear_core::{CancellationToken, EarError, EarResult, JobId};
+use ear_protocol::{EarbFrame, FrameKind, META_LEN_PREFIX_BYTES};
 
 use crate::cache::LruTileCache;
-use crate::commands::{EngineRequest, EngineResponse, StftCacheKey, StftTilePayload};
-use crate::framing::{read_earb_frame, write_earb_frame};
+use crate::commands::{
+    CachedStftTile, EncodedResponse, EngineRequest, EngineResponse, StftCacheKey,
+};
+use crate::comparison::handle_comparison_job;
+use crate::framing::{read_earb_frame, write_encoded_response};
 use crate::handlers::{
     handle_alignment, handle_export_wav, handle_foa_stereo, handle_harmonic, handle_loudness,
     handle_probe, handle_sequence,
 };
+use crate::stft_handler::handle_stft;
 
 const DEFAULT_CACHE_ENTRIES: usize = 64;
-const DEFAULT_CACHE_BYTES: usize = 32 * 1024 * 1024;
-const STREAM_CHUNK_FRAMES: usize = 32_768;
+const DEFAULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TRACKED_TOKENS: usize = 4096;
+
+enum QueuedWork {
+    Compute {
+        job_id: JobId,
+        request: Box<EngineRequest>,
+        frame_payload: Vec<u8>,
+        binary_offset: usize,
+        token: CancellationToken,
+    },
+    Shutdown {
+        job_id: JobId,
+    },
+}
 
 pub struct EngineSession {
-    tile_cache: LruTileCache<StftCacheKey, StftTilePayload>,
-    active_tokens: HashMap<JobId, CancellationToken>,
+    tile_cache: LruTileCache<StftCacheKey, CachedStftTile>,
+    active_tokens: Arc<Mutex<HashMap<JobId, CancellationToken>>>,
 }
 
 impl Default for EngineSession {
@@ -34,12 +50,14 @@ impl EngineSession {
     pub fn new(max_cache_entries: usize, max_cache_bytes: usize) -> Self {
         Self {
             tile_cache: LruTileCache::new(max_cache_entries, max_cache_bytes),
-            active_tokens: HashMap::new(),
+            active_tokens: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
     pub fn register_token(&mut self, token: CancellationToken) {
-        self.active_tokens.insert(token.job_id(), token);
+        if let Ok(mut guard) = self.active_tokens.lock() {
+            guard.insert(token.job_id(), token);
+        }
     }
 
     pub fn cache_hits(&self) -> u64 {
@@ -50,85 +68,116 @@ impl EngineSession {
         self.tile_cache.misses()
     }
 
-    pub fn serve_stdio<R: Read, W: Write>(
+    pub fn serve_stdio<R: Read + Send, W: Write + Send>(
         &mut self,
         reader: &mut R,
         writer: &mut W,
     ) -> EarResult<usize> {
+        let writer_lock = Mutex::new(writer);
+        let tokens = Arc::clone(&self.active_tokens);
+        let (tx, rx) = mpsc::channel::<QueuedWork>();
+
+        let (reader_count, worker_count) = thread::scope(|scope| {
+            let reader_handle = scope.spawn(|| run_reader_loop(reader, &writer_lock, &tokens, tx));
+            let worker_res = self.run_worker_loop(rx, &writer_lock);
+            let reader_res = reader_handle.join().map_err(|_| {
+                EarError::ProtocolError("stdio reader thread terminated unexpectedly".to_string())
+            })?;
+            Ok::<(usize, usize), EarError>((reader_res?, worker_res?))
+        })?;
+
+        Ok(reader_count + worker_count)
+    }
+
+    pub fn dispatch_binary(
+        &mut self,
+        job_id: JobId,
+        request: EngineRequest,
+        binary: &[u8],
+    ) -> EncodedResponse {
+        if let EngineRequest::CancelJob { target_job_id } = request {
+            cancel_target_token(&self.active_tokens, target_job_id);
+            return EncodedResponse::ok(
+                FrameKind::Command,
+                EngineResponse::Cancelled { target_job_id },
+                Vec::new(),
+                false,
+            );
+        }
+        let token = acquire_job_token(&self.active_tokens, job_id);
+        let response = self.execute_request(request, binary, &token);
+        release_job_token(&self.active_tokens, job_id);
+        response
+    }
+
+    fn run_worker_loop<W: Write>(
+        &mut self,
+        rx: mpsc::Receiver<QueuedWork>,
+        writer_lock: &Mutex<&mut W>,
+    ) -> EarResult<usize> {
         let mut processed = 0_usize;
-        while let Some(frame) = read_earb_frame(reader)? {
-            let job_id = frame.header.job_id;
-            let request: EngineRequest = match unpack_json_frame(&frame) {
-                Ok(req) => req,
-                Err(err) => {
-                    let resp = EngineResponse::Error {
-                        message: err.to_string(),
-                    };
-                    let out =
-                        pack_json_frame(FrameKind::Error, FrameFlags::FINAL_CHUNK, job_id, &resp)?;
-                    write_earb_frame(writer, &out)?;
-                    continue;
+        while let Ok(work) = rx.recv() {
+            match work {
+                QueuedWork::Shutdown { job_id } => {
+                    let resp = EncodedResponse::ok(
+                        FrameKind::Command,
+                        EngineResponse::ShutdownAck,
+                        Vec::new(),
+                        false,
+                    );
+                    write_locked(writer_lock, job_id, &resp)?;
+                    processed += 1;
+                    break;
                 }
-            };
-            let is_shutdown = matches!(request, EngineRequest::Shutdown);
-            let (kind, response) = self.dispatch_request(job_id, request);
-            let out_frame = pack_json_frame(kind, FrameFlags::FINAL_CHUNK, job_id, &response)?;
-            write_earb_frame(writer, &out_frame)?;
-            processed += 1;
-            if is_shutdown {
-                break;
+                QueuedWork::Compute {
+                    job_id,
+                    request,
+                    frame_payload,
+                    binary_offset,
+                    token,
+                } => {
+                    let resp =
+                        self.execute_request(*request, &frame_payload[binary_offset..], &token);
+                    release_job_token(&self.active_tokens, job_id);
+                    write_locked(writer_lock, job_id, &resp)?;
+                    processed += 1;
+                }
             }
         }
         Ok(processed)
     }
 
-    pub fn dispatch_request(
+    fn execute_request(
         &mut self,
-        job_id: JobId,
         request: EngineRequest,
-    ) -> (FrameKind, EngineResponse) {
-        let token = self
-            .active_tokens
-            .entry(job_id)
-            .or_insert_with(|| CancellationToken::new(job_id))
-            .clone();
+        binary: &[u8],
+        token: &CancellationToken,
+    ) -> EncodedResponse {
+        if token.is_cancelled() {
+            return EncodedResponse::error(format!("job {} cancelled", token.job_id().as_u64()));
+        }
         let outcome = match request {
             EngineRequest::ProbeFile { path } => handle_probe(&path),
-            EngineRequest::ComputeStft {
-                cache_key,
-                path,
-                pcm,
-                sample_rate,
-                window_size,
-                hop_size,
-                min_freq_hz,
-                max_freq_hz,
-                mel_bins,
-            } => self.handle_stft(
-                &token,
-                cache_key,
-                path.as_deref(),
-                pcm.as_deref(),
-                sample_rate,
-                window_size,
-                hop_size,
-                min_freq_hz,
-                max_freq_hz,
-                mel_bins,
-            ),
+            EngineRequest::ComputeStft(params) => {
+                handle_stft(&mut self.tile_cache, token, &params, binary)
+            }
             EngineRequest::ComputeSequence {
                 pcm,
                 sample_rate,
                 hop_sec,
-            } => handle_sequence(&token, &pcm, sample_rate, hop_sec),
+                include_harmonic,
+            } => handle_sequence(token, pcm, sample_rate, hop_sec, include_harmonic, binary),
             EngineRequest::ComputeHarmonic { pcm, sample_rate } => {
-                handle_harmonic(&token, &pcm, sample_rate)
+                handle_harmonic(token, pcm, sample_rate, binary)
+            }
+            EngineRequest::ComputeComparisonJob(params) => {
+                handle_comparison_job(token, &params, binary)
             }
             EngineRequest::ComputeLoudness {
                 channels,
                 sample_rate,
                 hop_sec,
-            } => handle_loudness(&token, &channels, sample_rate, hop_sec),
+            } => handle_loudness(token, &channels, sample_rate, hop_sec, binary),
             EngineRequest::ComputeAlignment {
                 a_channels,
                 b_channels,
@@ -141,115 +190,181 @@ impl EngineSession {
                 sample_rate,
                 max_lag_sec,
                 gain_match,
+                binary,
             ),
             EngineRequest::ExportWav {
                 channels,
                 sample_rate,
                 bit_depth,
                 attenuate_overload,
-            } => handle_export_wav(&channels, sample_rate, bit_depth, attenuate_overload),
+            } => handle_export_wav(
+                &channels,
+                sample_rate,
+                bit_depth,
+                attenuate_overload,
+                binary,
+            ),
             EngineRequest::RenderFoaStereo {
                 channels,
                 yaw_deg,
                 pitch_deg,
                 roll_deg,
-            } => handle_foa_stereo(&channels, yaw_deg, pitch_deg, roll_deg),
+            } => handle_foa_stereo(&channels, yaw_deg, pitch_deg, roll_deg, binary),
             EngineRequest::CancelJob { target_job_id } => {
-                let target = self
-                    .active_tokens
-                    .entry(target_job_id)
-                    .or_insert_with(|| CancellationToken::new(target_job_id));
-                target.cancel();
-                Ok((
+                cancel_target_token(&self.active_tokens, target_job_id);
+                Ok(EncodedResponse::ok(
                     FrameKind::Command,
                     EngineResponse::Cancelled { target_job_id },
+                    Vec::new(),
+                    false,
                 ))
             }
-            EngineRequest::Shutdown => Ok((FrameKind::Command, EngineResponse::ShutdownAck)),
+            EngineRequest::Shutdown => Ok(EncodedResponse::ok(
+                FrameKind::Command,
+                EngineResponse::ShutdownAck,
+                Vec::new(),
+                false,
+            )),
         };
         match outcome {
-            Ok(pair) => pair,
-            Err(message) => (FrameKind::Error, EngineResponse::Error { message }),
+            Ok(resp) => resp,
+            Err(message) => EncodedResponse::error(message),
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn handle_stft(
-        &mut self,
-        token: &CancellationToken,
-        cache_key: String,
-        path: Option<&str>,
-        pcm: Option<&[f32]>,
-        sample_rate: u32,
-        window_size: usize,
-        hop_size: usize,
-        min_freq_hz: f64,
-        max_freq_hz: f64,
-        mel_bins: usize,
-    ) -> Result<(FrameKind, EngineResponse), String> {
-        token.check().map_err(|err| err.to_string())?;
-        let key = StftCacheKey {
-            cache_key,
-            window_size,
-            hop_size,
-            min_freq_millihz: (min_freq_hz.max(0.0) * 1000.0).round() as u64,
-            max_freq_millihz: (max_freq_hz.max(0.0) * 1000.0).round() as u64,
-            mel_bins,
-        };
-        if let Some(cached) = self.tile_cache.get(&key) {
-            let mut hit = cached.clone();
-            hit.cache_hit = true;
-            return Ok((FrameKind::StftTile, EngineResponse::StftReady(hit)));
-        }
-
-        let mut cfg = StftConfig::new(window_size, hop_size, f64::from(sample_rate));
-        cfg.min_frequency_hz = min_freq_hz;
-        cfg.max_frequency_hz = max_freq_hz;
-        if mel_bins > 0 {
-            cfg.output_mode = StftOutputMode::MelDb {
-                num_filters: mel_bins,
-                floor_db: -160.0,
-            };
-        }
-        let stft_cancel = CancelToken::new();
-        let mut processor = ChunkedStftProcessor::with_cancel(cfg, stft_cancel.clone())
-            .map_err(|err| err.to_string())?;
-
-        if let Some(samples) = pcm {
-            processor.reserve_samples(samples.len());
-            for chunk in samples.chunks(STREAM_CHUNK_FRAMES) {
-                if token.is_cancelled() {
-                    stft_cancel.cancel();
-                }
-                processor.push_chunk(chunk).map_err(|err| err.to_string())?;
+fn run_reader_loop<R: Read, W: Write>(
+    reader: &mut R,
+    writer_lock: &Mutex<&mut W>,
+    tokens: &Arc<Mutex<HashMap<JobId, CancellationToken>>>,
+    tx: mpsc::Sender<QueuedWork>,
+) -> EarResult<usize> {
+    let mut handled_inline = 0_usize;
+    loop {
+        let frame = match read_earb_frame(reader) {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(err) => {
+                let resp = EncodedResponse::error(err.to_string());
+                let _ = write_locked(writer_lock, JobId::new(0), &resp);
+                return Err(err);
             }
-        } else if let Some(file_path) = path {
-            let mut decoder = SymphoniaStreamDecoder::from_path(Path::new(file_path))
-                .map_err(|e| e.to_string())?;
-            while let Some(chunk) = decoder
-                .next_chunk(STREAM_CHUNK_FRAMES)
-                .map_err(|e| e.to_string())?
-            {
-                if token.is_cancelled() {
-                    stft_cancel.cancel();
-                }
-                if let Some(ch0) = chunk.channels.first() {
-                    processor.push_chunk(ch0).map_err(|err| err.to_string())?;
+        };
+        let job_id = frame.header.job_id;
+        let (request, binary_offset) = match decode_request_frame(&frame) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let resp = EncodedResponse::error(err.to_string());
+                write_locked(writer_lock, job_id, &resp)?;
+                handled_inline += 1;
+                continue;
+            }
+        };
+        match request {
+            EngineRequest::CancelJob { target_job_id } => {
+                cancel_target_token(tokens, target_job_id);
+                let resp = EncodedResponse::ok(
+                    FrameKind::Command,
+                    EngineResponse::Cancelled { target_job_id },
+                    Vec::new(),
+                    false,
+                );
+                write_locked(writer_lock, job_id, &resp)?;
+                handled_inline += 1;
+            }
+            EngineRequest::Shutdown => {
+                let _ = tx.send(QueuedWork::Shutdown { job_id });
+                break;
+            }
+            other => {
+                let token = acquire_job_token(tokens, job_id);
+                if tx
+                    .send(QueuedWork::Compute {
+                        job_id,
+                        request: Box::new(other),
+                        frame_payload: frame.payload,
+                        binary_offset,
+                        token,
+                    })
+                    .is_err()
+                {
+                    break;
                 }
             }
-        } else {
-            return Err("ComputeStft requires either 'pcm' or 'path'".to_string());
         }
+    }
+    Ok(handled_inline)
+}
 
-        let output = processor.finish().map_err(|err| err.to_string())?;
-        let weight = output.values.len() * core::mem::size_of::<f32>();
-        let tile = StftTilePayload {
-            frame_count: output.frame_count,
-            bin_count: output.bin_count,
-            cache_hit: false,
-            values: output.values,
-        };
-        self.tile_cache.insert(key, tile.clone(), weight);
-        Ok((FrameKind::StftTile, EngineResponse::StftReady(tile)))
+fn decode_request_frame(frame: &EarbFrame) -> EarResult<(EngineRequest, usize)> {
+    if frame.payload.len() < META_LEN_PREFIX_BYTES {
+        return Err(EarError::ProtocolError(format!(
+            "binary frame payload too short: expected >= {META_LEN_PREFIX_BYTES} bytes, got {}",
+            frame.payload.len()
+        )));
+    }
+    let meta_len = u32::from_le_bytes([
+        frame.payload[0],
+        frame.payload[1],
+        frame.payload[2],
+        frame.payload[3],
+    ]) as usize;
+    let meta_end = META_LEN_PREFIX_BYTES
+        .checked_add(meta_len)
+        .ok_or_else(|| EarError::ProtocolError("meta_len overflow".to_string()))?;
+    if meta_end > frame.payload.len() {
+        return Err(EarError::ProtocolError(format!(
+            "meta_len {meta_len} exceeds payload size {}",
+            frame.payload.len() - META_LEN_PREFIX_BYTES
+        )));
+    }
+    let request: EngineRequest =
+        serde_json::from_slice(&frame.payload[META_LEN_PREFIX_BYTES..meta_end])
+            .map_err(|err| EarError::ProtocolError(format!("meta json decode failed: {err}")))?;
+    Ok((request, meta_end))
+}
+
+fn write_locked<W: Write>(
+    writer_lock: &Mutex<&mut W>,
+    job_id: JobId,
+    resp: &EncodedResponse,
+) -> EarResult<()> {
+    let mut guard = writer_lock
+        .lock()
+        .map_err(|_| EarError::ProtocolError("stdio writer lock poisoned".to_string()))?;
+    write_encoded_response(*guard, job_id, resp)
+}
+
+fn acquire_job_token(
+    tokens: &Arc<Mutex<HashMap<JobId, CancellationToken>>>,
+    job_id: JobId,
+) -> CancellationToken {
+    if let Ok(mut guard) = tokens.lock() {
+        return guard
+            .entry(job_id)
+            .or_insert_with(|| CancellationToken::new(job_id))
+            .clone();
+    }
+    CancellationToken::new(job_id)
+}
+
+fn cancel_target_token(
+    tokens: &Arc<Mutex<HashMap<JobId, CancellationToken>>>,
+    target_job_id: JobId,
+) {
+    if let Ok(mut guard) = tokens.lock() {
+        if guard.len() >= MAX_TRACKED_TOKENS {
+            guard.retain(|_, tok| !tok.is_cancelled());
+        }
+        let token = guard
+            .entry(target_job_id)
+            .or_insert_with(|| CancellationToken::new(target_job_id));
+        token.cancel();
+    }
+}
+
+fn release_job_token(tokens: &Arc<Mutex<HashMap<JobId, CancellationToken>>>, job_id: JobId) {
+    if let Ok(mut guard) = tokens.lock() {
+        guard.remove(&job_id);
     }
 }

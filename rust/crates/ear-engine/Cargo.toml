@@ -17,5 +17,6 @@ ear-export.workspace = true
 ear-protocol.workspace = true
 ear-spatial.workspace = true
 ear-stft.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

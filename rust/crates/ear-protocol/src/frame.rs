@@ -18,6 +18,7 @@ pub enum FrameKind {
     Error = 8,
     Progress = 9,
     Config = 10,
+    ComparisonResult = 11,
 }
 
 impl FrameKind {
@@ -37,6 +38,7 @@ impl FrameKind {
             8 => Ok(Self::Error),
             9 => Ok(Self::Progress),
             10 => Ok(Self::Config),
+            11 => Ok(Self::ComparisonResult),
             _ => Err(EarError::ProtocolError(format!(
                 "unknown EARB frame kind: {raw}"
             ))),
@@ -54,6 +56,7 @@ impl FrameFlags {
     pub const FINAL_CHUNK: Self = Self(1 << 1);
     pub const LITTLE_ENDIAN_F32: Self = Self(1 << 2);
     pub const CANCELLED: Self = Self(1 << 3);
+    pub const BINARY_ENVELOPE: Self = Self(1 << 4);
 
     pub const fn from_bits(bits: u32) -> Self {
         Self(bits)
