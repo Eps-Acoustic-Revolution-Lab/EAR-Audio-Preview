@@ -45,16 +45,20 @@ import {
   normalizeUiColorTheme,
   UI_THEME_CHANGE_EVENT,
 } from "../utils/uiTheme";
+import { triggerPixelMatrixRipple } from "../utils/pixelMatrixRipple";
 import {
-  fillDotMatrixBackdrop,
-  getOscilloscopeTheme,
-} from "../utils/dotMatrixCanvas";
-import {
-  PIXEL_ICON_PLAY,
-  PIXEL_ICON_PLUS,
-  PIXEL_ICON_SLIDERS,
-  pixelIconSvg,
-} from "../utils/pixelIcons";
+  COMPARISON_SHORTCUT_GROUPS,
+  buildComparisonTimeAxis,
+  buildProfileYAxis,
+  comparisonShellMarkup,
+  comparisonTrackItemMarkup,
+  computeStftDisplayHeight,
+  createWaveRowHeader,
+  drawComparisonProfileBackdrop,
+  drawProfileSeries,
+  formatStftScaleReadout,
+  renderWaveExpandButton,
+} from "./comparisonPixelArt";
 import { ComparisonTransportHud } from "./comparisonTransportHud";
 import {
   FilterResponseVisual,
@@ -85,50 +89,6 @@ import { WebviewMessageType } from "../../message";
 import { setLoudnessWorkletModuleUrl } from "../utils/loudnessWorkletLoader";
 import { colorStftColumns } from "./stftColor";
 import { ComparisonAlignment } from "./comparisonAlignment";
-
-function drawProfileSeries(
-  ctx: CanvasRenderingContext2D,
-  times: Float32Array,
-  values: Float32Array,
-  bounds: {
-    start: number;
-    end: number;
-    width: number;
-    height: number;
-    feature: string | undefined;
-    onsetMax: number;
-  },
-): void {
-  const { start, end, width, height, feature, onsetMax } = bounds;
-  const span = Math.max(0.001, end - start),
-    f0Scale = Math.log2(4000 / 50),
-    plotHeight = height - 8;
-  ctx.beginPath();
-  let drawing = false;
-  for (let i = 0; i < times.length; i++) {
-    const time = times[i],
-      value = values[i];
-    if (time < start || time > end || !Number.isFinite(value)) {
-      drawing = false;
-      continue;
-    }
-    const x = ((time - start) / span) * width;
-    const normalized =
-      feature === "lufs"
-        ? (value + 70) / 70
-        : feature === "f0"
-          ? Math.log2(Math.max(50, value) / 50) / f0Scale
-          : value / onsetMax;
-    const y = height - Math.max(0, Math.min(1, normalized)) * plotHeight;
-    if (drawing) {
-      ctx.lineTo(x, y);
-    } else {
-      ctx.moveTo(x, y);
-      drawing = true;
-    }
-  }
-  ctx.stroke();
-}
 
 export class ComparisonApp {
   private readonly _alignment: ComparisonAlignment;
@@ -292,19 +252,7 @@ export class ComparisonApp {
     this.transport = new ComparisonTransport(this.session, context);
     this.transport.addEventListener("change", this._onTransportChange);
     this._root.className = "comparisonApp";
-    this._root.innerHTML = `<header class="comparisonChrome stickyHeaderChrome"><div class="comparisonTracks workspaceChrome" data-tracks></div><nav class="comparisonTabs workspaceChrome" role="tablist" aria-label="Visualization mode"><div class="workspaceChrome__tabs"><div class="workspaceChrome__focus earEqSlidingFocus" aria-hidden="true"></div>${[
-      ["stft", "STFT"],
-      ["live", "Live Spec"],
-      ["edit", "Edit & Export"],
-      ["loudness", "Loudness"],
-    ]
-      .map(
-        ([id, label]) =>
-          `<button class="workspacePane__tab" role="tab" data-pane="${id}">${label}</button>`,
-      )
-      .join(
-        "",
-      )}</div><button data-add class="workspaceChrome__settingsBtn" aria-label="Add audio" title="Add audio">${pixelIconSvg(PIXEL_ICON_PLUS, "workspaceChrome__settingsIcon", 14)}</button><button class="workspaceChrome__settingsBtn js-openSettings" aria-label="Pane settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">${pixelIconSvg(PIXEL_ICON_SLIDERS, "workspaceChrome__settingsIcon", 15)}</button></nav><div class="comparisonSettings"><label>Window <input data-window type="number" min="10" max="320" step="10" value="80">ms</label><label>Hop <input data-hop type="number" min="5" max="200" step="5" value="20">ms</label><label>Spectrum weighting <select data-weight><option value="none">None</option><option value="a">A-weighted</option></select></label><label>Tilt <input data-tilt type="number" min="-12" max="12" step="0.5" value="0">dB/oct</label><button data-reset>Reset view</button></div></header><div class="comparisonStatus" role="status" aria-live="polite" data-status>Loading audio…</div><section class="comparisonWave" data-waves></section><main class="comparisonDeck" data-deck></main><div class="comparisonTransport"><button class="comparisonTransport__play" data-play data-playing="false" aria-label="Play comparison">${pixelIconSvg(PIXEL_ICON_PLAY, "comparisonTransport__playIcon", 12)}<span>Play</span></button><input class="comparisonTransport__slider" data-seek aria-label="Global playback position" type="range" min="0" max="0" step="0.001" value="0" style="--ear-slider-pct: 0%"><label class="comparisonTime"><input data-time-input type="number" min="0" max="0" step="0.01" value="0.00" aria-label="Playback time in seconds"><span data-time>/ 0.00 s</span></label><label class="comparisonLoop"><input type="checkbox" data-loop><span class="comparisonLoop__dot" aria-hidden="true"></span><span>Loop</span></label><label class="comparisonVolume"><span class="comparisonVolume__label">Vol</span><input class="comparisonTransport__slider" data-volume title="Double-click to reset to 100%" aria-label="Master volume" type="range" min="0" max="120" value="100" style="--ear-slider-pct: 83.3%"></label><button class="workspaceChrome__settingsBtn comparisonTransport__monitorBtn" data-open-monitor aria-label="Open monitor" aria-haspopup="dialog" aria-expanded="false" title="Monitor">Monitor</button><span class="comparisonMeter"><span class="comparisonMeter__bars" aria-hidden="true"><i data-meter-left></i><i data-meter-right></i></span><span data-meter>−∞ dBFS</span></span></div><div id="comparisonSettingsOverlayMount"></div>`;
+    this._root.innerHTML = comparisonShellMarkup();
     this._transportHud = new ComparisonTransportHud(this._root);
     this.bindMenu(this.element("[data-waves]"), false);
     this._alignment = new ComparisonAlignment(
@@ -345,47 +293,7 @@ export class ComparisonApp {
     this._root.append(shortcutsMount);
     this._shortcuts = new KeyboardShortcutsOverlayComponent(
       "#comparisonShortcuts",
-      [
-        {
-          title: "Playback",
-          shortcuts: [
-            { keys: ["Space"], description: "Play / pause comparison" },
-            { keys: ["Click figure"], description: "Set playback position" },
-          ],
-        },
-        {
-          title: "Zoom & navigation",
-          shortcuts: [
-            {
-              keys: ["Drag"],
-              description: "Zoom selected time and frequency range",
-            },
-            {
-              keys: ["Ctrl / Cmd", "+", "Drag"],
-              description: "Zoom time axis only",
-            },
-            {
-              keys: ["Shift", "+", "Drag"],
-              description: "Zoom frequency axis only",
-            },
-            { keys: ["Double-click"], description: "Reset both axes" },
-            {
-              keys: ["Right-click"],
-              description: "Open comparison actions and layout menu",
-            },
-          ],
-        },
-        {
-          title: "Panels",
-          shortcuts: [
-            { keys: ["?"], description: "Show / hide this shortcut panel" },
-            {
-              keys: ["Esc"],
-              description: "Close help, settings or fullscreen",
-            },
-          ],
-        },
-      ],
+      COMPARISON_SHORTCUT_GROUPS,
     );
     const help = document.createElement("button");
     help.textContent = "?";
@@ -818,7 +726,7 @@ export class ComparisonApp {
         node.remove();
       }
     }
-    for (const track of tracks) {
+    for (const [index, track] of tracks.entries()) {
       let item = Array.from(root.children).find(
         (node: HTMLElement) => node.dataset.trackId === track.id,
       ) as HTMLElement;
@@ -826,7 +734,7 @@ export class ComparisonApp {
         item = document.createElement("div");
         item.className = "comparisonTrack";
         item.dataset.trackId = track.id;
-        item.innerHTML = `<button class="comparisonTrack__active" data-action="active" aria-label="Participate in comparison"><span aria-hidden="true"></span></button><button class="comparisonTrack__name" data-action="focus"></button><div class="comparisonTrack__actions"><button class="comparisonTrack__icon" data-action="mute" aria-label="Mute track"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="speakerOn" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="speakerOff" d="m16 9 5 6m0-6-5 6"/></svg></button><button class="comparisonTrack__icon" data-action="reload" aria-label="Reload changed source file" title="Reload changed source file" hidden>↻</button><button class="comparisonTrack__icon" data-action="remove" aria-label="Remove from comparison" title="Remove from comparison (does not delete file)">×</button></div>`;
+        item.innerHTML = comparisonTrackItemMarkup();
         this.bindMenu(item, false);
         const current = () =>
           this.session.tracks.find((t) => t.id === track.id);
@@ -836,10 +744,18 @@ export class ComparisonApp {
           const t = current();
           if (t) {
             this.session.setActive(t.id, !t.active);
+            triggerPixelMatrixRipple(item, {
+              durationMs: 280,
+              originX: 0.08,
+              originY: 0.5,
+            });
           }
         };
         item.querySelector<HTMLButtonElement>('[data-action="focus"]').onclick =
-          () => this.session.setFocus(track.id);
+          () => {
+            this.session.setFocus(track.id);
+            triggerPixelMatrixRipple(item, { durationMs: 280 });
+          };
         item.querySelector<HTMLButtonElement>('[data-action="mute"]').onclick =
           () => {
             const t = current();
@@ -851,8 +767,6 @@ export class ComparisonApp {
           '[data-action="reload"]',
         ).onclick = () => {
           this.transport.pause();
-          // Settle old jobs before the host advances the source revision, even
-          // when reading or decoding the replacement file later fails.
           this._analysis?.cancel(track.id);
           this._post({ type: "compare.reload", id: track.id });
         };
@@ -868,7 +782,9 @@ export class ComparisonApp {
       }
       item.style.setProperty("--track-color", track.color);
       item.dataset.active = String(track.active);
+      item.dataset.muted = String(track.muted);
       item.dataset.focused = String(this.session.focus?.id === track.id);
+      item.dataset.channelIdx = String(index + 1).padStart(2, "0");
       const name = item.querySelector<HTMLButtonElement>(
         '[data-action="focus"]',
       );
@@ -910,12 +826,9 @@ export class ComparisonApp {
       const row = document.createElement("div");
       row.className = "comparisonWave__row";
       row.style.setProperty("--track-color", track.color);
-      const label = document.createElement("div");
-      label.className = "comparisonWave__label";
-      label.textContent = track.name;
       const plot = document.createElement("div");
       plot.className = "comparisonFigure--overlayHost";
-      row.append(label, plot);
+      row.append(createWaveRowHeader(track), plot);
       parent.append(row);
       const canvases = this._waveforms.draw(plot, track);
       for (const canvas of canvases) {
@@ -932,8 +845,7 @@ export class ComparisonApp {
     if (others.length) {
       const toggle = document.createElement("button");
       toggle.dataset.wavesExpand = "true";
-      toggle.textContent = `${this.session.expanded ? "▾" : "▸"} ${others.length} more waveforms`;
-      toggle.setAttribute("aria-expanded", String(this.session.expanded));
+      renderWaveExpandButton(toggle, this.session.expanded, others);
       root.append(toggle);
       const extra = document.createElement("div");
       extra.className = "comparisonWave__extra";
@@ -953,8 +865,7 @@ export class ComparisonApp {
         for (const trigger of this._root.querySelectorAll<HTMLButtonElement>(
           "[data-waves-expand]",
         )) {
-          trigger.textContent = `${this.session.expanded ? "▾" : "▸"} ${others.length} more waveforms`;
-          trigger.setAttribute("aria-expanded", String(this.session.expanded));
+          renderWaveExpandButton(trigger, this.session.expanded, others);
         }
       };
     }
@@ -1035,6 +946,11 @@ export class ComparisonApp {
         root.append(grid);
       }
       grid.hidden = !this.session.stft.visible;
+      const stftHeight = computeStftDisplayHeight(
+        this.session.stft.height,
+        columns,
+        count,
+      );
       for (const track of this.session.tracks) {
         const canvas =
           Array.from(
@@ -1045,7 +961,7 @@ export class ComparisonApp {
         canvas.closest<HTMLElement>(".comparisonFigure").dataset.active =
           String(track.active);
         if (
-          canvas.style.height !== String(this.session.stft.height) + "px" ||
+          canvas.style.height !== String(stftHeight) + "px" ||
           canvas.width !==
             Math.ceil(
               Math.max(
@@ -1058,35 +974,37 @@ export class ComparisonApp {
               ) * Math.min(2, window.devicePixelRatio || 1),
             )
         ) {
-          canvasContext(canvas, this.session.stft.height);
+          canvasContext(canvas, stftHeight);
           delete canvas.dataset.drawnKey;
         }
         canvas.dataset.stft = track.id;
         canvas.dataset.timeline = "true";
+        const figureEl = canvas.closest<HTMLElement>(".comparisonFigure");
+        const head = figureEl.querySelector<HTMLElement>(
+          ".comparisonFigure__head",
+        );
         const frequencyLabel =
-          canvas
-            .closest(".comparisonFigure")
-            .querySelector<HTMLElement>(".comparisonFigure__frequencies") ??
-          document.createElement("div");
+          figureEl.querySelector<HTMLElement>(
+            ".comparisonFigure__frequencies",
+          ) ?? document.createElement("div");
         frequencyLabel.className = "comparisonFigure__frequencies";
-        frequencyLabel.textContent = `${this.session.view.minHz.toFixed(0)} Hz – ${(this.session.view.maxHz / 1000).toFixed(2)} kHz · ${this.session.stft.frequencyScale} · common scale ${this.session.stft.dbLow}…${this.session.stft.dbHigh} dBFS`;
-        canvas.parentElement.before(frequencyLabel);
-        const axis =
-          canvas
-            .closest(".comparisonFigure")
-            .querySelector<HTMLElement>(".comparisonFigure__axis") ??
-          document.createElement("div");
-        axis.replaceChildren();
-        axis.className = "comparisonFigure__axis";
-        for (let i = 0; i < 3; i++) {
-          const tick = document.createElement("span");
-          tick.textContent =
-            (
-              this.session.view.start +
-              ((this.session.view.end - this.session.view.start) * i) / 2
-            ).toFixed(2) + " s";
-          axis.append(tick);
+        frequencyLabel.textContent = formatStftScaleReadout(
+          this.session.view.minHz,
+          this.session.view.maxHz,
+          this.session.stft.frequencyScale,
+          this.session.stft.dbLow,
+          this.session.stft.dbHigh,
+        );
+        if (head && frequencyLabel.parentElement !== head) {
+          head.append(frequencyLabel);
+        } else if (!head) {
+          canvas.parentElement.before(frequencyLabel);
         }
+        const axis = buildComparisonTimeAxis(
+          this.session.view.start,
+          this.session.view.end,
+          figureEl.querySelector<HTMLElement>(".comparisonFigure__axis"),
+        );
         canvas.parentElement.after(axis);
         if (isNew) {
           this.mountTimelineOverlay(canvas.parentElement);
@@ -1156,8 +1074,10 @@ export class ComparisonApp {
     legend.className = "comparisonLegend";
     for (const track of this.session.activeTracks) {
       const text = document.createElement("span");
-      text.style.color = track.color;
+      text.className = "comparisonLegend__item";
+      text.style.setProperty("--track-color", track.color);
       text.dataset.legendTrack = track.id;
+      text.dataset.muted = String(track.muted);
       text.textContent = track.name + (track.muted ? " · muted" : "");
       legend.append(text);
     }
@@ -1166,18 +1086,24 @@ export class ComparisonApp {
   private figure(
     parent: HTMLElement,
     title: string,
-    color = "#bbb",
+    color?: string,
   ): HTMLCanvasElement {
     const figure = document.createElement("section");
     figure.className = "comparisonFigure";
+    if (color) {
+      figure.style.setProperty("--track-color", color);
+      figure.dataset.hasTrackColor = "true";
+    }
+    const head = document.createElement("div");
+    head.className = "comparisonFigure__head";
     const heading = document.createElement("h3");
     heading.textContent = title;
-    heading.style.color = color;
+    head.append(heading);
     const canvasWrap = document.createElement("div");
     canvasWrap.className = "comparisonFigure__canvasWrap";
     const canvas = document.createElement("canvas");
     canvasWrap.append(canvas);
-    figure.append(heading, canvasWrap);
+    figure.append(head, canvasWrap);
     parent.append(figure);
     canvasContext(canvas, 260);
     return canvas;
@@ -1702,6 +1628,19 @@ export class ComparisonApp {
       const canvas = this.figure(root, label);
       canvas.dataset.feature = key;
       canvas.dataset.timeline = "true";
+      const figureEl = canvas.closest<HTMLElement>(".comparisonFigure");
+      const head = figureEl?.querySelector<HTMLElement>(
+        ".comparisonFigure__head",
+      );
+      if (head) {
+        const readout = document.createElement("div");
+        readout.className = "comparisonFigure__frequencies";
+        head.append(readout);
+      }
+      canvas.parentElement.append(buildProfileYAxis(key));
+      canvas.parentElement.after(
+        buildComparisonTimeAxis(this.session.view.start, this.session.view.end),
+      );
       this.mountTimelineOverlay(canvas.parentElement);
       this.bindTimeline(canvas, false);
       this.bindMenu(canvas.parentElement, false);
@@ -1750,9 +1689,13 @@ export class ComparisonApp {
   }
 
   private bindLoudnessHover(canvas: HTMLCanvasElement): void {
-    const readout = canvas.parentElement.querySelector<HTMLElement>(
-      ".comparisonFigure__frequencies",
-    );
+    const readout =
+      canvas.parentElement?.querySelector<HTMLElement>(
+        ".comparisonFigure__frequencies",
+      ) ??
+      canvas
+        .closest(".comparisonFigure")
+        ?.querySelector<HTMLElement>(".comparisonFigure__frequencies");
     if (!readout) {
       return;
     }
@@ -1818,12 +1761,9 @@ export class ComparisonApp {
     }
   }
   private drawProfileCanvas(canvas: HTMLCanvasElement, onsetMax: number): void {
-    const { ctx, width, height } = canvasContext(canvas, 155);
-    const { canvasBg, dotGrid } = getOscilloscopeTheme();
-    ctx.fillStyle = canvasBg;
-    ctx.fillRect(0, 0, width, height);
-    fillDotMatrixBackdrop(ctx, 0, 0, width, height, 1, dotGrid);
+    const { ctx, width, height } = canvasContext(canvas, 122);
     const feature = canvas.dataset.feature;
+    drawComparisonProfileBackdrop(ctx, width, height, feature);
     const { start, end } = this.session.view;
     const bounds = { start, end, width, height, feature, onsetMax };
     ctx.setLineDash([]);
