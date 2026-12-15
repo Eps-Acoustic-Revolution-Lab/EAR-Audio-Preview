@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.8.0] - 2026-12-15
+
+### Added
+
+- **Unified 11-crate Rust offline audio engine (`rust/crates/*`), `ear-wasm`, and `ear-engine` binary `EARB` stdio sidecar**: pure-Rust (`#![forbid(unsafe_code)]`) chunked streaming DSP covering STFT/Mel (`ear-stft`), F0/onset/harmonic/loudness/alignment (`ear-analysis`), multi-format decoding (`ear-codecs`), WAV export (`ear-export`), FOA spatial (`ear-spatial`), and binary `EARB` IPC (`ear-protocol`, `ear-engine`).
+- **End-to-end Rust backend benchmark & stability verification (`bench/rustBackendReport.json`, `bench/RUST_BACKEND_BENCHMARK.md`)**: measured on `darwin/arm64` (Node `v24.9.0`) against legacy Essentia/TS (`EAR_ENGINE_DISABLE=1`):
+  - Comparison STFT tile: **81.82×** (`10s`: `252.83 → 3.09 ms`) and **113.42×** (`30s`: `740.62 → 6.53 ms`)
+  - Sequence + Harmonic (Chroma & Melody): **43.82–45.66×** (`60s`: `5,341.15 → 117.08 ms`)
+  - Single-file STFT spectrogram: **30.24–40.54×** (`180s`: `2,581.33 → 63.67 ms`)
+  - Sequence F0 + Onset: **21.91–31.85×** (`60s`: `995.70 → 31.26 ms`)
+  - Cold-start 5s STFT (incl. sidecar spawn): **21.60×** (`133.05 → 6.16 ms`)
+  - Comparison Live spectrum (bounded FFT window slice): **2.24–2.31×** (`30s`: `0.83 → 0.37 ms`)
+  - Chunked streaming STFT 300s @ 48 kHz (`ear-stft` sink): `O(1)` working memory at `~5.2–5.7 MB` peak RSS vs `277.0 MB` whole-buffer (`~49×` lower)
+  - Verified sub-`0.03 dB` STFT/comparison parity, `0/100` endurance errors (`+0.72 MB` child RSS over 100 requests), `15/15` cancellation-storm recovery, malformed-input fuzzing resilience, `SIGKILL` auto-respawn (`0 dB` max diff), and automatic Essentia fallback on `vscode.dev` (webworker).
+- **Standalone Native Rust macOS App (`apps/ear-macos-monitor/`, `EAR Monitor.app`)**: CoreAudio / BlackHole system loopback capture, microphone/interface monitoring, local audio file playback, calibrated signal generator, lock-free `rtrb` audio rings, 60 Hz `eframe`/`egui` dot-matrix pixel cockpit, 1:1 extension Channel Stage with independent L/R/M/S envelopes, fine Sound Field (`116×58` / `84×84` micro-cells) + continuous Phase Correlation curve, native Settings sheet (`Cmd+,`), live AutoEq curve editor (`Cmd+Shift+E`), and Apple HIG `824/1024` squircle icon (`bundle-macos-app.sh` with `plutil -lint` and strict `codesign`).
+- **macOS App 100-issue audit & RT benchmark (`apps/ear-macos-monitor/audit/MACOS_100_FIX_REPORT.md`)**: `100/100` verified issues fixed (`MAC-001`..`MAC-100`: `P0=43`, `P1=53`, `P2=4`), `--bench-rt` measured at **`10.81 µs`** mean / `14.54 µs` p99 (`0.41%` / `0.55%` of `2,666.7 µs` budget at 48 kHz / 128 frames), `>300×` faster metering `snapshot()` (zero per-frame `Vec` allocations), `~24×` faster bulk stereo ring push, `0.00 dB` phase-coherent LR4+AP2 crossover ripple, and True-Peak limiter within `0.01 dB` of ceiling.
+- **100-issue offline performance audit (`perf-audit/`)** with 78 measured Node.js benchmark cases and an ELI5 visual HTML report.
+- **Mechanical CI guardrails (`scripts/guards/run-all.mjs` + `rust/crates/ear-xtask`)**: automated checks for zero comments, file line limits, loop nesting depth, performance anti-patterns, layer boundaries, binary IPC hygiene, crate DAG layering, and ratcheted baseline tracking.
+- **macOS release packaging job in `.github/workflows/release.yml`**: builds, tests, bundles, and attaches `EAR-Monitor-v<version>-macos-<arch>.zip` to GitHub Releases alongside the VS Code `.vsix`.
+
+### Changed
+
+- **Extension Host offline backends switched to Rust `ear-engine`**: `stftHost.ts`, `sequenceFeatureHost.ts`, and `comparisonAnalysisHost.ts` now route offline analysis over binary `EARB` stdio pipes with bounded live-window slicing and automatic legacy fallback.
+- **Unified Single-File & Multi-File Comparison visual system (`doc/frontend-master-audit.md`)**: standardized onto a calibrated 5-level matte studio surface ladder, 3-step hardware radius scale (`6px / 10px / 14px`), sentence-case typography, and dot-matrix instrument language (eliminating comparison sidebar/stripe look); split oversized CSS files (`-48.2%` max CSS lines: `1,539 → 797`), enforced zero `transition: all`, cut total `dist` gzip size by **`-17.3 KiB`** (`audioPreview.js` `-8.8 KiB`, `comparison.js` `-8.5 KiB`), added `ComparisonTransportHud` zero-DOM-mutation idle frames with GPU `scaleX` meters, theme-cached `getComputedStyle`, and CSS containment.
+- **Fine Sound Field goniometer matrix**: upgraded single-file and comparison dot-matrix goniometers to high-resolution rounded micro-cells (`100×50` semicircle / `96×96` Lissajous).
+- **Pre-release hygiene**: excluded `rust/`, `apps/`, `perf-audit/`, and `.agents/` from the packaged VSIX in `.vscodeignore` and `scripts/package-audit.mjs`, and improved SDK CSS inlining in `scripts/sdk-build.mjs`.
+
+### Fixed
+
+- **TypeScript P0 offline performance bottlenecks**: eliminated double-copy IPC file chunking, SPHERE double-decoding, Ogg Opus triple-CRC passes, redundant EBU R128 true-peak sweeps, `Float32Array.from` WAV overload attenuation allocation spikes, and flattened the depth-4 loop in `comparisonApp.ts`.
+- **Comparison UI layout & interaction**: constrained comparison Settings scroll container, synchronized seek percentage on duration changes, fixed WAV overload selector behavior, and added bottom-left FAB safe-area clearance on the single-file Loudness harmonic timeline.
+- **Rust sidecar shutdown**: kept the Node.js event loop referenced during `RustEngineClient.dispose()` so child processes terminate cleanly without orphaned handles.
+
 ## [0.7.1] - 2026-12-03
 
 ### Added

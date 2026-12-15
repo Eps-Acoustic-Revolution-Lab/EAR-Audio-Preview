@@ -29,7 +29,8 @@
   <p>
     <a href="#-quick-start">Quick Start</a> ·
     <a href="#-see-it-in-action">Workflows</a> ·
-    <a href="#whats-new">What's New (v0.7.1)</a> ·
+    <a href="#whats-new">What's New (v0.8.0)</a> ·
+    <a href="#-macos-standalone-app">macOS App</a> ·
     <a href="#-why-ear">Why EAR?</a> ·
     <a href="#-under-the-hood">Architecture</a> ·
     <a href="#-development">Development</a>
@@ -106,13 +107,12 @@ Inspect waveforms and anisotropic WebGL2 spectrograms, compare up to **eight tra
 <a id="whats-new"></a>
 
 <!-- release:en:start -->
-## What's new in v0.7.1
+## What's new in v0.8.0
 
-- **Curated low-saturation studio themes.** Added a visual `Color Theme` picker in Settings with five restrained dark palettes — **Obsidian Mono** (matte black + cool white glow, default), **Mineral Emerald**, **Warm Phosphor**, **Glacial Slate**, and **Warm Clay** — applied consistently across single-file and comparison CSS controls and Canvas/WebGL instruments and persisted across sessions.
-- **Direct-manipulation Transport, Settings & Export cockpits.** Replaced button/dropdown walls with text-free 180° polar stereo and live-spectrum bandpass instruments, interactive Butterworth HPF/LPF transfer curves, Hearing Protection ceiling bars, and a compact flat left–right `Edit & Export` cockpit featuring a shared dot-matrix `RegionTrimVisual` trim bar.
-- **Full-canvas Curve Correction & unified Comparison experience.** Redesigned Headphone EQ into a full-canvas FabFilter-style workspace with live dashed curve preview and scroll-wheel Q adjustment, and unified Multi-File Comparison views (including overlap-tinted live spectra, dot-matrix Polar modes, sidebar Settings, and onboarding tour) with the same dot-matrix visual and motion language.
-- **Adaptive ripple loading, Hybrid default scale & refreshed emblem.** Fast local files enter with a smooth quantized `PixelMatrixRipple` transition (reserving the rising pixel-wave loader for longer loads), set default `Frequency Scale` to **Hybrid** across all views, upgraded the level meter to a 4×4 px fluid pixel wave, and refreshed the extension icon (`ear_audio.png`).
-- **Standalone SDK live panel fixes.** Kept weighted RMS and peak readouts visible beside the dB scale, and fixed disposing the native SDK example’s views so audio playback continues uninterrupted and views can be remounted.
+- **Rust Offline DSP Engine (`ear-engine` binary `EARB` sidecar + 11 crates + `ear-wasm`).** Replaced the legacy Node.js Essentia/TS offline hot paths with a persistent Rust `ear-engine` sidecar over binary `EARB` stdio pipes (with automatic Essentia fallback on `vscode.dev` or when disabled). Measured end-to-end on `darwin/arm64` (`bench/rustBackendReport.json`): **113.4×** faster Comparison STFT (30s: `740.6 ms → 6.53 ms`), **43.8–45.7×** faster Sequence + Harmonic analysis (60s: `5,341 ms → 117.1 ms`), **40.5×** faster 180s STFT (`2,581 ms → 63.7 ms`), **21.9–31.9×** faster Sequence F0 + Onset, **21.6×** faster cold-start 5s STFT (`133.1 ms → 6.16 ms`), and **2.2–2.3×** faster bounded-window Comparison Live spectra. Chunked streaming STFT keeps 300s working memory `O(1)` at **`~5.2–5.7 MB`** peak RSS vs `277.0 MB` whole-buffer (`~49×` lower), with `SIGKILL` crash auto-recovery (`0 dB` diff) and sub-`0.03 dB` numerical parity.
+- **Standalone Native Rust macOS App (`EAR Monitor.app`).** Ships a new native macOS real-time audio monitor (`apps/ear-macos-monitor/`) built with pure Rust (`#![forbid(unsafe_code)]`), CoreAudio / BlackHole system loopback capture, lock-free `rtrb` audio rings, and an `eframe`/`egui` 60 Hz dot-matrix pixel cockpit. Benchmarked at **`10.81 µs`** mean (`14.54 µs` p99, **`0.41%`** of budget) for full RT callback DSP at 48 kHz / 128 frames, with **100/100** stress-audit issues fixed (`MAC-001`..`MAC-100`), 1:1 extension Channel Stage with independent L/R/M/S envelopes, fine Sound Field + continuous Phase Correlation curve, native Settings (`Cmd+,`), live AutoEq curve editor (`Cmd+Shift+E`), and an Apple HIG `824/1024` squircle icon.
+- **Single-File & Multi-File Pixel/Dot-Matrix Unification + Fine Sound Field.** Unified Single-File and Multi-File Comparison onto one 5-level matte studio surface ladder, 3-step hardware radius scale, and dot-matrix instrument language (eliminating comparison sidebar/stripe clutter), upgraded the Sound Field goniometer to fine **`100×50` / `96×96`** rounded micro-cells, cut total `dist` bundle size by **`-17.3 KiB` gzip** (`-48.2%` max CSS lines), enforced **zero `transition: all`**, and eliminated idle comparison rAF DOM mutations with GPU `scaleX` meters.
+- **TypeScript P0 Offline Performance Wins & Mechanical CI Guardrails.** Resolved verified P0 TypeScript bottlenecks from the 100-issue offline audit (removing double-copy IPC chunks, SPHERE double-decoding, Ogg Opus triple-CRC passes, redundant EBU R128 scans, and `Float32Array.from` export allocation spikes), and added `scripts/guards/` + Rust `ear-xtask` to mechanically enforce zero-comment, file-size, loop-depth, binary-IPC, crate-DAG, and Remote-SSH playback invariants.
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -140,13 +140,47 @@ Most editor plugins stop at basic waveform playback. **EAR Audio Preview** is bu
 
 > **Decoupled Analysis & Monitoring:** Keep a reference track muted in your headphones while still watching its live spectrum on screen. Channel routing, band soloing, and headphone EQ adjust what you *hear* without corrupting your underlying *measurements*. When **Align** is applied, all pipelines seamlessly lock onto the time-aligned session copy.
 
-### ⚡ Blazing Fast to Inspect. Featherlight to Install.
+### ⚡ Rust Offline Engine Performance Multipliers
 
-| 🚀 **+21–28% Faster STFT** | ⚡ **6.5× Faster Load Time** | 📦 **48% Smaller Package** |
-| --- | --- | --- |
-| Analyzes a 3-second clip in **~25 ms** vs. `audio-preview`. | Opens a 60-second stereo file in **~0.25 s** (6.5× speedup). | Optimized bundle shrunk from **6.66 MiB → 3.44 MiB**. |
+In v0.8.0, desktop Extension Host offline analysis runs in a persistent pure-Rust `ear-engine` sidecar over binary `EARB` stdio pipes (automatically falling back to Essentia on `vscode.dev` or when `EAR_ENGINE_DISABLE=1`). End-to-end timings measured on **`darwin/arm64`** (`Node v24.9.0`, [`bench/rustBackendReport.json`](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/rustBackendReport.json)) against the legacy Node.js Essentia/TS backend:
 
-📊 [Full Benchmark against 6 Audio Extensions](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.md) · 🔬 [Benchmark Methodology & Suite](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.md#repository-benchmark-suite)
+| Scenario | Legacy Essentia/TS (mean) | Rust `ear-engine` (mean) | Measured Speedup |
+| :--- | ---: | ---: | ---: |
+| **Comparison STFT Tile (30s)** (`cmp_stft_30s`) | `740.62 ms` | `6.53 ms` | **113.4× faster** |
+| **Comparison STFT Tile (10s)** (`cmp_stft_10s`) | `252.83 ms` | `3.09 ms` | **81.8× faster** |
+| **Sequence + Harmonic Chroma/Melody (30s / 60s)** | `2,695.13 / 5,341.15 ms` | `59.03 / 117.08 ms` | **45.6–45.7× faster** |
+| **Single-File STFT Spectrogram (180s)** (`stft_180s`) | `2,581.33 ms` | `63.67 ms` | **40.5× faster** |
+| **Single-File STFT Spectrogram (5s / 30s / 60s)** | `79.84 / 444.69 / 844.62 ms` | `2.64 / 11.52 / 24.70 ms` | **30.2–38.6× faster** |
+| **Sequence F0 + Onset (5s / 30s / 60s)** | `84.37 / 490.20 / 995.70 ms` | `3.85 / 16.88 / 31.26 ms` | **21.9–31.9× faster** |
+| **Cold-Start First 5s STFT** (incl. sidecar spawn) | `133.05 ms` | `6.16 ms` | **21.6× faster** |
+| **Comparison Live Spectrum (10s / 30s)** (bounded FFT slice) | `0.97 / 0.83 ms` | `0.42 / 0.37 ms` | **2.2–2.3× faster** |
+| **Chunked Streaming STFT Peak RSS (300s @ 48 kHz)** | `277.0 MB` (whole-buffer) | `~5.2–5.7 MB` (`O(1)` sink) | **~49× lower peak RSS** |
+
+> *Notes: Measured on Apple Silicon (`darwin/arm64`) against the legacy Essentia/TS baseline (`EAR_ENGINE_DISABLE=1`); exact speedups vary by CPU architecture and file length. Numerical parity stays within `< 0.03 dB` max (`≤ 0.00006 dB` median) for STFT/Comparison, with `SIGKILL` auto-recovery (`0 dB` diff).*
+
+📊 [Full Rust Backend Benchmark Report](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/bench/RUST_BACKEND_BENCHMARK.md) · 🔬 [Comparison against 6 Audio Extensions](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/doc/comparison.md)
+
+---
+
+<a id="-macos-standalone-app"></a>
+
+## 🍎 macOS Standalone Native App (`EAR Monitor.app`)
+
+Need system-wide audio metering outside VS Code? **EAR Monitor** (`apps/ear-macos-monitor/`) is a standalone, pure-Rust (`#![forbid(unsafe_code)]`) native macOS monitoring cockpit sharing the same DSP crates and Obsidian Mono dot-matrix hardware aesthetic as the extension:
+
+- **CoreAudio & System Loopback**: Direct low-latency CoreAudio capture (microphones, USB/Thunderbolt interfaces, or **BlackHole** virtual loopback for DAW / browser / system output), local audio file playback (`WAV/FLAC/MP3/OGG/Opus/AAC/M4A/AIFF/SPH`), and a calibrated signal generator.
+- **Studio-Grade RT Performance**: Measured at **`10.81 µs` mean** (`14.54 µs` p99 — **`0.41%`** of the `2,666.7 µs` RT budget at 48 kHz / 128 frames) for the full HPF + LPF + 5-band PEQ + phase-coherent LR4/AP2 5-band crossover + channel matrix + True-Peak limiter chain, with **100/100** verified stress-audit issues fixed ([report](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/apps/ear-macos-monitor/audit/MACOS_100_FIX_REPORT.md)).
+- **1:1 Instrument Parity**: 60 Hz native dot-matrix UI featuring independent L/R/M/S Channel Stage envelopes, fine Sound Field (`116×58` / `84×84` rounded micro-cells) + continuous Phase Correlation curve, EBU R128 LUFS/LRA/True-Peak metering, native Settings (`Cmd+,`), live AutoEq curve editor (`Cmd+Shift+E`), and an Apple HIG `824/1024` squircle icon.
+
+### Download or Build Locally
+
+- **GitHub Releases**: Download `EAR-Monitor-v<version>-macos-arm64.zip` from the [Releases page](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/releases), unzip, and move `EAR Monitor.app` to `/Applications`. *(Ad-hoc signed; on first launch, right-click → Open or allow in Privacy & Security, and grant Microphone permission for live CoreAudio / BlackHole input).*
+- **Build from source** (macOS 12+, Rust 1.88+):
+
+```sh
+./apps/ear-macos-monitor/scripts/bundle-macos-app.sh
+open "apps/ear-macos-monitor/dist/EAR Monitor.app"
+```
 
 ---
 
@@ -199,6 +233,7 @@ In multi-file comparison, each track is analyzed natively at its decoded sample 
 * [x] **v0.7.0:** Raw multichannel Waveform/STFT/Edit views and as-is multichannel WAV export ([details](doc/raw-source-views.md)).
 * [x] **v0.7.0:** Offline analysis of the selected decode, plus reliable reloads, comparison loading and host-acknowledged WAV export.
 * [x] **v0.7.1:** Five curated dark studio themes, direct-manipulation polar stereo & 5-band bandpass monitor, full-canvas Curve Correction, unified dot-matrix comparison & export cockpits, adaptive ripple loading, and Hybrid frequency scale default.
+* [x] **v0.8.0:** 11-crate pure-Rust offline DSP engine (`ear-engine` binary `EARB` sidecar, up to **113×** faster Comparison STFT & `O(1)` chunked streaming), standalone native Rust macOS monitoring app (`EAR Monitor.app`), unified dot-matrix single/multi-file UI with fine Sound Field, TypeScript P0 perf fixes, and mechanical CI guardrails.
 
 📋 [Release History](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [Request a Feature](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 
@@ -236,7 +271,7 @@ Crafted with passion by **[Eps Acoustic Revolution Lab](https://github.com/Eps-A
 
 **Core DSP & Rendering Technologies:**
 
-Powered by `Ooura` · `Essentia.js` · `twgl.js` · `wasm-audio-decoders` · `loudness-worklet` · `ebur128-wasm`.
+Powered by `Rust (realfft / rustfft / symphonia / rayon / cpal / egui)` · `Ooura` · `Essentia.js` · `twgl.js` · `wasm-audio-decoders` · `loudness-worklet` · `ebur128-wasm`.
 
 Released under the **[MIT License](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/LICENSE)**. All third-party libraries retain their respective licenses.
 
