@@ -1,5 +1,6 @@
 import WaveFormComponent from "../components/waveform/waveFormComponent";
 import AnalyzeSettingsService from "../services/analyzeSettingsService";
+import { phosphorWaveformColor } from "./comparisonPixelArt";
 import type { ComparisonSession, ComparisonTrack } from "./comparisonSession";
 
 interface Envelope {
@@ -98,7 +99,7 @@ export class ComparisonWaveforms {
         channel,
         track.buffer.numberOfChannels,
         {
-          color: track.color,
+          color: phosphorWaveformColor(track.color),
           envelope: (from, to) => {
             let low = Infinity,
               high = -Infinity;

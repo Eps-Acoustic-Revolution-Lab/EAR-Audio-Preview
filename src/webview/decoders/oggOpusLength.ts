@@ -6,7 +6,48 @@ const oggCrcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   return remainder >>> 0;
 });
 
-/** Read a complete, CRC-valid single Opus logical stream. Never combine chained streams. */
+function computeOggPageCrc(
+  bytes: Uint8Array,
+  offset: number,
+  end: number,
+): number {
+  let crc = 0;
+  const crcStart = offset + 22;
+  for (let index = offset; index < crcStart; index++) {
+    crc = ((crc << 8) ^ oggCrcTable[((crc >>> 24) ^ bytes[index]) & 255]) >>> 0;
+  }
+  crc = ((crc << 8) ^ oggCrcTable[(crc >>> 24) & 255]) >>> 0;
+  crc = ((crc << 8) ^ oggCrcTable[(crc >>> 24) & 255]) >>> 0;
+  crc = ((crc << 8) ^ oggCrcTable[(crc >>> 24) & 255]) >>> 0;
+  crc = ((crc << 8) ^ oggCrcTable[(crc >>> 24) & 255]) >>> 0;
+  for (let index = offset + 26; index < end; index++) {
+    crc = ((crc << 8) ^ oggCrcTable[((crc >>> 24) ^ bytes[index]) & 255]) >>> 0;
+  }
+  return crc;
+}
+
+export interface ValidatedOggOpusStream {
+  bytes: Uint8Array;
+  channels: number;
+  samplesAt48k: number;
+}
+
+export function expectedOggOpusLength(
+  stream: ValidatedOggOpusStream,
+  sampleRate: number,
+  channels: number,
+): number | null {
+  if (
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0 ||
+    channels !== stream.channels
+  ) {
+    return null;
+  }
+  const samples = (stream.samplesAt48k * sampleRate) / 48000;
+  return Number.isSafeInteger(samples) && samples >= 0 ? samples : null;
+}
+
 export function singleOggOpusLength(
   bytes: Uint8Array,
   sampleRate: number,
@@ -53,19 +94,15 @@ export function singleOggOpusLength(
     ) {
       return null;
     }
-    let crc = 0;
-    for (let index = offset; index < end; index++) {
-      const value =
-        index >= offset + 22 && index < offset + 26 ? 0 : bytes[index];
-      crc = ((crc << 8) ^ oggCrcTable[((crc >>> 24) ^ value) & 255]) >>> 0;
-    }
-    if (crc !== view.getUint32(offset + 22, true)) {
+    if (
+      computeOggPageCrc(bytes, offset, end) !==
+      view.getUint32(offset + 22, true)
+    ) {
       return null;
     }
     serial = pageSerial;
     continued = bytes[payloadStart - 1] === 255;
     if (offset === 0) {
-      // OpusHead must occupy the first page by itself; fragmented headers are left untouched.
       if (
         payloadLength < 19 ||
         segments !== 1 ||
@@ -100,7 +137,29 @@ export function singleOggOpusLength(
   return Number.isSafeInteger(samples) && samples >= 0 ? samples : null;
 }
 
-/** The decoder already removes pre-skip; only discard proven trailing padding. */
+export function trimValidatedOggOpus<
+  T extends {
+    channelData: Float32Array[];
+    samplesDecoded: number;
+    sampleRate: number;
+  },
+>(expected: number | null, decoded: T): T {
+  if (
+    expected === null ||
+    expected >= decoded.samplesDecoded ||
+    decoded.channelData.some((channel) => channel.length < expected)
+  ) {
+    return decoded;
+  }
+  return {
+    ...decoded,
+    samplesDecoded: expected,
+    channelData: decoded.channelData.map((channel) =>
+      channel.subarray(0, expected),
+    ),
+  };
+}
+
 export function trimSingleOggOpus<
   T extends {
     channelData: Float32Array[];
@@ -108,31 +167,15 @@ export function trimSingleOggOpus<
     sampleRate: number;
   },
 >(bytes: Uint8Array, decoded: T): T {
-  const length = singleOggOpusLength(
-    bytes,
-    decoded.sampleRate,
-    decoded.channelData.length,
+  return trimValidatedOggOpus(
+    singleOggOpusLength(bytes, decoded.sampleRate, decoded.channelData.length),
+    decoded,
   );
-  if (
-    length === null ||
-    length >= decoded.samplesDecoded ||
-    decoded.channelData.some((channel) => channel.length < length)
-  ) {
-    return decoded;
-  }
-  return {
-    ...decoded,
-    samplesDecoded: length,
-    channelData: decoded.channelData.map((channel) =>
-      channel.subarray(0, length),
-    ),
-  };
 }
 
-/** Split sequential complete logical streams; reject multiplexing and ambiguous boundaries. */
-export function sequentialOggOpusStreams(
+export function sequentialOggOpusStreamInfos(
   bytes: Uint8Array,
-): Uint8Array[] | null {
+): ValidatedOggOpusStream[] | null {
   if (
     bytes.length < 4 ||
     new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
@@ -143,7 +186,7 @@ export function sequentialOggOpusStreams(
     return null;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const streams: Uint8Array[] = [];
+  const streams: ValidatedOggOpusStream[] = [];
   const serials = new Set<number>();
   let offset = 0;
   let start = 0;
@@ -180,10 +223,13 @@ export function sequentialOggOpusStreams(
       const stream = bytes.subarray(start, end);
       const firstPayload = 27 + stream[26];
       const channels = stream[firstPayload + 9];
-      if (!channels || singleOggOpusLength(stream, 48000, channels) === null) {
+      const samplesAt48k = channels
+        ? singleOggOpusLength(stream, 48000, channels)
+        : null;
+      if (!channels || samplesAt48k === null) {
         throw new Error("Invalid or unsupported Ogg Opus logical stream");
       }
-      streams.push(stream);
+      streams.push({ bytes: stream, channels, samplesAt48k });
       serial = undefined;
       start = end;
     }
@@ -193,4 +239,11 @@ export function sequentialOggOpusStreams(
     throw new Error("Ogg Opus stream has no final page");
   }
   return streams;
+}
+
+export function sequentialOggOpusStreams(
+  bytes: Uint8Array,
+): Uint8Array[] | null {
+  const infos = sequentialOggOpusStreamInfos(bytes);
+  return infos ? infos.map((info) => info.bytes) : null;
 }

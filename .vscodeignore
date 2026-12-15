@@ -45,3 +45,8 @@ examples/**
 _site/**
 .sdk-types/**
 tsconfig.sdk.json
+rust/**
+apps/**
+perf-audit/**
+.agents/**
+.perf-audit-dist/**

@@ -135,3 +135,15 @@ test("decodes a real NIST PCM fixture using byte-offset views and clears owned P
   expect(decoder.samples).toEqual([]);
   expect(decoder.duration).toBe(0);
 });
+
+test("decode is idempotent until dispose resets state", () => {
+  const decoder = new SphereDecoder(sphere({ bytes: 3, bigEndian: false }));
+  decoder.decode();
+  const firstSamples = decoder.samples;
+  decoder.decode();
+  expect(decoder.samples).toBe(firstSamples);
+  decoder.dispose();
+  decoder.decode();
+  expect(decoder.samples).not.toBe(firstSamples);
+  expect(Array.from(decoder.samples[0])).toEqual([-1, 0.5]);
+});

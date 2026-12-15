@@ -1,9 +1,14 @@
 import * as vscode from "vscode";
 import { AudioPreviewEditorProvider } from "./audioPreviewEditor";
 import { ComparisonHost } from "./comparison/comparisonHost";
+import { disposeRustEngineClient } from "./extensionHost/rustEngineClient";
 
 export function activate(context: vscode.ExtensionContext) {
-  context.subscriptions.push(AudioPreviewEditorProvider.register(context));
+  context.subscriptions.push(AudioPreviewEditorProvider.register(context), {
+    dispose: () => {
+      void disposeRustEngineClient();
+    },
+  });
   const comparison = new ComparisonHost(context);
   context.subscriptions.push(
     comparison,
@@ -13,4 +18,8 @@ export function activate(context: vscode.ExtensionContext) {
         comparison.open(selected?.length ? selected : uri ? [uri] : []),
     ),
   );
+}
+
+export function deactivate(): Promise<void> {
+  return disposeRustEngineClient();
 }

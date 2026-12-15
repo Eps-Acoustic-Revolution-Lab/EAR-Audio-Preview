@@ -399,16 +399,10 @@ export class AudioPreviewEditorProvider
             throw new Error("Cannot play audio in untrusted workspaces");
           }
 
-          /*
-          postMessage performs serialization and deserialization when transferring data.
-          Therefore, if you send Uint8Array directly, the data may change.
-          To prevent this, use ArrayBuffer, which is capable of serialization and deserialization, to send data.
-
-          Create a new Uint8Array with a copy of the slice to get a buffer of only the sliced range
-          */
           const dd = document.documentData;
-          const samples = new Uint8Array(dd.slice(msg.data.start, msg.data.end))
-            .buffer;
+          const samples = new Uint8Array(
+            dd.subarray(msg.data.start, msg.data.end),
+          ).buffer;
 
           this.postMessage(webview, {
             type: ExtMessageType.DATA,

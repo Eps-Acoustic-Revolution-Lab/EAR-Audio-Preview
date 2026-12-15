@@ -10,6 +10,8 @@ import { PageRpcClient } from "../services/pageRpcClient";
 import LiveMonitoringBarComponent from "../components/liveMeters/liveMonitoringBarComponent";
 import { createAnalyserEnvelopeSource } from "../utils/liveEnvelopeSource";
 import CurveCorrectionOverlayComponent from "../components/curveCorrection/curveCorrectionOverlayComponent";
+import { PIXEL_ICON_CLOSE, pixelIconSvg } from "../utils/pixelIcons";
+import { triggerPixelMatrixRipple } from "../utils/pixelMatrixRipple";
 import { createComparisonLiveSettings } from "./comparisonLiveView";
 import type { ComparisonTransport } from "./comparisonTransport";
 import type {
@@ -62,7 +64,7 @@ export class ComparisonMonitor extends Component {
     this._presetHost = new EqPresetHostClient(this._rpc);
     this._trigger = root.querySelector("[data-open-monitor]");
     const mount = document.createElement("div");
-    mount.innerHTML = `<section class="comparisonMonitorPanel" role="dialog" aria-label="Monitor" hidden><header><h2>Monitor</h2><button type="button" class="comparisonMonitorPanel__close" data-close-monitor aria-label="Close monitor">×</button></header><div id="comparisonMonitorMount"></div></section><div id="comparisonCurveMount"></div>`;
+    mount.innerHTML = `<section class="comparisonMonitorPanel" role="dialog" aria-label="Monitor" hidden><header><h2>Monitor</h2><button type="button" class="comparisonMonitorPanel__close" data-close-monitor aria-label="Close monitor">${pixelIconSvg(PIXEL_ICON_CLOSE, "earPixelIcon", 12)}</button></header><div id="comparisonMonitorMount"></div></section><div id="comparisonCurveMount"></div>`;
     root.append(mount);
     this._register({
       dispose: () => {
@@ -148,6 +150,11 @@ export class ComparisonMonitor extends Component {
             this._openRaf2 = 0;
             if (this._open) {
               this._panel.classList.add("comparisonMonitorPanel--open");
+              triggerPixelMatrixRipple(this._panel, {
+                durationMs: 320,
+                originX: 0.85,
+                originY: 0.95,
+              });
             }
           });
         });
@@ -190,11 +197,16 @@ export class ComparisonMonitor extends Component {
       return;
     }
     const dock = this._trigger.closest<HTMLElement>(".comparisonTransport");
-    const dockBottom = Number.parseFloat(getComputedStyle(dock).bottom) || 10;
+    const rect = dock.getBoundingClientRect();
+    const dockBottom = Number.parseFloat(getComputedStyle(dock).bottom) || 12;
     const bottom = dockBottom + dock.offsetHeight + 8;
+    const right =
+      rect.width > 0
+        ? Math.max(12, Math.round(window.innerWidth - rect.right))
+        : 20;
     this._panel.style.top = "auto";
     this._panel.style.bottom = `${bottom}px`;
-    this._panel.style.right = getComputedStyle(dock).right;
+    this._panel.style.right = `${right}px`;
     this._panel.style.maxHeight = `${Math.max(80, window.innerHeight - bottom - 12)}px`;
   }
 

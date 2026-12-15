@@ -1,0 +1,17 @@
+[package]
+name = "ear-analysis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ebur128.workspace = true
+rayon.workspace = true
+realfft.workspace = true
+rustfft.workspace = true
+thiserror.workspace = true

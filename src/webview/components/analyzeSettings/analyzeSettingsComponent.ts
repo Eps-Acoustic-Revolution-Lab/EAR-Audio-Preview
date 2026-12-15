@@ -50,7 +50,6 @@ export default class AnalyzeSettingsComponent extends Component {
         <section class="panelCard">
           <header class="panelCard__head">
             <h3 class="panelCard__title">Viewport &amp; Axes</h3>
-            <span class="analyzeSetting__tag">TIME · WAVEFORM</span>
           </header>
           <div class="panelGrid">
             <div class="panelRow panelRow--compact">
@@ -75,7 +74,6 @@ export default class AnalyzeSettingsComponent extends Component {
         <section class="panelCard">
           <header class="panelCard__head">
             <h3 class="panelCard__title">Spectrogram Engine</h3>
-            <span class="analyzeSetting__tag">STFT · FILTERBANK</span>
           </header>
           <div class="panelVisual analyzeSetting__stftVisual">
             <canvas class="panelVisual__canvas js-analyzeSetting-stftVisualCanvas" width="560" height="120" aria-label="Live STFT window, resolution grid, and frequency scale preview"></canvas>
@@ -202,7 +200,6 @@ export default class AnalyzeSettingsComponent extends Component {
         <section class="panelCard">
           <header class="panelCard__head">
             <h3 class="panelCard__title">Color Map</h3>
-            <span class="analyzeSetting__tag">INTENSITY SCALE</span>
           </header>
           <div class="panelRow panelRow--stacked">
             <div class="panelRow__control analyzeSetting__colorBarStack">
@@ -217,7 +214,6 @@ export default class AnalyzeSettingsComponent extends Component {
         <section class="panelCard">
           <header class="panelCard__head">
             <h3 class="panelCard__title">Spectral Analysis</h3>
-            <span class="analyzeSetting__tag">LIVE ENGINE</span>
           </header>
           <div class="panelVisual analyzeSetting__liveVisual">
             <canvas class="panelVisual__canvas js-analyzeSetting-liveSpectralCanvas" width="520" height="76" aria-label="Live spectrum bin density and tilt slope preview"></canvas>

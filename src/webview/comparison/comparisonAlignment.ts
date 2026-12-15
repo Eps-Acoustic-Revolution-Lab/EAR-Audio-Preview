@@ -2,6 +2,8 @@ import { AlignmentClient, alignedBuffer } from "./alignmentClient";
 import type { AlignmentReply } from "./alignmentProtocol";
 import type { ComparisonSession, ComparisonTrack } from "./comparisonSession";
 import type { ComparisonTransport } from "./comparisonTransport";
+import { PIXEL_ICON_ALIGN } from "./comparisonPixelArt";
+import { pixelIconSvg } from "../utils/pixelIcons";
 import "./comparisonAlignment.css";
 
 interface Preview {
@@ -49,7 +51,7 @@ export class ComparisonAlignment {
     private readonly _transport: ComparisonTransport,
     private readonly _changed: (track: ComparisonTrack) => Promise<void>,
   ) {
-    this._button.textContent = "Align";
+    this._button.innerHTML = `${pixelIconSvg(PIXEL_ICON_ALIGN, "workspaceChrome__settingsIcon", 13)}<span>Align</span>`;
     this._button.className = "workspaceChrome__settingsBtn";
     this._button.dataset.openAlignment = "";
     this._button.title = "Estimate and apply a reversible integer delay";
@@ -91,9 +93,16 @@ export class ComparisonAlignment {
   private refreshButtons(): void {
     this._button.disabled =
       this._session.activeTracks.length < 2 && !this._originals.size;
-    this._button.textContent = this._originals.size
+    const label = this._originals.size
       ? `Align (${this._originals.size})`
       : "Align";
+    this._button.dataset.aligned = String(this._originals.size > 0);
+    const labelEl = this._button.querySelector("span");
+    if (labelEl) {
+      labelEl.textContent = label;
+    } else {
+      this._button.textContent = label;
+    }
     const analyze = this.element<HTMLButtonElement>(
       "[data-alignment-estimate]",
     );
@@ -151,14 +160,12 @@ export class ComparisonAlignment {
     this._dialog = dialog;
     dialog.className = "comparisonAlignment";
     dialog.setAttribute("aria-label", "Align audio files");
-    dialog.innerHTML = `<h2>Align audio files</h2>
-      <p>Estimate a constant delay within ±2 seconds using the first 60 seconds. Files must have the same decoded sample rate.</p>
+    dialog.innerHTML = `<h2>${pixelIconSvg(PIXEL_ICON_ALIGN, "comparisonAlignment__icon", 15)}<span>Align audio files</span></h2>
       <label>Reference <select data-alignment-reference></select></label>
-      <label>Move this file <select data-alignment-target></select></label>
+      <label>Target <select data-alignment-target></select></label>
       <output data-alignment-result role="status" aria-live="polite"></output>
-      <label class="comparisonAlignment__polarity"><input type="checkbox" data-alignment-polarity>Also compensate inverted polarity</label>
-      <p>Apply changes this comparison session only. Playback, analysis and export use the shifted copy. Moving earlier omits leading samples; moving later adds silence. Reset restores the decoded originals. No file is overwritten.</p>
-      <div class="comparisonAlignment__actions"><button data-alignment-estimate>Estimate</button><button data-alignment-apply disabled>Apply alignment</button><button data-alignment-reset>Reset alignments</button><button data-alignment-close>Close</button></div>`;
+      <label class="comparisonAlignment__polarity"><input class="input" type="checkbox" data-alignment-polarity><span>Compensate inverted polarity</span></label>
+      <div class="comparisonAlignment__actions"><button data-alignment-estimate>Estimate</button><button data-alignment-apply disabled>Apply</button><button data-alignment-reset>Reset</button><button data-alignment-close>Close</button></div>`;
     this._root.append(dialog);
     this.refreshChoices();
     this.invalidate();

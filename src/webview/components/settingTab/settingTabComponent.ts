@@ -58,20 +58,17 @@ export default class SettingTab extends Component {
             <div class="settingTab__navGroup">
               <span class="settingTab__navHeading">Workspace</span>
               <button type="button" class="settingTab__navItem js-settingsNav" data-section="view">
-                <span class="settingTab__navIndex">01</span>
                 <span class="settingTab__navLabel js-settingsNavViewLabel">STFT</span>
                 <span class="settingTab__navDot" aria-hidden="true"></span>
               </button>
             </div>
             <div class="settingTab__navGroup">
-              <span class="settingTab__navHeading">Signal Chain</span>
+              <span class="settingTab__navHeading">Signal chain</span>
               <button type="button" class="settingTab__navItem js-settingsNav" data-section="playback">
-                <span class="settingTab__navIndex">02</span>
                 <span class="settingTab__navLabel">Filters &amp; Safety</span>
                 <span class="settingTab__navDot js-settingsNavDot-playback" aria-hidden="true"></span>
               </button>
               <button type="button" class="settingTab__navItem js-settingsNav js-settingsNav-foa" data-section="foa" hidden>
-                <span class="settingTab__navIndex">03</span>
                 <span class="settingTab__navLabel">Spatial FOA</span>
                 <span class="settingTab__navDot js-settingsNavDot-foa" aria-hidden="true"></span>
               </button>
@@ -79,15 +76,13 @@ export default class SettingTab extends Component {
             <div class="settingTab__navGroup">
               <span class="settingTab__navHeading">Interface</span>
               <button type="button" class="settingTab__navItem js-settingsNav" data-section="appearance">
-                <span class="settingTab__navIndex js-settingsNavIndex-theme">03</span>
                 <span class="settingTab__navLabel">Color Theme</span>
                 <span class="settingTab__navDot settingTab__navDot--lit js-settingsNavDot-theme" aria-hidden="true"></span>
               </button>
             </div>
             <div class="settingTab__navFoot">
               <button type="button" class="settingTab__navItem settingTab__navItem--all js-settingsNav" data-section="all">
-                <span class="settingTab__navIndex">::</span>
-                <span class="settingTab__navLabel">All Sections</span>
+                <span class="settingTab__navLabel">All sections</span>
               </button>
             </div>
           </nav>
@@ -112,7 +107,6 @@ export default class SettingTab extends Component {
                           `<span class="themePicker__bar" style="height:${pct}%"></span>`,
                       )
                       .join("")}</div>
-                    <span class="themePicker__stageTag">ACTIVE SIGNAL</span>
                   </div>
                   <div class="themePicker__grid" role="radiogroup" aria-label="Color theme">${UI_THEMES.map(
                     (t) => `
@@ -138,7 +132,6 @@ export default class SettingTab extends Component {
               </div>
             </div>
             <footer class="settingTab__footer js-settingTabFooter">
-              <span class="settingTab__footerNote">STFT parameters apply on redraw</span>
               <button
                 type="button"
                 class="settingTab__saveSpectrogram panelAction panelAction--primary js-saveSpectrogram"

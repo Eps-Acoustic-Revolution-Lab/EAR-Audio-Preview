@@ -81,7 +81,7 @@ function readZipEntryBuffer(entryPath) {
 }
 for (const file of files) {
   assert.ok(
-    !/^extension\/(?:node_modules|src|scripts|bench|assets|artifacts|canvases|doc|docs|_site|\.tasks|\.cross-gan|\.github|\.local-release|local-tests)\//.test(
+    !/^extension\/(?:node_modules|src|scripts|bench|assets|artifacts|canvases|doc|docs|_site|\.tasks|\.cross-gan|\.github|\.local-release|local-tests|rust|apps|perf-audit|\.agents|\.perf-audit-dist)\//.test(
       file.path,
     ),
     `Development asset shipped: ${file.path}`,

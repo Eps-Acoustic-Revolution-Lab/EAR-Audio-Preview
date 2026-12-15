@@ -64,6 +64,14 @@ test("cancelled transform leaves original untouched", async () => {
   await expect(alignedBuffer(x, 0, 1, () => true)).rejects.toThrow("cancelled");
   expect(x.getChannelData(0)[0]).toBe(0.5);
 });
+test("multi-chunk alignedBuffer skips setTimeout yields when within time budget", async () => {
+  const x = buffer(600000);
+  x.getChannelData(0)[599999] = 0.25;
+  const timeoutSpy = jest.spyOn(globalThis, "setTimeout");
+  const out = await alignedBuffer(x, 0, 1);
+  expect(out.getChannelData(0)[599999]).toBe(0.25);
+  expect(timeoutSpy).not.toHaveBeenCalled();
+});
 test("mixed rates never create a worker or implicitly resample", async () => {
   const c = new AlignmentClient();
   c.workerUri = "worker.js";

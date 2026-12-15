@@ -1,6 +1,8 @@
-/* ── CSS custom properties for live meter color theming ───────────────────── */
+@import "./workspaceLayout.css";
+@import "./liveMonitoringBar.css";
+
 :root {
-  --meter-bg: #070808;
+  --meter-bg: var(--surface-0, #070809);
   --meter-green: var(--accent);
   --meter-yellow: #c9a24b;
   --meter-red: #cf5c5c;
@@ -11,7 +13,7 @@
   --meter-scale-color: rgba(164, 178, 170, 0.65);
   --meter-col-width: 0px;
 
-  --gonioMeter-bg: #070808;
+  --gonioMeter-bg: var(--surface-0, #070809);
   --gonioMeter-grid: rgba(220, 226, 223, 0.1);
   --gonioMeter-axis: rgba(220, 226, 223, 0.28);
   --gonioMeter-point: var(--accent);
@@ -20,7 +22,7 @@
   --gonioMeter-corr-negative: #cf5c5c;
   --gonioMeter-corr-positive: var(--accent);
 
-  --spectrum-bg: #070808;
+  --spectrum-bg: var(--surface-0, #070809);
   --spectrum-grid: rgba(220, 226, 223, 0.095);
   --spectrum-fill-top: rgba(var(--accent-rgb), 0.32);
   --spectrum-fill-bottom: rgba(var(--accent-rgb), 0.06);
@@ -30,472 +32,12 @@
   --live-split-ratio: 0.5;
 }
 
-/* ── Main visualizer: left column (tabs + waves + graphs scrolls) | full-height meter ─ */
-#mainVisualizer {
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  min-height: 0;
-  flex: 1 1 0;
-  overflow: hidden;
-  width: 100%;
-}
-
-.mainVisualizer__vizColumn {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.workspaceChrome {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  flex-shrink: 0;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  gap: 4px;
-  padding: 3px 8px 3px 6px;
-  min-height: 32px;
-  border-bottom: 1px solid var(--edge-line);
-  background: var(--chrome-bg);
-  overflow: hidden;
-}
-
-.workspacePane__tab {
-  /* ear-eq toggle style; override vscode.css `button { width: 100% }` */
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  min-width: 0;
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  padding: 7px 11px 3px;
-  border: 1px solid transparent;
-  border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-faint);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-swift);
-}
-
-.workspaceChrome__tabs {
-  position: relative;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* Level-meter visibility toggle (left of the settings gear) */
-.workspaceChrome__meterToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
-  margin-left: auto;
-  border: 1px solid transparent;
-  border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  text-align: center;
-  transition:
-    color var(--dur-1) var(--ease-swift),
-    background var(--dur-1) var(--ease-swift),
-    border-color var(--dur-1) var(--ease-swift);
-}
-
-.workspaceChrome__meterToggle:hover {
-  background: var(--surface-3);
-  color: var(--text-primary);
-}
-
-.workspaceChrome__meterToggle--on,
-.workspaceChrome__meterToggle--on:hover {
-  color: #f0f7f3;
-  background: #090b0a;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-}
-
-.workspaceChrome__meterToggle:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-}
-
-.workspaceChrome__settingsBtn {
-  /* Override vscode.css `button { width: 100% }` */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
-  margin-left: 4px;
-  border: 1px solid transparent;
-  border-radius: var(--r-2);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-align: center;
-}
-
-.workspaceChrome__settingsIcon {
-  display: block;
-  flex-shrink: 0;
-}
-
-.workspaceChrome__settingsBtn:hover {
-  background: var(--surface-2);
-  border-color: var(--edge-line);
-  color: var(--text-primary);
-}
-
-.workspaceChrome__settingsBtn[aria-expanded="true"] {
-  background: #090b0a;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-  color: #f0f7f3;
-}
-
-.workspaceChrome__settingsBtn:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-}
-
-#graphDeck {
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: visible;
-  position: relative;
-}
-
-/* Only Live / Edit panes consume leftover column height. */
-html[data-workspace-pane="liveSpec"] #graphDeck,
-html[data-workspace-pane="edit"] #graphDeck {
-  flex: 1 1 0;
-}
-
-@keyframes earPaneEnter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.graphDeck__pane {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: visible;
-  border: 1px solid var(--edge-line);
-  border-radius: var(--r-1);
-  background: var(--surface-1);
-  box-shadow: none;
-}
-
-/* Opacity-only entrance so position:fixed fullscreen/hover overlays inside #deckLive are never trapped */
-.graphDeck__pane:not([hidden]) {
-  animation: earPaneEnter 150ms var(--ease-swift);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .graphDeck__pane:not([hidden]) {
-    animation: none;
-  }
-}
-
-.graphDeck__pane--stft {
-  min-height: min(52vh, 720px);
-}
-
-.graphDeck__pane--live {
-  flex: 1 1 0;
-  min-height: min(58vh, 820px);
-}
-
-.graphDeck__pane--edit {
-  flex: 1 1 0;
-  min-height: 12rem;
-}
-
-.graphDeck__pane--edit .graphDeck__body {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.graphDeck__pane--edit .graphDeck__graph {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-/* Loudness pane fills the viz column below the waveform. */
-html[data-workspace-pane="loudness"] #graphDeck {
-  flex: 1 1 0;
-}
-
-.graphDeck__pane--loudness {
-  flex: 1 1 0;
-  min-height: 0;
-  max-height: none;
-  display: flex;
-  flex-direction: column;
-}
-
-.graphDeck__pane--loudness .graphDeck__body {
-  flex: 1 1 0;
-  min-height: 0;
-}
-
-.graphDeck__pane--loudness .graphDeck__graph {
-  flex: 1 1 0;
-  min-height: 0;
-  height: auto;
-  max-height: none;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.graphDeck__pane[hidden] {
-  display: none !important;
-}
-
-.graphDeck__body {
-  flex: 1 1 auto;
-  min-height: min(48vh, 640px);
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  overflow: visible;
-}
-
-.graphDeck__pane--edit .graphDeck__body {
-  min-height: 0;
-}
-
-.graphDeck__pane--live .graphDeck__body {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.graphDeck__pane--live .graphDeck__graph {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.graphDeck__pane--live #liveAnalysisInner {
-  flex: 1 1 0;
-  min-height: 0;
-}
-
-.graphDeck__body--placeholder {
-  flex: 1 1 0;
-  min-height: 0;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  text-align: center;
-}
-
-.graphDeck__graph {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: min(40vh, 560px);
-  min-width: 0;
-  overflow: visible;
-}
-
-#stftGraphMount {
-  overflow: hidden;
-}
-
-.graphDeck__graph[hidden] {
-  display: none !important;
-}
-
-button.workspacePane__tab:hover,
-button.workspacePane__tab:focus {
-  color: var(--text-primary);
-  background: transparent;
-}
-
-.workspacePane__tab--active,
-.workspacePane__tab[aria-selected="true"] {
-  color: var(--text-primary);
-  background: transparent;
-  border-color: transparent;
-}
-
-.workspacePane__idle {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  text-align: center;
-  min-height: 8rem;
-}
-
-.workspacePane__idle[hidden] {
-  display: none !important;
-}
-
-.workspacePane__hint {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-}
-
-.workspacePane__cta {
-  padding: 0.35rem 0.65rem;
-  font-size: 0.8rem;
-  cursor: pointer;
-  border-radius: var(--r-2);
-  border: 1px solid var(--edge-line);
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
-  color: var(--text-primary);
-  transition: background var(--dur-1) var(--ease-swift);
-}
-
-.workspacePane__cta:hover {
-  background: var(--surface-3);
-}
-
-.workspacePane__graph {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  overflow: visible;
-}
-
-.workspacePane__graph[hidden] {
-  display: none !important;
-}
-
-#waveBand {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  min-height: 0;
-  overflow: visible;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--edge-line);
-  padding: 6px 2px 2px;
-  background: color-mix(in srgb, var(--surface-0) 18%, transparent);
-}
-
-.waveBand__channels {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow: visible;
-}
-
-.waveBand__resizeHandle {
-  flex: 0 0 6px;
-  margin-top: 2px;
-  cursor: ns-resize;
-  border-radius: 2px;
-  background: transparent;
-  transition: background-color var(--dur-1) var(--ease-swift);
-}
-
-.waveBand__resizeHandle:hover {
-  background: rgba(92, 194, 72, 0.4); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.waveBand__channel {
-  min-height: 0;
-  border-radius: var(--r-1);
-  overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
-}
-
-/* ── Right column: level meter ────────────────────────────────────────────── */
-#liveMetersRight {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  align-self: stretch;
-  overflow: hidden;
-  width: var(--meter-col-width);
-  min-width: 0;
-  background: var(--surface-1);
-  border-left: 1px solid var(--edge-line);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
-}
-
-.meterColumnResizeHandle {
-  flex: 0 0 6px;
-  align-self: stretch;
-  cursor: ew-resize;
-  background: transparent;
-  transition: background-color var(--dur-1) var(--ease-swift);
-}
-
-.meterColumnResizeHandle:hover {
-  background: rgba(92, 194, 72, 0.4); /* static fallback (Chromium <111) */
-  background: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.meterColumnResizeHandle[hidden] {
-  display: none !important;
-}
-
-/* ── Level meter component ────────────────────────────────────────────────── */
 .levelMeterComponent {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 2px;
-  gap: 2px;
+  padding: 4px;
+  gap: 4px;
   box-sizing: border-box;
 }
 
@@ -505,7 +47,7 @@ button.workspacePane__tab:focus {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 2px;
+  gap: 3px;
 }
 
 .levelMeter__channel {
@@ -517,13 +59,12 @@ button.workspacePane__tab:focus {
   min-height: 0;
 }
 
-/* Bottom readout deck: fills the unused space under the meter beds. */
 .levelMeter__footer {
   flex: 0 0 auto;
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 2px;
+  gap: 3px;
 }
 
 .levelMeter__footerCh {
@@ -533,23 +74,21 @@ button.workspacePane__tab:focus {
   flex-direction: column;
   align-items: stretch;
   gap: 1px;
-  padding: 3px 2px;
-  background: var(--surface-2);
+  padding: 3px 4px;
+  background: var(--surface-0);
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
   box-sizing: border-box;
 }
 
 .levelMeter__footerLabel {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.15;
   color: var(--text-faint);
-  border-bottom: 1px solid var(--edge-line);
+  border-bottom: 1px solid var(--surface-border-subtle);
   padding-bottom: 1px;
   margin-bottom: 1px;
 }
@@ -557,9 +96,9 @@ button.workspacePane__tab:focus {
 .levelMeter__footerNums {
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 7.75px;
+  font-size: 8.5px;
   line-height: 1.3;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -567,7 +106,6 @@ button.workspacePane__tab:focus {
   text-overflow: ellipsis;
 }
 
-/* Keeps footer columns aligned with the scale column above. */
 .levelMeter__footerScale {
   flex: 0 0 22px;
   width: 22px;
@@ -592,14 +130,13 @@ button.workspacePane__tab:focus {
 .levelMeter__tick span {
   position: absolute;
   right: 1px;
-  font-size: 8px;
+  font-size: 8.5px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--meter-scale-color);
   transform: translateY(-50%);
 }
 
-/* Wrapper gives the canvas a definite flex box to measure; canvas fills it.
-   Recessed well: the transparent canvas lets the inset bed show through. */
 .levelMeter__canvasWrap {
   flex: 1 1 0;
   min-width: 0;
@@ -611,6 +148,8 @@ button.workspacePane__tab:focus {
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
   box-shadow: var(--well-inset);
+  overflow: hidden;
+  contain: layout style paint;
 }
 
 .levelMeter__canvas {
@@ -622,15 +161,18 @@ button.workspacePane__tab:focus {
 .levelMeter__clipLed {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--meter-clip-clear-color);
   border: 1px solid var(--edge-line);
-  margin: 0 auto 2px;
+  margin: 0 auto 3px;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color var(--dur-1) var(--ease-swift);
 }
+
 .levelMeter__clipLed.clipped {
   background: var(--meter-clip-color);
+  border-color: var(--meter-clip-color);
 }
 
 .levelMeter__clipReadout {
@@ -639,7 +181,7 @@ button.workspacePane__tab:focus {
   right: 0;
   pointer-events: none;
   z-index: 3;
-  font-size: 8px;
+  font-size: 8.5px;
   font-family: var(--font-mono);
   color: var(--meter-clip-color);
   text-align: center;
@@ -649,7 +191,6 @@ button.workspacePane__tab:focus {
     0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-/* ── Live analysis component ──────────────────────────────────────────────── */
 .liveAnalysisComponent {
   display: flex;
   flex-direction: column;
@@ -660,7 +201,6 @@ button.workspacePane__tab:focus {
 
 .liveAnalysis__goniometer {
   flex: 0 0 auto;
-  /* height is computed in JS from --live-split-ratio */
   overflow: hidden;
 }
 
@@ -686,7 +226,6 @@ button.workspacePane__tab:focus {
   background: var(--gonioMeter-bg);
 }
 
-/* Square plot; side = min(pane width, pane height). */
 .goniometerPane .goniometerComponent {
   flex: 0 0 auto;
   box-sizing: border-box;
@@ -723,10 +262,11 @@ button.workspacePane__tab:focus {
   background: var(--hairline);
   cursor: ew-resize;
   z-index: 1;
-  transition: background 0.15s;
+  transition: background-color var(--dur-1) var(--ease-swift);
 }
+
 .liveAnalysis__gonioColHandle:hover {
-  background: var(--accent);
+  background-color: var(--accent);
 }
 
 .liveAnalysis__resizeHandle {
@@ -734,10 +274,11 @@ button.workspacePane__tab:focus {
   background: var(--hairline);
   cursor: ns-resize;
   z-index: 1;
-  transition: background 0.15s;
+  transition: background-color var(--dur-1) var(--ease-swift);
 }
+
 .liveAnalysis__resizeHandle:hover {
-  background: var(--accent);
+  background-color: var(--accent);
 }
 
 .liveAnalysis__spectrum {
@@ -752,7 +293,6 @@ button.workspacePane__tab:focus {
   height: 100%;
 }
 
-/* Fullscreen overlay */
 .liveAnalysis__overlay {
   position: fixed;
   inset: 0;
@@ -761,17 +301,18 @@ button.workspacePane__tab:focus {
   display: flex;
   flex-direction: column;
 }
+
 .liveAnalysis__overlay.hidden {
   display: none;
 }
 
-/* ── Goniometer component ─────────────────────────────────────────────────── */
 .goniometerComponent {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
   background: var(--gonioMeter-bg);
+  contain: layout style paint;
 }
 
 .gonioMain {
@@ -786,18 +327,17 @@ button.workspacePane__tab:focus {
 
 .gonioView__tag {
   position: absolute;
-  top: 4px;
-  left: 6px;
+  top: 6px;
+  left: 8px;
   z-index: 2;
-  padding: 1px 5px;
+  padding: 2px 6px;
   border-radius: var(--r-1);
-  background: rgba(7, 8, 8, 0.92);
-  font-size: 9.5px;
-  font-family: var(--font-mono);
+  background: rgba(7, 8, 9, 0.88);
+  font-size: var(--text-micro);
+  font-family: var(--font-ui);
+  font-weight: 500;
   color: var(--text-secondary);
   pointer-events: none;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .gonioCanvasWrap {
@@ -807,53 +347,15 @@ button.workspacePane__tab:focus {
   position: relative;
 }
 
-.goniometer__canvas {
+.goniometer__canvas,
+.spectralAnalyzer__canvas,
+.phaseCorrelationSpectrum__canvas {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-/* ── Spectrum analyzer component ──────────────────────────────────────────── */
-.spectralAnalyzerComponent {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: var(--spectrum-bg);
-  position: relative;
-}
-
-.spectralAnalyzer__hoverReadout {
-  position: fixed;
-  z-index: 4;
-  pointer-events: none;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.35;
-  color: rgba(255, 255, 255, 0.95);
-  text-shadow:
-    0 0 4px rgba(0, 0, 0, 0.95),
-    0 1px 2px rgba(0, 0, 0, 0.9);
-  max-width: min(220px, calc(100vw - 40px));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: var(--floating-bg);
-  backdrop-filter: var(--floating-filter);
-  padding: 4px 6px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-2);
-  box-shadow:
-    var(--shadow-popover),
-    inset 0 1px 0 var(--edge-hi);
-}
-
-.spectralAnalyzer__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* ── Phase correlation spectrum (Metric AB style) ─────────────────────────── */
+.spectralAnalyzerComponent,
 .phaseCorrelationSpectrumComponent {
   display: block;
   width: 100%;
@@ -861,466 +363,59 @@ button.workspacePane__tab:focus {
   overflow: hidden;
   background: var(--spectrum-bg);
   position: relative;
+  contain: layout style paint;
 }
 
+.spectralAnalyzer__hoverReadout,
 .phaseCorrelationSpectrum__hoverReadout {
   position: fixed;
   z-index: 4;
   pointer-events: none;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
   line-height: 1.35;
   color: rgba(255, 255, 255, 0.95);
-  text-shadow:
-    0 0 4px rgba(0, 0, 0, 0.95),
-    0 1px 2px rgba(0, 0, 0, 0.9);
   max-width: min(220px, calc(100vw - 40px));
   overflow: hidden;
   text-overflow: ellipsis;
   background: var(--floating-bg);
   backdrop-filter: var(--floating-filter);
-  padding: 4px 6px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-2);
-  box-shadow:
-    var(--shadow-popover),
-    inset 0 1px 0 var(--edge-hi);
-}
-
-.phaseCorrelationSpectrum__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* ── Live monitoring toolbar (L/R/M/S solo) ─────────────────────────────── */
-.liveMonitoringBar {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  padding: 0;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  width: 100%;
-  min-width: 0;
-}
-
-.liveMonitoringBar__core {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-}
-
-/* ── Instrument 1: Polar Pixel-Matrix Stereo Field ──────────────────────── */
-.lmStage {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.lmStage__head,
-.lmBandDeck__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.lmStage__title,
-.lmBandDeck__title {
-  font-family: var(--font-ui);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.lmStage__readout,
-.lmBandDeck__readout {
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: var(--r-1);
-  border: 1px solid var(--edge-line);
-  background: var(--surface-0);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  letter-spacing: 0.04em;
-  color: var(--text-secondary);
-}
-
-.lmStage[data-active-mode]:not([data-active-mode="lr"]) .lmStage__readout,
-.lmBandDeck__readout--active {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
-.lmStage[data-active-mode] .lmStage__readout.lmStage__readout--preview,
-.lmBandDeck__readout.lmBandDeck__readout--preview {
-  border-style: dashed;
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
-}
-
-.lmStage__polarWrap {
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  height: 156px;
-  border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
-  background-color: #070808;
-  overflow: hidden;
-}
-
-.lmStage__polarCanvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: default;
-  touch-action: none;
-}
-
-.lmStage__swapBtn {
-  position: absolute;
-  box-sizing: border-box;
-  top: 7px;
-  right: 7px;
-  width: 30px !important;
-  height: 28px;
-  padding: 0 !important;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-2);
-  border: 1px solid #2c3330;
-  background: #0b0c0c;
-  color: var(--text-secondary);
-  cursor: pointer;
-  box-shadow: none;
-  transition:
-    color var(--dur-1) var(--ease-swift),
-    border-color var(--dur-1) var(--ease-swift),
-    background-color var(--dur-1) var(--ease-swift),
-    box-shadow var(--dur-1) var(--ease-swift);
-}
-
-.lmStage__swapBtn:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: #464f4c;
-  color: var(--text-primary);
-}
-
-.lmStage__swapBtn:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-}
-
-.lmStage__swapBtn.earEqPill--active {
-  background: #090a0a;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring);
-  color: var(--accent-strong) !important;
-}
-
-.lmStage__swapIcon {
-  display: block;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.lmStage__swapBtn.earEqPill--active .lmStage__swapIcon {
-  transform: scaleX(-1);
-}
-
-.lmStage__swapBtn:disabled,
-.lmStage__swapBtn:disabled:hover {
-  opacity: 0.35;
-  background: #0b0c0c;
-  border-color: #2c3330;
-  color: var(--text-secondary);
-  cursor: not-allowed;
-}
-
-/* Visually-hidden semantic mirrors; expand cleanly on keyboard :focus-within (WCAG 2.4.7) */
-.lmStage__srControls,
-.lmBandDeck__srControls {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.lmStage__srControls:has(:focus-visible),
-.lmBandDeck__srControls:has(:focus-visible) {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 4px 0 0;
-  overflow: visible;
-  clip: auto;
-  white-space: normal;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.lmStage__srBtn,
-.lmBand__srBtn {
-  width: auto !important;
-  height: 20px;
-  padding: 0 7px !important;
-  margin: 0;
-  border-radius: var(--r-1);
-  border: 1px solid var(--edge-line);
-  background: #0b0e0c;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.lmStage__srBtn:focus-visible,
-.lmBand__srBtn:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--accent-ring-subtle);
-  color: var(--text-primary);
-}
-
-/* ── Instrument 2: Direct-Manipulation Bandpass & Crossovers Canvas ─────── */
-.lmBandDeck {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.lmBandDeck__reset {
-  width: auto !important;
-  height: 20px;
-  padding: 0 7px !important;
-  margin: 0;
-  border-radius: var(--r-1);
-  border: 1px solid var(--edge-line);
-  background: var(--surface-1);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  letter-spacing: 0.05em;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.lmBandDeck__reset:hover {
-  background: var(--surface-2);
-  border-color: #3d4441;
-  color: var(--text-primary);
-}
-
-.lmBandDeck__reset--dim {
-  opacity: 0.48;
-}
-
-.lmBandDeck__reset[hidden] {
-  display: none !important;
-}
-
-.lmBandDeck__visual {
-  position: relative;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  border: 1px solid var(--edge-line);
-  border-radius: var(--r-2);
-  background-color: #070808;
-  overflow: hidden;
-}
-
-.lmBandDeck__canvas {
-  display: block;
-  width: 100%;
-  height: 108px;
-  cursor: default;
-  touch-action: none;
-}
-
-/* Numeric crossover Hz inputs stay accessible for keyboard/screen-reader precision
-   without cluttering the visual bandpass deck; dragging handles on the canvas is primary. */
-.lmBandDeck__edges {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.lmBandDeck__edges:focus-within {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 4px 0 0;
-  overflow: visible;
-  clip: auto;
-  white-space: normal;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
-  gap: 4px;
-}
-
-.lmBandDeck__edges .lmBandDeck__edge {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--text-secondary);
-  font: var(--text-micro) var(--font-mono);
-}
-
-.lmBandDeck__edges input.lmBandDeck__edgeInput[type="number"] {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 2px;
+  padding: 4px 7px;
   border: 1px solid var(--edge-line);
   border-radius: var(--r-1);
-  background: var(--surface-0);
-  color: var(--text-primary);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  appearance: textfield;
-}
-
-.lmBandDeck__edgeInput::-webkit-inner-spin-button {
-  appearance: none;
-}
-
-.lmBandDeck__edgeInput:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lmStage__swapIcon {
-    transition: none;
-  }
-}
-
-.liveMonitoringBar__eqStrip {
-  flex-basis: 100%;
-  margin-top: 2px;
-  padding-top: 8px;
-  border-top: 1px solid var(--surface-border-subtle);
-}
-
-.eqMonitorStrip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-}
-
-.eqMonitorStrip__profile {
-  flex: 1 1 8rem;
-  min-width: 0;
-  justify-content: space-between;
-  max-width: 100%;
-}
-
-.eqMonitorStrip__profileText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  text-align: left;
-}
-
-.eqMonitorStrip__chevron {
-  flex-shrink: 0;
-  opacity: 0.65;
-  margin-left: 4px;
-}
-
-.eqMonitorStrip__meta {
-  flex-basis: 100%;
-  font-size: var(--text-xs, 10px);
-  color: var(--text-secondary);
-  padding-left: 2px;
-}
-
-#liveMetersRight {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
-}
-
-/* Unified tabular-nums + tactile press on live readouts & chrome actions */
-.spectralAnalyzer__hoverReadout,
-.phaseCorrelationSpectrum__hoverReadout,
-.lmStage__readout,
-.lmBandDeck__readout,
-.spectralDescriptors,
-.eqMonitorStrip__meta,
-.levelMeter__tick span {
-  font-variant-numeric: tabular-nums;
-}
-
-.workspaceChrome__settingsBtn,
-.workspaceChrome__meterToggle,
-.lmBandDeck__reset {
-  transition:
-    color var(--dur-1) var(--ease-swift),
-    border-color var(--dur-1) var(--ease-swift),
-    background-color var(--dur-1) var(--ease-swift),
-    box-shadow var(--dur-1) var(--ease-swift),
-    transform var(--dur-press) var(--ease-swift);
-}
-
-.workspaceChrome__settingsBtn:active:not(:disabled),
-.workspaceChrome__meterToggle:active:not(:disabled),
-.lmBandDeck__reset:active:not(:disabled) {
-  transform: scale(0.95);
+  box-shadow: var(--shadow-popover);
 }
 
 .spectralDescriptors {
   position: absolute;
-  top: 4px;
+  top: 6px;
   right: 16px;
   max-width: calc(100% - 48px);
   max-height: 45%;
   overflow: auto;
-  background: var(--spectrum-bg, #0f0f0f);
-  color: var(--vscode-foreground);
-  font: 10px/1.5 var(--font-mono, monospace);
-  padding: 2px 6px;
+  background: var(--floating-bg);
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  color: var(--text-secondary);
+  font: var(--text-micro) / 1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
 }
+
 .spectralDescriptors summary {
   cursor: pointer;
 }
+
 .spectralDescriptors__rows {
   padding-top: 4px;
 }
 
-/* Compact hardware-style pixel segmented RMS weighting bar (replaces native select) */
 .levelMeter__weightingBar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
   flex: 0 0 auto;
@@ -1338,7 +433,6 @@ button.workspacePane__tab:focus {
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.08em;
   color: var(--text-faint);
   user-select: none;
 }
@@ -1364,14 +458,14 @@ button.workspacePane__tab:focus {
   align-items: center;
   justify-content: center;
   min-width: 0;
-  height: 18px;
+  height: 19px;
   padding: 0;
   margin: 0;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 1px;
+  border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-micro);
   font-weight: 600;
   line-height: 1;
   color: var(--text-muted);
@@ -1380,19 +474,18 @@ button.workspacePane__tab:focus {
     color var(--dur-1) var(--ease-swift),
     border-color var(--dur-1) var(--ease-swift),
     box-shadow var(--dur-1) var(--ease-swift),
-    background var(--dur-1) var(--ease-swift);
+    background-color var(--dur-1) var(--ease-swift);
 }
 
 .levelMeter__weightingBtn:hover {
   color: var(--text-primary);
-  background: var(--surface-1);
+  background-color: var(--surface-2);
 }
 
 .levelMeter__weightingBtn[aria-checked="true"] {
-  background: var(--surface-1);
-  border-color: var(--accent);
+  background-color: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.55);
   color: var(--accent-strong);
-  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.22);
 }
 
 .levelMeter__weightingBtn:focus-visible {
@@ -1414,126 +507,11 @@ button.workspacePane__tab:focus {
   pointer-events: none;
 }
 
-/* ── Live FOA route badge ─────────────────────────────────────────────────
-   One shared badge appears in the level meter, the Live Spec panes (inline and
-   fullscreen) and the transport monitor bar. It only exists for four-channel
-   documents, so it must stay small and collapse entirely otherwise. */
-.foaRouteBadge {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 2px 5px;
-  border-radius: var(--r-1);
-  border: 1px solid var(--edge-line);
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 0 var(--edge-hi);
-  font: inherit;
-  text-align: left;
-  cursor: default;
-  overflow: hidden;
-}
-
-.foaRouteBadge.hidden {
-  display: none;
-}
-
-/* Narrow hosts (level-meter column): label only, explanation in the tooltip. */
-.foaRouteBadge--compact .foaRouteBadge__detail {
-  display: none;
-}
-
-.foaRouteBadge__label {
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.foaRouteBadge__detail {
-  font-family: var(--font-mono);
-  font-size: 8px;
-  line-height: 1.25;
-  color: var(--text-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.foaRouteBadge__detail.hidden {
-  display: none;
-}
-
-.foaRouteBadge[data-tone="stereo"] .foaRouteBadge__label {
-  color: var(--accent-strong);
-}
-
-.foaRouteBadge[data-tone="binaural"] .foaRouteBadge__label {
-  color: var(--accent-strong);
-  text-shadow: 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-.foaRouteBadge[data-tone="unavailable"] {
-  border-color: color-mix(
-    in srgb,
-    var(--signal-yellow, #d9b84a) 50%,
-    var(--edge-line)
-  );
-}
-
-.foaRouteBadge[data-tone="unavailable"] .foaRouteBadge__label {
-  color: var(--signal-yellow, #d9b84a);
-}
-
-.foaRouteBadge--retryable {
-  cursor: pointer;
-}
-
-.foaRouteBadge--retryable:hover .foaRouteBadge__label {
-  text-decoration: underline;
-}
-
-.levelMeter__routeMount {
-  flex: 0 0 auto;
-  min-width: 0;
-  width: 100%;
-}
-
-.liveAnalysis__routeMount {
-  flex: 0 0 auto;
-  min-width: 0;
-  padding: 2px 4px 0;
-}
-
-.liveMonitoringBar__route {
-  flex-basis: 100%;
-  min-width: 0;
-  margin-bottom: 4px;
-}
-
-.liveMonitoringBar__route:empty,
-.liveMonitoringBar__route .foaRouteBadge.hidden + .liveMonitoringBar__route {
-  display: none;
-}
-
-/* Locked solo controls read as unavailable for multichannel sources. */
-.liveMonitoringBar--soloLocked .js-lm-mode[disabled],
-.liveMonitoringBar--multichannel .js-lm-mode[disabled] {
-  opacity: 0.36;
-  cursor: not-allowed;
-}
-
-.liveMonitoringBar--multichannel .lmStage__polarCanvas {
-  opacity: 0.45;
-  cursor: not-allowed;
+@media (prefers-reduced-motion: reduce) {
+  .levelMeter__clipLed,
+  .liveAnalysis__gonioColHandle,
+  .liveAnalysis__resizeHandle,
+  .levelMeter__weightingBtn {
+    transition: none;
+  }
 }

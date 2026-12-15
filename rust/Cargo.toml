@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ear-core",
+    "crates/ear-protocol",
+    "crates/ear-dsp",
+    "crates/ear-stft",
+    "crates/ear-analysis",
+    "crates/ear-codecs",
+    "crates/ear-export",
+    "crates/ear-spatial",
+    "crates/ear-wasm",
+    "crates/ear-engine",
+    "crates/ear-xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.dependencies]
+bytemuck = { version = "1.19", features = ["derive"] }
+ebur128 = "0.1"
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+rayon = "1.10"
+realfft = "3.4"
+rustfft = "6.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+symphonia = { version = "0.5.4", default-features = false, features = ["wav", "flac", "mp3", "ogg", "vorbis", "aac", "isomp4", "pcm", "adpcm"] }
+syn = { version = "2.0", features = ["full", "visit"] }
+thiserror = "2.0"
+toml = "0.8"
+walkdir = "2.5"
+wasm-bindgen = "0.2"
+ear-core = { path = "crates/ear-core" }
+ear-protocol = { path = "crates/ear-protocol" }
+ear-dsp = { path = "crates/ear-dsp" }
+ear-stft = { path = "crates/ear-stft" }
+ear-analysis = { path = "crates/ear-analysis" }
+ear-codecs = { path = "crates/ear-codecs" }
+ear-export = { path = "crates/ear-export" }
+ear-spatial = { path = "crates/ear-spatial" }
