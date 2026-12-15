@@ -261,17 +261,41 @@ for (const [name, entry] of Object.entries(sdkPackages)) {
     `${sdkName(name)}: ${Object.keys(dependencies).join(", ") || "no runtime dependencies"}`,
   );
 }
+async function inlineCssFile(filePath, seen = new Set()) {
+  const resolved = path.resolve(filePath);
+  if (seen.has(resolved)) return postcss.root();
+  seen.add(resolved);
+  const parsed = postcss.parse(await fs.readFile(resolved, "utf8"), {
+    from: resolved,
+  });
+  const imports = [];
+  parsed.walkAtRules("import", (atRule) => {
+    const match = atRule.params.match(/^["'](\.[^"']+)["']$/);
+    if (match) {
+      imports.push({
+        atRule,
+        target: path.resolve(path.dirname(resolved), match[1]),
+      });
+    }
+  });
+  for (const { atRule, target } of imports) {
+    const child = await inlineCssFile(target, seen);
+    atRule.replaceWith(child.nodes);
+  }
+  return parsed;
+}
 // CSS is opt-in and scoped to SDK roots; no VS Code reset is included.
 const themeSources = [
   "src/webview/styles/earEqTokens.css",
   "src/webview/components/liveMeters/liveMeters.css",
   "src/webview/components/contextMenu/contextMenu.css",
 ];
-const themeRoot = postcss.parse(
-  (
-    await Promise.all(themeSources.map((source) => fs.readFile(source, "utf8")))
-  ).join("\n"),
-);
+const themeRoot = postcss.root();
+const seenCss = new Set();
+for (const source of themeSources) {
+  const parsed = await inlineCssFile(source, seenCss);
+  themeRoot.append(parsed.nodes);
+}
 themeRoot.walkRules((rule) => {
   if (rule.parent.type === "atrule" && /keyframes$/.test(rule.parent.name))
     return;

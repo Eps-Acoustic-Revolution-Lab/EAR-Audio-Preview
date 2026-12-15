@@ -41,7 +41,17 @@ const NODE_ROOT = resolveNodeRoot(HOST_ROOT);
 const ENGINE_BIN = path.resolve(opt("--engine-bin", process.env.EAR_ENGINE_BIN || path.join(REPO_ROOT, "rust/target/release/ear-engine")));
 const OUT_JSON = path.resolve(opt("--out-json", path.join(REPO_ROOT, "bench/rustBackendReport.json")));
 const OUT_MD = path.resolve(opt("--out-md", path.join(REPO_ROOT, "bench/RUST_BACKEND_BENCHMARK.md")));
-const PHASE = opt("--phase", "all");
+const opts = (flag) => {
+  const out = [];
+  for (let i = 0; i < ARGS.length; i++) {
+    if (ARGS[i] === flag && i + 1 < ARGS.length) {
+      out.push(ARGS[i + 1]);
+    }
+  }
+  return out;
+};
+const PHASES = opts("--phase");
+const PHASE = PHASES.length <= 1 ? (PHASES[0] ?? "all") : "multi";
 const rootRequire = createRequire(path.join(NODE_ROOT, "package.json"));
 const ts = rootRequire("typescript");
 
@@ -619,6 +629,14 @@ function renderMarkdown(report) {
 }
 
 async function main() {
+  if (PHASE === "multi") {
+    const out = {};
+    for (const p of PHASES) {
+      out[p] = runSubPhase(p);
+    }
+    console.log(JSON.stringify(out));
+    return;
+  }
   if (PHASE === "speed-rust") { console.log(JSON.stringify(await runSpeedPhase("rust"))); return; }
   if (PHASE === "speed-legacy") { console.log(JSON.stringify(await runSpeedPhase("legacy"))); return; }
   if (PHASE === "parity") { console.log(JSON.stringify(await runParityPhase())); return; }
