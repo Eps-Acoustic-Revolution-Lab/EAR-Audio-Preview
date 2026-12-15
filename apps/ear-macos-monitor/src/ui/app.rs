@@ -635,6 +635,36 @@ fn apply_capture_demo_preset(
     top_bar.generator_config = pink;
     engine.send_command(RtCommand::SetGeneratorConfig(pink));
     match preset {
+        "stage_mono" => {
+            let mono = GeneratorConfig {
+                waveform: GeneratorWaveform::Sine1kHz,
+                level_db: -12.0,
+            };
+            top_bar.generator_config = mono;
+            engine.send_command(RtCommand::SetGeneratorConfig(mono));
+            matrix_bar.mode = MonitorMode::Lr;
+            matrix_bar.polar_stage.sync_mode(MonitorMode::Lr);
+            engine.send_command(RtCommand::SetMode(MonitorMode::Lr));
+            settings.goniometer.mode = GoniometerMode::PolarSample;
+        }
+        "stage_stereo" => {
+            matrix_bar.mode = MonitorMode::Lr;
+            matrix_bar.polar_stage.sync_mode(MonitorMode::Lr);
+            engine.send_command(RtCommand::SetMode(MonitorMode::Lr));
+            settings.goniometer.mode = GoniometerMode::PolarSample;
+        }
+        "stage_antiphase" => {
+            let inv = GeneratorConfig {
+                waveform: GeneratorWaveform::PhaseInverted1kHz,
+                level_db: -12.0,
+            };
+            top_bar.generator_config = inv;
+            engine.send_command(RtCommand::SetGeneratorConfig(inv));
+            matrix_bar.mode = MonitorMode::Lr;
+            matrix_bar.polar_stage.sync_mode(MonitorMode::Lr);
+            engine.send_command(RtCommand::SetMode(MonitorMode::Lr));
+            settings.goniometer.mode = GoniometerMode::PolarSample;
+        }
         "clicked_state" => {
             matrix_bar.mode = MonitorMode::Mid;
             matrix_bar.polar_stage.sync_mode(MonitorMode::Mid);

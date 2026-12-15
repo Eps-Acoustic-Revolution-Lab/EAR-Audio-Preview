@@ -17,7 +17,8 @@ use crate::parity_ballistics::{
     SPECTRAL_PEAK_DISPLAY_CHASE_K,
 };
 use crate::rt_params::{
-    compute_band_phase_corr, step_five_band_envelopes, stereo_band_peak_power_range,
+    compute_band_phase_corr, rms_to_stage_env, step_five_band_envelopes, step_stage_env,
+    stereo_band_peak_power_range,
 };
 pub use crate::rt_params::{
     ChannelMeterReading, GoniometerMode, LoudnessReading, MeterChannelMode, MeteringConfig,
@@ -207,6 +208,10 @@ pub struct MeteringEngine {
     polar_level_peak: [f32; POLAR_LEVEL_BINS],
     polar_level_display_scale: f32,
     band_envelopes: [f32; MONITOR_BAND_COUNT],
+    stage_env_l: f32,
+    stage_env_r: f32,
+    stage_env_m: f32,
+    stage_env_s: f32,
     config: MeteringConfig,
     lr_trackers: [ChannelTracker; 2],
     ms_trackers: [ChannelTracker; 2],
@@ -293,6 +298,10 @@ impl MeteringEngine {
             polar_level_peak: [0.0; POLAR_LEVEL_BINS],
             polar_level_display_scale: 0.0,
             band_envelopes: [0.0; MONITOR_BAND_COUNT],
+            stage_env_l: 0.0,
+            stage_env_r: 0.0,
+            stage_env_m: 0.0,
+            stage_env_s: 0.0,
             config: MeteringConfig::default(),
             lr_trackers: [ChannelTracker::default(), ChannelTracker::default()],
             ms_trackers: [ChannelTracker::default(), ChannelTracker::default()],
@@ -457,6 +466,10 @@ impl MeteringEngine {
         self.polar_level_peak = [0.0; POLAR_LEVEL_BINS];
         self.polar_level_display_scale = 0.0;
         self.band_envelopes = [0.0; MONITOR_BAND_COUNT];
+        self.stage_env_l = 0.0;
+        self.stage_env_r = 0.0;
+        self.stage_env_m = 0.0;
+        self.stage_env_s = 0.0;
         Ok(())
     }
 
@@ -566,12 +579,20 @@ impl MeteringEngine {
 
         let inv_n = 1.0 / (frames as f64);
         let dt_sec = (frames as f32) / (self.sample_rate_hz as f32);
+        let rms_l = (sum_sq_l * inv_n).sqrt() as f32;
+        let rms_r = (sum_sq_r * inv_n).sqrt() as f32;
+        let rms_m = (sum_sq_m * inv_n).sqrt() as f32;
+        let rms_s = (sum_sq_s * inv_n).sqrt() as f32;
         let rel = self.config.level_release_db_per_sec;
         let hold = self.config.level_peak_hold_sec;
-        self.lr_trackers[0].update(peak_l, (sum_sq_l * inv_n).sqrt() as f32, dt_sec, rel, hold);
-        self.lr_trackers[1].update(peak_r, (sum_sq_r * inv_n).sqrt() as f32, dt_sec, rel, hold);
-        self.ms_trackers[0].update(peak_m, (sum_sq_m * inv_n).sqrt() as f32, dt_sec, rel, hold);
-        self.ms_trackers[1].update(peak_s, (sum_sq_s * inv_n).sqrt() as f32, dt_sec, rel, hold);
+        self.lr_trackers[0].update(peak_l, rms_l, dt_sec, rel, hold);
+        self.lr_trackers[1].update(peak_r, rms_r, dt_sec, rel, hold);
+        self.ms_trackers[0].update(peak_m, rms_m, dt_sec, rel, hold);
+        self.ms_trackers[1].update(peak_s, rms_s, dt_sec, rel, hold);
+        self.stage_env_l = step_stage_env(self.stage_env_l, rms_to_stage_env(rms_l), dt_sec);
+        self.stage_env_r = step_stage_env(self.stage_env_r, rms_to_stage_env(rms_r), dt_sec);
+        self.stage_env_m = step_stage_env(self.stage_env_m, rms_to_stage_env(rms_m), dt_sec);
+        self.stage_env_s = step_stage_env(self.stage_env_s, rms_to_stage_env(rms_s), dt_sec);
 
         self.total_frames_processed = self.total_frames_processed.saturating_add(frames as u64);
         self.frames_since_fft = self.frames_since_fft.saturating_add(frames);
@@ -855,6 +876,10 @@ impl MeteringEngine {
         dst.polar_level_peak = self.polar_level_peak;
         dst.polar_level_display_scale = self.polar_level_display_scale;
         dst.band_envelopes = self.band_envelopes;
+        dst.stage_env_l = self.stage_env_l;
+        dst.stage_env_r = self.stage_env_r;
+        dst.stage_env_m = self.stage_env_m;
+        dst.stage_env_s = self.stage_env_s;
 
         dst.limiter_gr_db = self.limiter_gr_db;
         dst.total_frames_processed = self.total_frames_processed;

@@ -143,6 +143,10 @@ pub struct TelemetrySnapshot {
     pub polar_level_peak: [f32; POLAR_LEVEL_BINS],
     pub polar_level_display_scale: f32,
     pub band_envelopes: [f32; MONITOR_BAND_COUNT],
+    pub stage_env_l: f32,
+    pub stage_env_r: f32,
+    pub stage_env_m: f32,
+    pub stage_env_s: f32,
     pub limiter_gr_db: f32,
     pub total_frames_processed: u64,
 }
@@ -170,6 +174,10 @@ impl TelemetrySnapshot {
             polar_level_peak: [0.0; POLAR_LEVEL_BINS],
             polar_level_display_scale: 0.0,
             band_envelopes: [0.0; MONITOR_BAND_COUNT],
+            stage_env_l: 0.0,
+            stage_env_r: 0.0,
+            stage_env_m: 0.0,
+            stage_env_s: 0.0,
             limiter_gr_db: 0.0,
             total_frames_processed: 0,
         }
@@ -231,6 +239,47 @@ pub(crate) fn compute_band_phase_corr(
         (cross_re / denom).clamp(-1.0, 1.0) as f32
     } else {
         0.0
+    }
+}
+
+pub const STAGE_ENV_DB_FLOOR: f32 = -54.0;
+pub const STAGE_ENV_DB_RANGE: f32 = 48.0;
+pub const STAGE_ENV_ATTACK_SEC: f32 = 0.032;
+pub const STAGE_ENV_RELEASE_SEC: f32 = 0.135;
+
+pub fn rms_to_stage_env(rms: f32) -> f32 {
+    if !rms.is_finite() || rms <= 1e-6 {
+        return 0.0;
+    }
+    let db = 20.0 * rms.log10();
+    ((db - STAGE_ENV_DB_FLOOR) / STAGE_ENV_DB_RANGE).clamp(0.0, 1.0)
+}
+
+pub fn step_stage_env(current: f32, target: f32, dt_sec: f32) -> f32 {
+    let dt = if dt_sec.is_finite() {
+        dt_sec.clamp(0.0, 10.0)
+    } else {
+        0.0
+    };
+    if dt <= 0.0 {
+        return current.clamp(0.0, 1.0);
+    }
+    let clean_target = if target.is_finite() {
+        target.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let tau = if clean_target > current {
+        STAGE_ENV_ATTACK_SEC
+    } else {
+        STAGE_ENV_RELEASE_SEC
+    };
+    let alpha = (1.0 - (-dt / tau).exp()).clamp(0.0, 1.0);
+    let next = current + (clean_target - current) * alpha;
+    if next < 1e-6 && clean_target <= 0.0 {
+        0.0
+    } else {
+        next.clamp(0.0, 1.0)
     }
 }
 
@@ -338,6 +387,130 @@ impl AudioMonitorEngine {
         } else {
             self.send_command(RtCommand::SetEqEnabled(false));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::TAU;
+
+    use crate::metering::MeteringEngine;
+
+    use super::MeteringError;
+
+    fn make_stereo_sine(
+        sr: u32,
+        freq_hz: f64,
+        frames: usize,
+        amp_l: f32,
+        amp_r: f32,
+        start_idx: usize,
+    ) -> Vec<f32> {
+        let mut out = vec![0.0_f32; frames * 2];
+        for i in 0..frames {
+            let s = (TAU * freq_hz * ((start_idx + i) as f64) / f64::from(sr)).sin() as f32;
+            out[i * 2] = s * amp_l;
+            out[i * 2 + 1] = s * amp_r;
+        }
+        out
+    }
+
+    #[test]
+    fn stage_env_pure_mono_lights_mid_and_zeroes_side() -> Result<(), MeteringError> {
+        let sr = 48_000_u32;
+        let mut engine = MeteringEngine::new(sr)?;
+        for rep in 0..20 {
+            let block = make_stereo_sine(sr, 1000.0, 800, 0.25, 0.25, rep * 800);
+            engine.ingest_interleaved(&block);
+        }
+        let snap = engine.snapshot();
+        assert!(snap.stage_env_m > 0.7);
+        assert!(snap.stage_env_s < 1e-4);
+        assert!((snap.stage_env_l - snap.stage_env_r).abs() < 1e-4);
+        assert!((snap.stage_env_m - snap.stage_env_l).abs() < 1e-4);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_env_pure_antiphase_lights_side_and_zeroes_mid() -> Result<(), MeteringError> {
+        let sr = 48_000_u32;
+        let mut engine = MeteringEngine::new(sr)?;
+        for rep in 0..20 {
+            let block = make_stereo_sine(sr, 1000.0, 800, 0.25, -0.25, rep * 800);
+            engine.ingest_interleaved(&block);
+        }
+        let snap = engine.snapshot();
+        assert!(snap.stage_env_s > 0.7);
+        assert!(snap.stage_env_m < 1e-4);
+        assert!((snap.stage_env_l - snap.stage_env_r).abs() < 1e-4);
+        assert!((snap.stage_env_s - snap.stage_env_l).abs() < 1e-4);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_env_left_only_dominates_right() -> Result<(), MeteringError> {
+        let sr = 48_000_u32;
+        let mut engine = MeteringEngine::new(sr)?;
+        for rep in 0..20 {
+            let block = make_stereo_sine(sr, 1000.0, 800, 0.25, 0.0, rep * 800);
+            engine.ingest_interleaved(&block);
+        }
+        let snap = engine.snapshot();
+        assert!(snap.stage_env_l > 0.7);
+        assert!(snap.stage_env_r < 1e-4);
+        assert!(snap.stage_env_l - snap.stage_env_r > 0.7);
+        assert!(snap.stage_env_m > 0.5 && snap.stage_env_s > 0.5);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_env_right_only_dominates_left() -> Result<(), MeteringError> {
+        let sr = 48_000_u32;
+        let mut engine = MeteringEngine::new(sr)?;
+        for rep in 0..20 {
+            let block = make_stereo_sine(sr, 1000.0, 800, 0.0, 0.25, rep * 800);
+            engine.ingest_interleaved(&block);
+        }
+        let snap = engine.snapshot();
+        assert!(snap.stage_env_r > 0.7);
+        assert!(snap.stage_env_l < 1e-4);
+        assert!(snap.stage_env_r - snap.stage_env_l > 0.7);
+        assert!(snap.stage_env_m > 0.5 && snap.stage_env_s > 0.5);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_env_attack_release_ballistics_are_smooth_and_independent() -> Result<(), MeteringError>
+    {
+        let sr = 48_000_u32;
+        let mut engine = MeteringEngine::new(sr)?;
+        let mut attack_m = Vec::new();
+        for rep in 0..8 {
+            let block = make_stereo_sine(sr, 1000.0, 800, 0.25, 0.25, rep * 800);
+            engine.ingest_interleaved(&block);
+            let snap = engine.snapshot();
+            attack_m.push(snap.stage_env_m);
+            assert!(snap.stage_env_s < 1e-4);
+        }
+        assert!(attack_m[0] > 0.1 && attack_m[0] < 0.65);
+        for w in attack_m.windows(2) {
+            assert!(w[1] > w[0]);
+        }
+
+        let silence = vec![0.0_f32; 800 * 2];
+        let mut release_m = Vec::new();
+        for _ in 0..10 {
+            engine.ingest_interleaved(&silence);
+            let snap = engine.snapshot();
+            release_m.push(snap.stage_env_m);
+        }
+        assert!(release_m[0] < attack_m[7]);
+        assert!(release_m[0] > 0.5);
+        for w in release_m.windows(2) {
+            assert!(w[1] < w[0]);
+        }
+        assert!(release_m[9] < release_m[0] * 0.5);
         Ok(())
     }
 }

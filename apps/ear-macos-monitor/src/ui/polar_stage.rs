@@ -1,22 +1,24 @@
-use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2};
 
 use crate::metering::TelemetrySnapshot;
 use crate::monitor_dsp::MonitorMode;
-use crate::ui::pixel_canvas::{
-    paint_dashed_segment, push_rounded_cell_quad, DotMatrixTextures, PixelRipple,
-    ROUNDED_CELL_PAD_RATIO,
-};
+use crate::ui::pixel_canvas::{paint_dashed_segment, DotMatrixTextures, PixelRipple};
 use crate::ui::pixel_icons::{icon_button, PixelIcon};
 use crate::ui::pixel_theme::{
     ease_out_cubic, exp_approach, paint_hardware_well, status_readout_plate, with_alpha, FONT_BODY,
-    PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, SURFACE_0, TEXT_SECONDARY,
+    PHOSPHOR_ACCENT, PHOSPHOR_BRIGHT, RADIUS_MD, TEXT_SECONDARY,
 };
 
 const MID_HALF_DEG: f32 = 18.0;
 const SIDE_MIN_DEG: f32 = 56.0;
-const ANIM_DURATION_SEC: f32 = 0.16;
-const HUB_RADIUS: f32 = 10.5;
+const ANIM_DURATION_SEC: f32 = 0.17;
+const HUB_RADIUS: f32 = 11.0;
+const GRID_PITCH: f32 = 9.0;
+const CELL_SIZE: f32 = 6.0;
+const CELL_CORNER_R: f32 = 1.7;
+const DOT_TINT_RGB: Color32 = Color32::from_rgb(220, 226, 223);
+const ACCENT_GLOW_RGB: Color32 = Color32::from_rgb(238, 243, 240);
+const HUB_FILL: Color32 = Color32::from_rgb(8, 9, 9);
 
 pub struct PolarStageState {
     from_mode: MonitorMode,
@@ -24,7 +26,10 @@ pub struct PolarStageState {
     anim_elapsed: f32,
     env_l: f32,
     env_r: f32,
+    env_m: f32,
+    env_s: f32,
     env_blend: f32,
+    last_frames_processed: u64,
     ripple: PixelRipple,
 }
 
@@ -36,7 +41,10 @@ impl Default for PolarStageState {
             anim_elapsed: ANIM_DURATION_SEC,
             env_l: 0.0,
             env_r: 0.0,
+            env_m: 0.0,
+            env_s: 0.0,
             env_blend: 0.0,
+            last_frames_processed: 0,
             ripple: PixelRipple::default(),
         }
     }
@@ -55,18 +63,25 @@ impl PolarStageState {
         if self.anim_elapsed < ANIM_DURATION_SEC {
             self.anim_elapsed = (self.anim_elapsed + dt_sec).min(ANIM_DURATION_SEC);
         }
-        let target_l = db_to_env(snapshot.lr_meters[0].peak_db);
-        let target_r = db_to_env(snapshot.lr_meters[1].peak_db);
-        let tau_l = if target_l > self.env_l { 0.032 } else { 0.135 };
-        let tau_r = if target_r > self.env_r { 0.032 } else { 0.135 };
-        self.env_l = exp_approach(self.env_l, target_l, dt_sec, tau_l);
-        self.env_r = exp_approach(self.env_r, target_r, dt_sec, tau_r);
-        let active = if target_l > 0.02 || target_r > 0.02 {
-            1.0
+        if snapshot.total_frames_processed > self.last_frames_processed {
+            self.last_frames_processed = snapshot.total_frames_processed;
+            self.env_l = sanitize_unit(snapshot.stage_env_l);
+            self.env_r = sanitize_unit(snapshot.stage_env_r);
+            self.env_m = sanitize_unit(snapshot.stage_env_m);
+            self.env_s = sanitize_unit(snapshot.stage_env_s);
         } else {
-            0.0
-        };
-        self.env_blend = exp_approach(self.env_blend, active, dt_sec, 0.14);
+            self.env_l = exp_approach(self.env_l, 0.0, dt_sec, 0.135);
+            self.env_r = exp_approach(self.env_r, 0.0, dt_sec, 0.135);
+            self.env_m = exp_approach(self.env_m, 0.0, dt_sec, 0.135);
+            self.env_s = exp_approach(self.env_s, 0.0, dt_sec, 0.135);
+        }
+        let has_signal =
+            self.env_l > 0.015 || self.env_r > 0.015 || self.env_m > 0.015 || self.env_s > 0.015;
+        let active = if has_signal { 1.0 } else { 0.0 };
+        self.env_blend = exp_approach(self.env_blend, active, dt_sec, 0.12);
+        if !has_signal && self.env_blend < 0.015 {
+            self.env_blend = 0.0;
+        }
         self.ripple.advance(dt_sec);
     }
 
@@ -79,7 +94,7 @@ pub fn render_polar_stage(
     ui: &mut Ui,
     current_mode: MonitorMode,
     state: &mut PolarStageState,
-    textures: &DotMatrixTextures,
+    _textures: &DotMatrixTextures,
     desired_size: Vec2,
 ) -> Option<MonitorMode> {
     state.sync_mode(current_mode);
@@ -119,7 +134,7 @@ pub fn render_polar_stage(
     paint_hardware_well(painter, pad_rect, RADIUS_MD);
     let inner_well = pad_rect.shrink(1.5);
     let clipped = painter.with_clip_rect(inner_well);
-    paint_polar_stage_canvas(&clipped, pad_rect, state, textures, hover_zone);
+    paint_polar_stage_canvas(&clipped, pad_rect, state, hover_zone);
     state.ripple.paint(&clipped, pad_rect, RADIUS_MD);
 
     let title_pos = Pos2::new(pad_rect.left() + 9.0, pad_rect.top() + 8.0);
@@ -185,12 +200,11 @@ fn paint_polar_stage_canvas(
     painter: &Painter,
     rect: Rect,
     state: &PolarStageState,
-    textures: &DotMatrixTextures,
     hover_zone: Option<MonitorMode>,
 ) {
-    let (cx, cy, max_r, _min_r) = polar_geometry(rect);
-    let guide_col = with_alpha(PHOSPHOR_ACCENT, 42);
-    let dash_col = with_alpha(PHOSPHOR_ACCENT, 44);
+    let (cx, cy, max_r, min_r) = polar_geometry(rect);
+    let guide_col = with_alpha(DOT_TINT_RGB, 33);
+    let dash_col = with_alpha(DOT_TINT_RGB, 36);
 
     paint_semicircle_arc(
         painter,
@@ -202,12 +216,12 @@ fn paint_polar_stage_canvas(
         painter,
         Pos2::new(cx, cy),
         max_r,
-        Stroke::new(1.1_f32, with_alpha(PHOSPHOR_ACCENT, 64)),
+        Stroke::new(1.0_f32, guide_col),
     );
     painter.line_segment(
         [
-            Pos2::new((cx - max_r - 3.0).max(rect.left() + 6.0), cy),
-            Pos2::new((cx + max_r + 3.0).min(rect.right() - 6.0), cy),
+            Pos2::new((cx - max_r - 4.0).max(rect.left() + 6.0), cy + 0.5),
+            Pos2::new((cx + max_r + 4.0).min(rect.right() - 6.0), cy + 0.5),
         ],
         Stroke::new(1.0_f32, guide_col),
     );
@@ -215,99 +229,60 @@ fn paint_polar_stage_canvas(
     for deg in [-SIDE_MIN_DEG, -MID_HALF_DEG, MID_HALF_DEG, SIDE_MIN_DEG] {
         let rad = (deg - 90.0).to_radians();
         let p0 = Pos2::new(
-            cx + rad.cos() * (HUB_RADIUS + 1.5),
-            cy + rad.sin() * (HUB_RADIUS + 1.5),
+            cx + rad.cos() * (min_r + 2.0),
+            cy + rad.sin() * (min_r + 2.0),
         );
         let p1 = Pos2::new(cx + rad.cos() * max_r, cy + rad.sin() * max_r);
         paint_dashed_segment(painter, p0, p1, 2.0, 4.0, Stroke::new(1.0_f32, dash_col));
     }
 
-    let cell_sz = 3.9_f32;
-    let corner_extent = cell_sz * 0.59;
-    let r_outer = (max_r - corner_extent - 1.25).max(HUB_RADIUS + 8.0);
-    let r_inner = (HUB_RADIUS + corner_extent + 2.0).min(r_outer - 5.0);
-    let span_r = (r_outer - r_inner).max(1.0);
-    let ring_intervals = (span_r / 5.65_f32).round().max(3.0) as usize;
-    let radial_step = span_r / (ring_intervals as f32);
-    let min_dy = cell_sz * 0.5 + 1.5;
-
     let anim_t = state.anim_t();
     let full_hover = hover_zone.is_some_and(|z| z != MonitorMode::Lr)
         && matches!(state.current_mode, MonitorMode::Lr | MonitorMode::Swap);
+    let half_cols = (max_r / GRID_PITCH).floor().max(1.0) as i32;
+    let max_rows = (max_r / GRID_PITCH).floor().max(1.0) as i32;
+    let r_span = (max_r - min_r).max(1.0);
 
-    let dome_clip = Rect::from_min_max(
-        Pos2::new(cx - max_r, cy - max_r),
-        Pos2::new(cx + max_r, cy - 0.5),
-    );
-    let dome_painter = painter.with_clip_rect(dome_clip);
-    let mut dot_mesh = Mesh::with_texture(textures.rounded_cell_texture_id());
-    dot_mesh.vertices.reserve(1280);
-    dot_mesh.indices.reserve(1920);
-
-    for ring_idx in 0..=ring_intervals {
-        let ring_r = r_inner + (ring_idx as f32) * radial_step;
-        let cos_max = (min_dy / ring_r.max(min_dy)).clamp(0.0, 0.995);
-        let max_rad = cos_max.acos();
-        let arc_len = 2.0 * max_rad * ring_r;
-        let raw_segs = (arc_len / radial_step).round().max(2.0) as usize;
-        let seg_count = ((raw_segs / 2).max(1)) * 2;
-        let r_norm = (ring_idx as f32) / (ring_intervals as f32);
-
-        for step in 0..=seg_count {
-            let frac = (step as f32) / (seg_count as f32);
-            let theta = -max_rad + frac * (2.0 * max_rad);
-            let px = cx + theta.sin() * ring_r;
-            let py = cy - theta.cos() * ring_r;
-            let deg = theta.to_degrees();
+    for row in 1..=max_rows {
+        let dy = (row as f32) * GRID_PITCH - 3.0;
+        let py = cy - dy;
+        for col in -half_cols..=half_cols {
+            let dx = (col as f32) * GRID_PITCH;
+            let dist = dx.hypot(dy);
+            if dist < min_r || dist > max_r - 2.0 {
+                continue;
+            }
+            let px = cx + dx;
+            let deg = dx.atan2(dy.max(0.001)).to_degrees();
             let a_from = polar_cell_activation(deg, state.from_mode);
             let a_to = polar_cell_activation(deg, state.current_mode);
             let active = a_from + (a_to - a_from) * anim_t;
             let is_preview = hover_zone
                 .is_some_and(|z| z != state.current_mode && polar_cell_activation(deg, z) > 0.5);
-            let (color, sz) =
-                classify_polar_cell(active, is_preview, full_hover, deg, r_norm, cell_sz, state);
-            push_rounded_cell_quad(
-                &mut dot_mesh,
-                Pos2::new(px, py),
-                sz,
-                ROUNDED_CELL_PAD_RATIO,
-                color,
+            let rx = (px - CELL_SIZE * 0.5).round();
+            let ry = (py - CELL_SIZE * 0.5).round();
+            let r_norm = ((dist - min_r) / r_span).clamp(0.0, 1.0);
+            let spec = classify_polar_cell(active, is_preview, full_hover, deg, r_norm, state);
+            let cell_rect = Rect::from_min_size(
+                Pos2::new(rx + spec.inset, ry + spec.inset),
+                Vec2::splat(spec.size),
             );
+            painter.rect_filled(cell_rect, Rounding::same(spec.corner_r), spec.color);
         }
-    }
-    if !dot_mesh.indices.is_empty() {
-        dome_painter.add(Shape::mesh(dot_mesh));
     }
 
     if state.current_mode == MonitorMode::Swap {
-        paint_swap_arc(&dome_painter, cx, cy, max_r);
+        paint_swap_arc(painter, cx, cy, max_r);
     }
 
-    let hub_hovered = hover_zone == Some(MonitorMode::Lr);
-    let hub_lit = matches!(state.current_mode, MonitorMode::Lr | MonitorMode::Swap) || hub_hovered;
-    let hub_center = Pos2::new(cx, cy);
-    let hub_clip = Rect::from_min_max(
-        Pos2::new(cx - HUB_RADIUS - 2.0, cy - HUB_RADIUS - 2.0),
-        Pos2::new(cx + HUB_RADIUS + 2.0, cy + 1.0),
-    );
-    let hub_painter = painter.with_clip_rect(hub_clip);
-    hub_painter.circle_filled(hub_center, HUB_RADIUS, SURFACE_0);
-    let hub_stroke = if hub_lit {
-        PHOSPHOR_BRIGHT
-    } else {
-        with_alpha(PHOSPHOR_ACCENT, 95)
-    };
-    paint_semicircle_arc(
-        &hub_painter,
-        hub_center,
-        HUB_RADIUS,
-        Stroke::new(1.4_f32, hub_stroke),
-    );
-    let pip_rect = Rect::from_min_size(
-        Pos2::new((cx - 2.0).round(), (cy - 6.0).round()),
-        Vec2::splat(4.0),
-    );
-    hub_painter.rect_filled(pip_rect, Rounding::same(1.2), hub_stroke);
+    paint_listener_hub(painter, cx, cy, state.current_mode, hover_zone);
+}
+
+struct CellStyle {
+    color: Color32,
+    size: f32,
+    corner_r: f32,
+    inset: f32,
 }
 
 fn classify_polar_cell(
@@ -316,75 +291,154 @@ fn classify_polar_cell(
     full_hover: bool,
     deg: f32,
     r_norm: f32,
-    cell_sz: f32,
     state: &PolarStageState,
-) -> (Color32, f32) {
+) -> CellStyle {
+    let bright = CellStyle {
+        color: PHOSPHOR_BRIGHT,
+        size: CELL_SIZE,
+        corner_r: CELL_CORNER_R,
+        inset: 0.0,
+    };
+    let mid = CellStyle {
+        color: with_alpha(PHOSPHOR_ACCENT, 189),
+        size: CELL_SIZE,
+        corner_r: CELL_CORNER_R,
+        inset: 0.0,
+    };
+    let hover = CellStyle {
+        color: with_alpha(PHOSPHOR_ACCENT, 107),
+        size: CELL_SIZE,
+        corner_r: CELL_CORNER_R,
+        inset: 0.0,
+    };
+    let soft = CellStyle {
+        color: with_alpha(PHOSPHOR_ACCENT, 61),
+        size: CELL_SIZE - 0.4,
+        corner_r: 1.5,
+        inset: 0.2,
+    };
+    let dim = CellStyle {
+        color: with_alpha(DOT_TINT_RGB, 31),
+        size: CELL_SIZE - 1.0,
+        corner_r: 1.4,
+        inset: 0.5,
+    };
+
     if active >= 0.72 {
         if full_hover {
             if is_preview {
-                return (PHOSPHOR_BRIGHT, cell_sz);
+                return bright;
             }
-            return (with_alpha(PHOSPHOR_ACCENT, 108), cell_sz);
+            return hover;
         }
         if state.env_blend > 0.02 {
-            let env = directional_envelope(deg, state.current_mode, state.env_l, state.env_r);
-            let reach = (1.0 - state.env_blend) + state.env_blend * (0.28 + 0.72 * env);
+            let env = directional_envelope(
+                deg,
+                state.current_mode,
+                state.env_l,
+                state.env_r,
+                state.env_m,
+                state.env_s,
+            );
+            let reach = (1.0 - state.env_blend) + state.env_blend * (0.08 + 0.92 * env);
             if r_norm <= reach {
-                if r_norm >= (reach - 0.18).max(0.0) || r_norm < 0.22 {
-                    return (PHOSPHOR_BRIGHT, cell_sz);
+                let near_wavefront =
+                    r_norm >= (reach - 0.18).max(0.0) || (env > 0.08 && r_norm < 0.20);
+                if near_wavefront {
+                    return bright;
                 }
-                return (with_alpha(PHOSPHOR_ACCENT, 192), cell_sz);
+                return mid;
             }
-            return (with_alpha(PHOSPHOR_ACCENT, 58), cell_sz - 0.4);
+            return soft;
         }
-        let bright = matches!(state.current_mode, MonitorMode::Mid | MonitorMode::Side)
+        let is_resting_bright = matches!(state.current_mode, MonitorMode::Mid | MonitorMode::Side)
             || r_norm > 0.68
             || r_norm < 0.24;
-        if bright {
-            return (PHOSPHOR_BRIGHT, cell_sz);
+        if is_resting_bright {
+            return bright;
         }
-        return (with_alpha(PHOSPHOR_ACCENT, 190), cell_sz);
+        return mid;
     }
     if active > 0.2 || is_preview {
-        return (with_alpha(PHOSPHOR_ACCENT, 112), cell_sz);
+        return hover;
     }
-    (with_alpha(PHOSPHOR_ACCENT, 34), cell_sz - 0.6)
+    dim
+}
+
+fn paint_listener_hub(
+    painter: &Painter,
+    cx: f32,
+    cy: f32,
+    current_mode: MonitorMode,
+    hover_zone: Option<MonitorMode>,
+) {
+    let hub_hovered = hover_zone == Some(MonitorMode::Lr);
+    let hub_lit = matches!(current_mode, MonitorMode::Lr | MonitorMode::Swap) || hub_hovered;
+    let hub_center = Pos2::new(cx, cy);
+    let hub_clip = Rect::from_min_max(
+        Pos2::new(cx - HUB_RADIUS - 2.0, cy - HUB_RADIUS - 2.0),
+        Pos2::new(cx + HUB_RADIUS + 2.0, cy + 1.0),
+    );
+    let hub_painter = painter.with_clip_rect(hub_clip);
+    hub_painter.circle_filled(hub_center, HUB_RADIUS, HUB_FILL);
+    let stroke_col = if hub_lit {
+        PHOSPHOR_BRIGHT
+    } else {
+        with_alpha(DOT_TINT_RGB, 92)
+    };
+    paint_semicircle_arc(
+        &hub_painter,
+        hub_center,
+        HUB_RADIUS,
+        Stroke::new(1.5_f32, stroke_col),
+    );
+    let pip_col = if hub_lit {
+        PHOSPHOR_BRIGHT
+    } else {
+        with_alpha(DOT_TINT_RGB, 133)
+    };
+    let pip_rect = Rect::from_min_size(
+        Pos2::new((cx - 2.0).round(), (cy - 6.0).round()),
+        Vec2::splat(4.0),
+    );
+    hub_painter.rect_filled(pip_rect, Rounding::ZERO, pip_col);
 }
 
 fn paint_swap_arc(painter: &Painter, cx: f32, cy: f32, max_r: f32) {
-    let steps = 16_usize;
-    let left_x = cx - max_r * 0.72;
-    let right_x = cx + max_r * 0.72;
-    let base_y = cy - 7.0;
-    let ctrl_y = cy - max_r * 0.88;
-    let stroke = Stroke::new(1.5_f32, with_alpha(PHOSPHOR_BRIGHT, 220));
+    let steps = 22_usize;
+    let left_x = cx - max_r * 0.76;
+    let right_x = cx + max_r * 0.76;
+    let base_y = cy - 8.0;
+    let ctrl_y = cy - max_r * 0.94;
+    let p_start = Pos2::new(left_x, base_y);
+    let p_ctrl = Pos2::new(cx, ctrl_y);
+    let p_end = Pos2::new(right_x, base_y);
+    let stroke = Stroke::new(1.6_f32, with_alpha(ACCENT_GLOW_RGB, 219));
     for i in (0..steps).step_by(2) {
         let t0 = (i as f32) / (steps as f32);
         let t1 = ((i + 1) as f32) / (steps as f32);
-        let p0 = quad_bezier(
-            Pos2::new(left_x, base_y),
-            Pos2::new(cx, ctrl_y),
-            Pos2::new(right_x, base_y),
-            t0,
-        );
-        let p1 = quad_bezier(
-            Pos2::new(left_x, base_y),
-            Pos2::new(cx, ctrl_y),
-            Pos2::new(right_x, base_y),
-            t1,
-        );
-        painter.line_segment([p0, p1], stroke);
+        let a = quad_bezier(p_start, p_ctrl, p_end, t0);
+        let b = quad_bezier(p_start, p_ctrl, p_end, t1);
+        painter.line_segment([a, b], stroke);
     }
-    painter.rect_filled(
-        Rect::from_center_size(Pos2::new(left_x, base_y), Vec2::splat(4.5)),
-        Rounding::same(1.0),
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(left_x - 2.0, base_y + 1.0),
+            Pos2::new(left_x + 5.0, base_y - 2.0),
+            Pos2::new(left_x + 1.0, base_y - 6.0),
+        ],
         PHOSPHOR_BRIGHT,
-    );
-    painter.rect_filled(
-        Rect::from_center_size(Pos2::new(right_x, base_y), Vec2::splat(4.5)),
-        Rounding::same(1.0),
+        Stroke::NONE,
+    ));
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(right_x + 2.0, base_y + 1.0),
+            Pos2::new(right_x - 5.0, base_y - 2.0),
+            Pos2::new(right_x - 1.0, base_y - 6.0),
+        ],
         PHOSPHOR_BRIGHT,
-    );
+        Stroke::NONE,
+    ));
 }
 
 fn quad_bezier(p0: Pos2, p1: Pos2, p2: Pos2, t: f32) -> Pos2 {
@@ -411,9 +465,9 @@ fn paint_semicircle_arc(painter: &Painter, center: Pos2, radius: f32, stroke: St
 fn polar_geometry(rect: Rect) -> (f32, f32, f32, f32) {
     let cx = rect.center().x;
     let cy = rect.bottom() - 8.0;
-    let top_clear = rect.top() + 30.0;
-    let max_r = ((rect.width() * 0.5 - 12.0).min(cy - top_clear)).max(38.0);
-    let min_r = (HUB_RADIUS + 4.0).min(max_r * 0.25);
+    let top_clear = rect.top() + 28.0;
+    let max_r = ((rect.width() * 0.5 - 12.0).min(cy - top_clear)).max(44.0);
+    let min_r = 20.0_f32.min(max_r * 0.20);
     (cx, cy, max_r, min_r)
 }
 
@@ -421,11 +475,11 @@ fn hit_polar_zone(pos: Pos2, rect: Rect) -> Option<MonitorMode> {
     let (cx, cy, max_r, min_r) = polar_geometry(rect);
     let dx = pos.x - cx;
     let dy = cy - pos.y;
-    if dy < -8.0 {
+    if dy < -10.0 {
         return None;
     }
     let dist = dx.hypot(dy.max(0.0));
-    if dist > max_r + 8.0 {
+    if dist > max_r + 10.0 {
         return None;
     }
     if dist < min_r {
@@ -479,25 +533,57 @@ fn polar_cell_activation(deg: f32, mode: MonitorMode) -> f32 {
     }
 }
 
-fn directional_envelope(deg: f32, mode: MonitorMode, env_l: f32, env_r: f32) -> f32 {
+pub fn directional_envelope(
+    deg: f32,
+    mode: MonitorMode,
+    env_l: f32,
+    env_r: f32,
+    env_m: f32,
+    env_s: f32,
+) -> f32 {
+    let l = sanitize_unit(env_l);
+    let r = sanitize_unit(env_r);
+    let m = sanitize_unit(env_m);
+    let s = sanitize_unit(env_s);
     match mode {
-        MonitorMode::Mid => (env_l + env_r) * 0.5,
-        MonitorMode::Side => env_l.max(env_r),
-        MonitorMode::Left => env_l,
-        MonitorMode::Right => env_r,
-        MonitorMode::Swap => {
-            let u = ((deg + 90.0) / 180.0).clamp(0.0, 1.0);
-            env_r * (1.0 - u) + env_l * u
-        }
-        MonitorMode::Lr => {
-            let u = ((deg + 90.0) / 180.0).clamp(0.0, 1.0);
-            env_l * (1.0 - u) + env_r * u
+        MonitorMode::Mid => m,
+        MonitorMode::Side => s,
+        MonitorMode::Left => l,
+        MonitorMode::Right => r,
+        MonitorMode::Lr | MonitorMode::Swap => {
+            let (left_e, right_e) = if mode == MonitorMode::Swap {
+                (r, l)
+            } else {
+                (l, r)
+            };
+            let rad = deg.to_radians();
+            let c = rad.cos();
+            let sn = rad.sin();
+            let ms_env = m * (c * c) + s * (sn * sn);
+            let lr_max = left_e.max(right_e);
+            let lr_pan = if lr_max > 1e-4 {
+                let u = ((deg + 90.0) / 180.0).clamp(0.0, 1.0);
+                ((left_e * (1.0 - u) + right_e * u) / lr_max).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let quad_lobe = (2.0 * rad).sin().powi(2);
+            let lateral_boost = if deg < 0.0 {
+                (left_e - right_e).max(0.0) * 0.38 * quad_lobe
+            } else {
+                (right_e - left_e).max(0.0) * 0.38 * quad_lobe
+            };
+            (ms_env * lr_pan + lateral_boost).clamp(0.0, 1.0)
         }
     }
 }
 
-fn db_to_env(db: f32) -> f32 {
-    ((db + 54.0) / 54.0).clamp(0.0, 1.0)
+fn sanitize_unit(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 fn mode_readout(mode: MonitorMode) -> &'static str {
@@ -508,5 +594,40 @@ fn mode_readout(mode: MonitorMode) -> &'static str {
         MonitorMode::Right => "RIGHT",
         MonitorMode::Mid => "MID",
         MonitorMode::Side => "SIDE",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directional_envelope_distinguishes_mono_antiphase_and_pan() {
+        let mono_mid = directional_envelope(0.0, MonitorMode::Lr, 0.8, 0.8, 0.8, 0.0);
+        let mono_side = directional_envelope(85.0, MonitorMode::Lr, 0.8, 0.8, 0.8, 0.0);
+        assert!(mono_mid > 0.75);
+        assert!(mono_side < 0.05);
+
+        let inv_mid = directional_envelope(0.0, MonitorMode::Lr, 0.8, 0.8, 0.0, 0.8);
+        let inv_side = directional_envelope(85.0, MonitorMode::Lr, 0.8, 0.8, 0.0, 0.8);
+        assert!(inv_mid < 0.05);
+        assert!(inv_side > 0.75);
+
+        let left_only_l = directional_envelope(-45.0, MonitorMode::Lr, 0.8, 0.0, 0.65, 0.65);
+        let left_only_r = directional_envelope(45.0, MonitorMode::Lr, 0.8, 0.0, 0.65, 0.65);
+        assert!(left_only_l > 0.7);
+        assert!(left_only_r < 0.25);
+
+        let swapped_l = directional_envelope(-45.0, MonitorMode::Swap, 0.8, 0.0, 0.65, 0.65);
+        let swapped_r = directional_envelope(45.0, MonitorMode::Swap, 0.8, 0.0, 0.65, 0.65);
+        assert!(swapped_r > 0.7);
+        assert!(swapped_l < 0.25);
+
+        assert!(
+            (directional_envelope(0.0, MonitorMode::Mid, 0.8, 0.8, 0.0, 0.8) - 0.0).abs() < 1e-5
+        );
+        assert!(
+            (directional_envelope(80.0, MonitorMode::Side, 0.8, 0.8, 0.8, 0.0) - 0.0).abs() < 1e-5
+        );
     }
 }
