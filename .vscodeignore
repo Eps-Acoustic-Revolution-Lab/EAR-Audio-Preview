@@ -23,6 +23,7 @@ canvases/**
 .tasks/**
 tsconfig.bench.json
 .gitignore
+.gitattributes
 .eslintignore
 .prettierignore
 .prettierrc
