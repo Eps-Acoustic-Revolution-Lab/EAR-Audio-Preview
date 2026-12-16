@@ -5,6 +5,7 @@ import {
   createPostMessageBridge,
   type HostBridge,
 } from "../../bridge/hostBridge";
+import { createHostLoudnessContext } from "../../bridge/hostLoudnessClient";
 import {
   ExtConfigMessageData,
   ExtMessage,
@@ -529,6 +530,15 @@ export default class WebView extends Component {
         }
         break;
 
+      case ExtMessageType.LOUDNESS_RESULT:
+        if (ExtMessageType.isLoudnessResult(msg)) {
+          this._rpc.handleResponse({
+            ...msg,
+            data: { ...msg.data, payload: msg.data.profile },
+          });
+        }
+        break;
+
       case ExtMessageType.STFT_RESULT:
         if (ExtMessageType.isStftResult(msg)) {
           this._rpc.handleResponse({
@@ -628,13 +638,23 @@ export default class WebView extends Component {
         new EssentiaHostClient(this._rpc, {
           stftWorkerUri: this._config.stftWorkerUri,
           essentiaWasmUri: this._config.essentiaWasmUri,
-          hostAvailable: this._config.stftHostAvailable,
+          hostAvailable: Boolean(
+            this._config.stftHostAvailable || this._config.rustEngineAvailable,
+          ),
+          rustEngineAvailable: Boolean(this._config.rustEngineAvailable),
           precomputedStftAvailable: this._config.precomputedStftAvailable,
         }),
       ),
     );
     const loudnessService = this._register(
-      new LoudnessService(audioBuffer, offlineMonitor),
+      new LoudnessService(
+        audioBuffer,
+        offlineMonitor,
+        createHostLoudnessContext(
+          this._rpc,
+          Boolean(this._config.rustEngineAvailable),
+        ),
+      ),
     );
     const analyzeSettingsService = AnalyzeSettingsService.fromDefaultSetting(
       this._config.analyzeDefault,

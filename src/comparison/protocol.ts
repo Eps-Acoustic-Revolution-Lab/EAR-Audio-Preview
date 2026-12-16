@@ -46,6 +46,7 @@ export type ComparisonRequest =
       samples: ArrayBufferLike;
       sampleRate: number;
       hopSec: number;
+      harmonic?: boolean;
     }
   | { type: "compare.cancelSequence"; requestId: string }
   | { type: "compare.export"; requestId: string; samples: ArrayBuffer }
@@ -64,6 +65,7 @@ export type ComparisonResponse =
       sequenceWorkerUri?: string;
       stftWorkerUri?: string;
       essentiaWasmUri?: string;
+      rustEngineAvailable?: boolean;
       loudnessWorkerUri: string;
       loudnessWorkletUri: string;
       headphoneEq?: HeadphoneEqPersistedState;

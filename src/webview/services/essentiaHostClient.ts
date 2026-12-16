@@ -17,6 +17,7 @@ export interface EssentiaHostClientOptions {
   stftWorkerUri?: string;
   essentiaWasmUri?: string;
   hostAvailable?: boolean;
+  rustEngineAvailable?: boolean;
   precomputedStftAvailable?: boolean;
   timeoutMs?: number;
   createWorkerClient?: () => StftWorkerClient;
@@ -62,6 +63,25 @@ export default class EssentiaHostClient {
     private _rpc: PageRpcClient | null,
     private _options: EssentiaHostClientOptions = {},
   ) {}
+
+  public get rustEngineAvailable(): boolean {
+    return this._options.rustEngineAvailable === true;
+  }
+
+  public get preferHost(): boolean {
+    return (
+      this._rpc !== null &&
+      (this._options.rustEngineAvailable === true ||
+        this._options.hostAvailable === true)
+    );
+  }
+
+  public get canCompute(): boolean {
+    return (
+      (this._rpc !== null && this._options.hostAvailable !== false) ||
+      Boolean(this._options.stftWorkerUri && this._options.essentiaWasmUri)
+    );
+  }
 
   public dispose(): void {
     this._disposed = true;

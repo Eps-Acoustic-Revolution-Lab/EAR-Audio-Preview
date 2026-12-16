@@ -93,6 +93,18 @@ export default class AnalyzeService extends Service {
     return this._essentiaHostClient !== null;
   }
 
+  public get rustEngineAvailable(): boolean {
+    return this._essentiaHostClient?.rustEngineAvailable === true;
+  }
+
+  public shouldUseHostStft(settings: AnalyzeSettingsProps): boolean {
+    const client = this._essentiaHostClient;
+    if (!client || !client.canCompute) {
+      return false;
+    }
+    return client.preferHost || settings.fftBackend === FftBackend.Essentia;
+  }
+
   public get audioBuffer(): AudioBuffer {
     return this._audioBuffer;
   }
@@ -115,10 +127,7 @@ export default class AnalyzeService extends Service {
     ch: number,
     settings: AnalyzeSettingsProps,
   ): Promise<void> {
-    if (
-      settings.fftBackend !== FftBackend.Essentia ||
-      !this._essentiaHostClient
-    ) {
+    if (!this.shouldUseHostStft(settings) || !this._essentiaHostClient) {
       return;
     }
     const wire = this._stftWireFromSettings(settings);
@@ -247,7 +256,7 @@ export default class AnalyzeService extends Service {
     ch: number,
     settings: AnalyzeSettingsProps,
   ): FlatSpectrogram {
-    if (settings.fftBackend === FftBackend.Essentia) {
+    if (this.shouldUseHostStft(settings)) {
       const full = this._getHostFullSpectrogramFlat(ch, settings);
       if (!full || full.frameCount === 0 || full.binCount === 0) {
         return { frameCount: 0, binCount: 0, data: new Float32Array(0) };
@@ -264,7 +273,7 @@ export default class AnalyzeService extends Service {
   }
 
   public getSpectrogram(ch: number, settings: AnalyzeSettingsProps) {
-    if (settings.fftBackend === FftBackend.Essentia) {
+    if (this.shouldUseHostStft(settings)) {
       const flat = this.getSpectrogramFlat(ch, settings);
       if (flat.frameCount === 0 || flat.binCount === 0) {
         return [];
@@ -429,7 +438,7 @@ export default class AnalyzeService extends Service {
     ch: number,
     settings: AnalyzeSettingsProps,
   ): FlatSpectrogram {
-    if (settings.fftBackend === FftBackend.Essentia) {
+    if (this.shouldUseHostStft(settings)) {
       return this._getMelSpectrogramFromHostFlat(ch, settings);
     }
     const rows = this._getMelSpectrogramOoura(ch, settings);
@@ -454,7 +463,7 @@ export default class AnalyzeService extends Service {
   }
 
   public getMelSpectrogram(ch: number, settings: AnalyzeSettingsProps) {
-    if (settings.fftBackend === FftBackend.Essentia) {
+    if (this.shouldUseHostStft(settings)) {
       const flat = this._getMelSpectrogramFromHostFlat(ch, settings);
       if (flat.frameCount === 0 || flat.binCount === 0) {
         return [];

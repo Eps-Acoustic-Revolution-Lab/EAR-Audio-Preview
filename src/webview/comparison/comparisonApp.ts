@@ -495,8 +495,6 @@ export class ComparisonApp {
               return client;
             });
     this._analysisReady = attempt;
-    // Only the attempt that still owns the slot may mark it failed, so an
-    // older failure never discards a newer attempt that already started.
     void attempt.catch(() => {
       if (this._analysisReady === attempt) {
         this._analysisFailed = true;
@@ -562,17 +560,18 @@ export class ComparisonApp {
         }
         this._alignment.client.workerUri = message.workerUri;
         this._loudness.sequenceResources = message;
+        this._comparisonSettings.setRustEngineAvailable(
+          Boolean(message.rustEngineAvailable),
+        );
         if (!this._headphoneEqLoaded && message.headphoneEq) {
           this._headphoneEqLoaded = true;
           this._headphoneEq.loadPersisted(message.headphoneEq);
           this.transport.setHeadphoneEq(this._headphoneEq);
         }
         this._loudnessWorkerUri = message.loudnessWorkerUri;
-        // A new file event supersedes a failed attempt and shares an in-flight one.
         if (!this._loudnessWorkerReady || this._loudnessFailed) {
           this._loudnessWorkerReady = null;
           this._loudnessFailed = false;
-          // Report startup failures even when Loudness has not been selected yet.
           void this.ensureLoudnessWorker().catch((error) => {
             if (!this._disposed) {
               this.status(String(error));

@@ -6,6 +6,7 @@ import type {
 export interface SequenceWorkerResources {
   sequenceWorkerUri?: string;
   essentiaWasmUri?: string;
+  rustEngineAvailable?: boolean;
 }
 
 /** One isolated job. Cancellation terminates synchronous WASM as well as JS work. */

@@ -1620,10 +1620,11 @@ export default class PlayerService extends Service implements ISeekTransport {
 
     let startOffset = this._playbackPosition;
     if (useProcessed && this._editProcessedBuffer) {
-      this._source.buffer = this._editProcessedBuffer;
+      const processed = this._editProcessedBuffer;
+      this._source.buffer = materializeAudioBuffer(ctx, processed);
       this._source.loop = true;
       this._source.loopStart = 0;
-      this._source.loopEnd = this._editProcessedBuffer.duration;
+      this._source.loopEnd = processed.duration;
       const regionLen = this._editRegionEnd - this._editRegionStart;
       let inRegion = this._playbackPosition - this._editRegionStart;
       if (inRegion < 0 || inRegion >= regionLen) {

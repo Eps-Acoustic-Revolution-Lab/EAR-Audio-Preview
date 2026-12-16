@@ -14,6 +14,18 @@ import type {
 import type { FoaMonitorSettings } from "../types/foaMonitor";
 import { EventType } from "../events";
 import { MockAudioBuffer } from "../../__mocks__/helper";
+import {
+  createDecodedAudioBuffer,
+  isDecodedAudioBuffer,
+} from "../utils/decodedAudioBuffer";
+import * as loudnessWorkletLoader from "../utils/loudnessWorkletLoader";
+import { createHostLoudnessContext } from "../bridge/hostLoudnessClient";
+import { PageRpcClient } from "./pageRpcClient";
+import {
+  ExtMessageType,
+  WebviewMessageType,
+  type WebviewMessage,
+} from "../../message";
 
 function makeBuffer(
   sampleRate: number,
@@ -816,6 +828,150 @@ describe("LoudnessService — stale render suppression", () => {
       expect(svc.cachedProfile).toBeNull();
     } finally {
       svc.dispose();
+    }
+  });
+
+  test("_workletProfile materializes decoded shim buffers before constructing AudioBufferSourceNode", async () => {
+    const shim = createDecodedAudioBuffer(
+      [new Float32Array([0.1, -0.2, 0.3, -0.1]), new Float32Array(4)],
+      4,
+      48000,
+    );
+    expect(isDecodedAudioBuffer(shim)).toBe(true);
+    const origOffline = (globalThis as Record<string, unknown>)
+      .OfflineAudioContext;
+    const origSourceNode = (globalThis as Record<string, unknown>)
+      .AudioBufferSourceNode;
+    let observedBuffer: AudioBuffer | null = null;
+    jest
+      .spyOn(loudnessWorkletLoader, "loadLoudnessWorkletModule")
+      .mockResolvedValue(undefined);
+    class FakeOfflineContext {
+      public readonly destination = {};
+      public createBuffer(channels: number, length: number, sr: number) {
+        return new MockAudioBuffer(channels, length, sr);
+      }
+      public async startRendering() {
+        return new MockAudioBuffer(2, 4, 48000);
+      }
+    }
+    class FakeAudioBufferSourceNode {
+      constructor(_ctx: unknown, options: { buffer: AudioBuffer }) {
+        if (isDecodedAudioBuffer(options.buffer)) {
+          throw new TypeError("decoded shim rejected by AudioBufferSourceNode");
+        }
+        observedBuffer = options.buffer;
+      }
+      public connect(node: unknown) {
+        return node;
+      }
+      public start() {
+        return;
+      }
+    }
+    (globalThis as Record<string, unknown>).OfflineAudioContext =
+      FakeOfflineContext;
+    (globalThis as Record<string, unknown>).AudioBufferSourceNode =
+      FakeAudioBufferSourceNode;
+    const svc = new LoudnessService(shim);
+    try {
+      await svc.analyzeFileProfile(0.1);
+      expect(observedBuffer).not.toBeNull();
+      expect(isDecodedAudioBuffer(observedBuffer!)).toBe(false);
+      expect(observedBuffer!.numberOfChannels).toBe(2);
+    } finally {
+      svc.dispose();
+      (globalThis as Record<string, unknown>).OfflineAudioContext = origOffline;
+      (globalThis as Record<string, unknown>).AudioBufferSourceNode =
+        origSourceNode;
+      jest.restoreAllMocks();
+    }
+  });
+
+  test("routes loudness through Rust host first for source and FOA renders and falls back cleanly", async () => {
+    const sent: WebviewMessage[] = [];
+    const rpc = new PageRpcClient((msg) => {
+      sent.push(msg);
+      if (WebviewMessageType.isAnalyzeLoudness(msg)) {
+        rpc.handleResponse({
+          type: ExtMessageType.LOUDNESS_RESULT,
+          data: {
+            requestId: msg.data.requestId,
+            payload: {
+              timeSec: new Float32Array([0.1, 0.2]).buffer,
+              momentaryLufs: new Float32Array([-16, -15]).buffer,
+              shortTermLufs: new Float32Array([-16, -15.5]).buffer,
+              truePeakDbTp: new Float32Array([-2, NaN]).buffer,
+              integratedLufs: -15.4,
+              loudnessRangeLu: 1.2,
+              maxTruePeakDbTp: -2.0,
+              plrLu: 13.4,
+            },
+          },
+        });
+      }
+    });
+    const svc = new LoudnessService(
+      makeBuffer(48000, 2, 0.2, () => 0.1),
+      undefined,
+      createHostLoudnessContext(rpc, true),
+    );
+    try {
+      const profile = await svc.analyzeFileProfile(0.1);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].type).toBe(WebviewMessageType.ANALYZE_LOUDNESS);
+      expect(profile.integratedLufs).toBeCloseTo(-15.4, 4);
+      expect(profile.maxTruePeakDbTp).toBeCloseTo(-2.0, 4);
+    } finally {
+      svc.dispose();
+      rpc.dispose();
+    }
+
+    const foaSent: WebviewMessage[] = [];
+    const foaRpc = new PageRpcClient((msg) => {
+      foaSent.push(msg);
+      if (WebviewMessageType.isAnalyzeLoudness(msg)) {
+        foaRpc.handleResponse({
+          type: ExtMessageType.LOUDNESS_RESULT,
+          data: {
+            requestId: msg.data.requestId,
+            payload: {
+              timeSec: new Float32Array([0.1]).buffer,
+              momentaryLufs: new Float32Array([-14]).buffer,
+              shortTermLufs: new Float32Array([-14]).buffer,
+              truePeakDbTp: new Float32Array([-1.5]).buffer,
+              integratedLufs: -14.0,
+              loudnessRangeLu: 0.5,
+              maxTruePeakDbTp: -1.5,
+              plrLu: 12.5,
+            },
+          },
+        });
+      }
+    });
+    const foaSvc = new LoudnessService(
+      makeBuffer(48000, 4, 0.1, () => 0.05),
+      {
+        provider: providerOf({
+          status: "ready",
+          render: renderPair({ program: "stereo" }),
+        }),
+        settings: settingsSource({ mode: "stereo" }),
+      },
+      createHostLoudnessContext(foaRpc, true),
+    );
+    try {
+      const profile = await foaSvc.analyzeFileProfile(0.1);
+      expect(foaSent).toHaveLength(1);
+      const req = foaSent[0];
+      expect(WebviewMessageType.isAnalyzeLoudness(req)).toBe(true);
+      if (WebviewMessageType.isAnalyzeLoudness(req)) {
+        expect(req.data.channels).toHaveLength(2);
+      }
+      expect(profile.integratedLufs).toBeCloseTo(-14.0, 4);
+    } finally {
+      foaSvc.dispose();
+      foaRpc.dispose();
     }
   });
 });

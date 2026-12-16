@@ -3,9 +3,7 @@ import { EventType } from "../../events";
 import Component from "../../component";
 import PlayerService from "../../services/playerService";
 import AnalyzeService from "../../services/analyzeService";
-import AnalyzeSettingsService, {
-  FftBackend,
-} from "../../services/analyzeSettingsService";
+import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import SpectrogramComponent from "../spectrogram/spectrogramComponent";
 import FigureInteractionComponent from "../figureInteraction/figureInteractionComponent";
 import LoudnessService from "../../services/loudnessService";
@@ -266,7 +264,11 @@ export default class AnalyzerComponent extends Component {
     const superseded = () => token !== this._renderSeq || this._isDisposed;
     const release = () => derived?.analyzeService.dispose();
 
-    if (settings.fftBackend === FftBackend.Essentia) {
+    if (
+      displayChannels.some((entry) =>
+        entry.analyzeService.shouldUseHostStft(settings),
+      )
+    ) {
       try {
         await Promise.all(
           displayChannels.map((entry) =>

@@ -1,6 +1,9 @@
 import { createAudioContext } from "../../../__mocks__/helper";
+import { ExtMessageType, WebviewMessageType } from "../../../message";
 import { FftBackend } from "../../services/analyzeSettingsService";
 import AnalyzeService from "../../services/analyzeService";
+import EssentiaHostClient from "../../services/essentiaHostClient";
+import { PageRpcClient } from "../../services/pageRpcClient";
 import AnalyzeSettingsService from "../../services/analyzeSettingsService";
 import PlayerService from "../../services/playerService";
 import PlayerSettingsService from "../../services/playerSettingsService";
@@ -76,6 +79,25 @@ function mountAnalyzer(
     analyzeSettingsService,
   );
   const analyzeService = new AnalyzeService(audioBuffer);
+  if (options.fftBackend === FftBackend.Essentia) {
+    const rpc = new PageRpcClient((msg) => {
+      if (WebviewMessageType.isAnalyzeStft(msg)) {
+        rpc.handleResponse({
+          type: ExtMessageType.STFT_RESULT,
+          data: {
+            requestId: msg.data.requestId,
+            payload: {
+              frameCount: 2,
+              binCount: 2,
+              dbValues: new Float32Array([-10, -20, -30, -40]).buffer,
+            },
+          },
+        });
+      }
+    });
+    const hostClient = new EssentiaHostClient(rpc, { hostAvailable: true });
+    analyzeService.attachEssentiaHostClient(hostClient);
+  }
   const component = new AnalyzerComponent(
     "#analyzer",
     audioBuffer,

@@ -4,7 +4,6 @@ import { EventType } from "../../events";
 import AnalyzeService from "../../services/analyzeService";
 import AnalyzeSettingsService, {
   AnalyzeSettingsProps,
-  FftBackend,
   FrequencyScale,
   WindowType,
 } from "../../services/analyzeSettingsService";
@@ -44,6 +43,7 @@ export default class AnalyzeSettingsComponent extends Component {
     this._analyzeService = analyzeService;
     this._analyzeSettingsService = analyzeSettingsService;
 
+    const rustNative = this._analyzeService.rustEngineAvailable;
     this._componentRoot.innerHTML = `
     <div class="analyzeSetting">
       <div class="workspacePaneSection workspacePaneSection--stft">
@@ -136,16 +136,12 @@ export default class AnalyzeSettingsComponent extends Component {
               </div>
             </div>
             <div class="panelRow panelRow--compact">
-              <span class="panelRow__label">FFT backend</span>
+              <span class="panelRow__label">DSP engine</span>
               <div class="panelRow__control">
-                <div class="earSeg js-seg-fftBackend" role="group" aria-label="FFT backend">
-                  <button type="button" class="earSeg__btn" data-idx="0">Ooura</button>
-                  <button type="button" class="earSeg__btn" data-idx="1">Essentia</button>
-                </div>
-                <select class="earSrSelect js-analyzeSetting-fftBackend" tabindex="-1" aria-hidden="true">
-                  <option value="0">Ooura (faster)</option>
-                  <option value="1">Essentia WASM (multi-window)</option>
-                </select>
+                <span class="analyzeSetting__engineBadge js-analyzeSetting-dspEngine" data-engine-mode="${rustNative ? "rust" : "fallback"}" role="status">
+                  <span class="analyzeSetting__engineDot" aria-hidden="true"></span>
+                  <span class="analyzeSetting__engineText">${rustNative ? "Rust Native" : "WASM / JS Fallback"}</span>
+                </span>
               </div>
             </div>
             <div class="panelRow panelRow--compact">
@@ -510,24 +506,6 @@ export default class AnalyzeSettingsComponent extends Component {
       EventType.AS_UPDATE_WINDOW_TYPE,
       (e: CustomEventInit) => {
         windowTypeSelect.selectedIndex = e.detail.value;
-      },
-    );
-
-    // init fft backend select
-    const fftBackendSelect = <HTMLSelectElement>(
-      this._componentRoot.querySelector(".js-analyzeSetting-fftBackend")
-    );
-    fftBackendSelect.selectedIndex = settings.fftBackend;
-    this._addEventlistener(fftBackendSelect, EventType.CHANGE, () => {
-      settings.fftBackend = Number(
-        fftBackendSelect.selectedIndex,
-      ) as FftBackend;
-    });
-    this._addEventlistener(
-      settings,
-      EventType.AS_UPDATE_FFT_BACKEND,
-      (e: CustomEventInit) => {
-        fftBackendSelect.selectedIndex = e.detail.value;
       },
     );
 
@@ -1089,9 +1067,6 @@ export default class AnalyzeSettingsComponent extends Component {
 
     bindByIndex(".js-seg-windowType", ".js-analyzeSetting-windowType", [
       EventType.AS_UPDATE_WINDOW_TYPE,
-    ]);
-    bindByIndex(".js-seg-fftBackend", ".js-analyzeSetting-fftBackend", [
-      EventType.AS_UPDATE_FFT_BACKEND,
     ]);
 
     const melRow =

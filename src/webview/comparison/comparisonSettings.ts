@@ -57,6 +57,7 @@ type CompareSettingsSection = "stft" | "view" | "appearance" | "all";
 export class ComparisonSettings {
   private _activeSection: CompareSettingsSection = "stft";
   private _stftVisual: StftEngineVisual | null = null;
+  private _rustEngineAvailable = false;
   private readonly _onExternalThemeChange = () => {
     this._syncThemeButtons();
   };
@@ -166,10 +167,13 @@ export class ComparisonSettings {
               </div>
               <div class="compareSettings__stftBody" data-stft-body>
                 <div class="compareSettings__segGrid">
-                  ${segSelect("fftBackend", "FFT Backend", [
-                    ["ooura", "Ooura"],
-                    ["essentia", "Essentia"],
-                  ])}
+                  <div class="compareSettings__segGroup">
+                    <span class="compareSettings__fieldLabel">DSP Engine</span>
+                    <span class="compareSettings__engineBadge js-compare-dspEngine" data-engine-mode="fallback" role="status">
+                      <span class="compareSettings__engineDot" aria-hidden="true"></span>
+                      <span class="compareSettings__engineText">WASM / JS Fallback</span>
+                    </span>
+                  </div>
                   ${segSelect("windowType", "Window Type", [
                     ["hann", "Hann"],
                     ["hamming", "Hamming"],
@@ -432,11 +436,6 @@ export class ComparisonSettings {
           hybridRatio: () => session.updateStft({ hybridRatio: Number(value) }),
           dbLow: () => session.updateStft({ dbLow: Number(value) }),
           dbHigh: () => session.updateStft({ dbHigh: Number(value) }),
-          fftBackend: () => {
-            if (value === "ooura" || value === "essentia") {
-              session.updateStft({ fftBackend: value });
-            }
-          },
           windowType: () => {
             if (
               value === "hann" ||
@@ -492,7 +491,30 @@ export class ComparisonSettings {
     }
   }
 
+  public setRustEngineAvailable(available: boolean): void {
+    this._rustEngineAvailable = available;
+    this._syncEngineBadge();
+  }
+
+  private _syncEngineBadge(): void {
+    const badge = this.root.querySelector<HTMLElement>(".js-compare-dspEngine");
+    const text = this.root.querySelector<HTMLElement>(
+      ".compareSettings__engineText",
+    );
+    if (badge) {
+      badge.dataset.engineMode = this._rustEngineAvailable
+        ? "rust"
+        : "fallback";
+    }
+    if (text) {
+      text.textContent = this._rustEngineAvailable
+        ? "Rust Native"
+        : "WASM / JS Fallback";
+    }
+  }
+
   sync(): void {
+    this._syncEngineBadge();
     this._syncThemeButtons();
     this.drawColorScale();
     const values = {

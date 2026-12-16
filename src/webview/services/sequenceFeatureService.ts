@@ -362,66 +362,56 @@ export default class SequenceFeatureService extends Service {
     );
   }
 
-  private async _runOnSamples(
+  private _hasWorkerResources(): boolean {
+    return Boolean(
+      this._resources.sequenceWorkerUri && this._resources.essentiaWasmUri,
+    );
+  }
+
+  private async _runWorkerAnalysis(
     samples: Float32Array,
     hopSec: number,
     harmonic: boolean,
     onProgress: SequenceAnalysisProgress | undefined,
     generation: number,
   ): Promise<SequenceFeatureProfile | null> {
-    if (this._resources.sequenceWorkerUri && this._resources.essentiaWasmUri) {
-      const worker = new SequenceWorkerClient();
-      this._workers.add(worker);
-      try {
-        const value = await worker.analyze(
-          // The worker transfers this buffer; never hand it shared render data.
-          samples.slice(),
-          this._audioBuffer.sampleRate,
-          hopSec,
-          this._resources,
-          (percent) => {
-            if (this._isCurrent(generation)) {
-              onProgress?.(percent);
-            }
-          },
-          harmonic,
-        );
-        if (!this._isCurrent(generation)) {
-          return null;
-        }
-        const profile = profileFromWire(value);
-        if (!harmonic) {
-          this._profileCache = profile;
-          this._profileKey = this._keyFor(hopSec);
-          this._profileHopSec = hopSec;
-        }
-        return profile;
-      } catch (error) {
-        if (!this._isCurrent(generation)) {
-          // Aborted by a parameter change or disposal: do not start the host
-          // fallback for work nobody is waiting for.
-          return null;
-        }
-        if (harmonic) {
-          throw error;
-        }
-        console.warn(
-          "[sequenceFeatureService] Worker unavailable; using host fallback",
-          error,
-        );
-      } finally {
-        worker.dispose();
-        this._workers.delete(worker);
-      }
-    }
-    if (!this._isCurrent(generation)) {
-      return null;
-    }
-    if (harmonic) {
-      throw new Error(
-        "Harmonic analysis requires the background worker. Reload the audio editor and try again.",
+    const worker = new SequenceWorkerClient();
+    this._workers.add(worker);
+    try {
+      const value = await worker.analyze(
+        samples.slice(),
+        this._audioBuffer.sampleRate,
+        hopSec,
+        this._resources,
+        (percent) => {
+          if (this._isCurrent(generation)) {
+            onProgress?.(percent);
+          }
+        },
+        harmonic,
       );
+      if (!this._isCurrent(generation)) {
+        return null;
+      }
+      const profile = profileFromWire(value);
+      if (!harmonic) {
+        this._profileCache = profile;
+        this._profileKey = this._keyFor(hopSec);
+        this._profileHopSec = hopSec;
+      }
+      return profile;
+    } finally {
+      worker.dispose();
+      this._workers.delete(worker);
     }
+  }
+
+  private async _runHostAnalysis(
+    samples: Float32Array,
+    hopSec: number,
+    harmonic: boolean,
+    generation: number,
+  ): Promise<SequenceFeatureProfile | null> {
     const mono = samples.slice();
     let requestId = "";
     return this._rpc
@@ -434,8 +424,6 @@ export default class SequenceFeatureService extends Service {
             type: WebviewMessageType.ANALYZE_SEQUENCE_FEATURES,
             data: {
               requestId: id,
-              // Slice before transfer so the transferred buffer never aliases
-              // the decoded source or a shared render.
               samples: mono.buffer,
               sampleRate: this._audioBuffer.sampleRate,
               hopSec,
@@ -466,5 +454,96 @@ export default class SequenceFeatureService extends Service {
         throw error;
       })
       .finally(() => this._requestIds.delete(requestId));
+  }
+
+  private async _runOnSamples(
+    samples: Float32Array,
+    hopSec: number,
+    harmonic: boolean,
+    onProgress: SequenceAnalysisProgress | undefined,
+    generation: number,
+  ): Promise<SequenceFeatureProfile | null> {
+    if (this._resources.rustEngineAvailable === true) {
+      let hostError: unknown = null;
+      try {
+        const hostProfile = await this._runHostAnalysis(
+          samples,
+          hopSec,
+          harmonic,
+          generation,
+        );
+        if (!this._isCurrent(generation)) {
+          return null;
+        }
+        if (hostProfile && (!harmonic || hostProfile.harmonic)) {
+          onProgress?.(100);
+          return hostProfile;
+        }
+      } catch (error) {
+        if (!this._isCurrent(generation)) {
+          return null;
+        }
+        hostError = error;
+        console.warn(
+          "[sequenceFeatureService] Host Rust analysis unavailable; trying browser worker fallback",
+          error,
+        );
+      }
+      if (!this._isCurrent(generation)) {
+        return null;
+      }
+      if (this._hasWorkerResources()) {
+        try {
+          return await this._runWorkerAnalysis(
+            samples,
+            hopSec,
+            harmonic,
+            onProgress,
+            generation,
+          );
+        } catch (error) {
+          if (!this._isCurrent(generation)) {
+            return null;
+          }
+          throw error;
+        }
+      }
+      if (hostError !== null) {
+        throw hostError;
+      }
+      return null;
+    }
+
+    if (this._hasWorkerResources()) {
+      try {
+        return await this._runWorkerAnalysis(
+          samples,
+          hopSec,
+          harmonic,
+          onProgress,
+          generation,
+        );
+      } catch (error) {
+        if (!this._isCurrent(generation)) {
+          return null;
+        }
+        if (harmonic) {
+          throw error;
+        }
+        console.warn(
+          "[sequenceFeatureService] Worker unavailable; using host fallback",
+          error,
+        );
+      }
+    }
+    if (!this._isCurrent(generation)) {
+      return null;
+    }
+    if (harmonic) {
+      throw new Error(
+        "Harmonic analysis requires the background worker. Reload the audio editor and try again.",
+      );
+    }
+    return this._runHostAnalysis(samples, hopSec, harmonic, generation);
   }
 }

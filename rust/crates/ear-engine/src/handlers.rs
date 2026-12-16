@@ -300,18 +300,29 @@ pub fn handle_loudness(
     let flag = token.shared_flag();
     let profile = StreamingLoudnessAnalyzer::analyze_planar(&refs, cfg, &flag)
         .map_err(|err| err.to_string())?;
+    let mut builder = BinaryPayloadBuilder::with_capacity(profile.time_sec.len() * 16);
+    let time_sec = builder.push_f32_slice(&profile.time_sec);
+    let momentary_lufs = builder.push_f32_slice(&profile.momentary_lufs);
+    let short_term_lufs = builder.push_f32_slice(&profile.short_term_lufs);
+    let true_peak_dbtp = builder.push_f32_slice(&profile.true_peak_db_tp);
     Ok(EncodedResponse::ok(
         FrameKind::LoudnessProfile,
-        EngineResponse::LoudnessReady(LoudnessSummary {
-            integrated_lufs: sanitize_json_f64(profile.integrated_lufs, -120.0),
-            loudness_range_lu: sanitize_json_f64(profile.loudness_range_lu, 0.0),
-            max_true_peak_dbtp: sanitize_json_f64(profile.max_true_peak_db_tp, -120.0),
-            plr_lu: sanitize_json_f64(profile.plr_lu, 0.0),
-            frame_count: profile.time_sec.len(),
-            hop_sec: cfg.hop_sec,
-        }),
-        Vec::new(),
-        false,
+        EngineResponse::LoudnessReady {
+            summary: LoudnessSummary {
+                integrated_lufs: sanitize_json_f64(profile.integrated_lufs, -120.0),
+                loudness_range_lu: sanitize_json_f64(profile.loudness_range_lu, 0.0),
+                max_true_peak_dbtp: sanitize_json_f64(profile.max_true_peak_db_tp, -120.0),
+                plr_lu: sanitize_json_f64(profile.plr_lu, 0.0),
+                frame_count: profile.time_sec.len(),
+                hop_sec: cfg.hop_sec,
+            },
+            time_sec,
+            momentary_lufs,
+            short_term_lufs,
+            true_peak_dbtp,
+        },
+        builder.into_bytes(),
+        true,
     ))
 }
 

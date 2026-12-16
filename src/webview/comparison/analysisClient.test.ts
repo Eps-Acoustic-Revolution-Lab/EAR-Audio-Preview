@@ -118,3 +118,52 @@ test("cancelling host analysis settles its wait and ignores late replies", async
   ).not.toThrow();
   expect(client["_pending"].size).toBe(0);
 });
+
+test("STFT jobs route to Host Rust when connected and fall back to Ooura worker when offline", async () => {
+  const { worker, job } = harness();
+  const post = jest.fn();
+  const hostClient = new ComparisonAnalysisClient(
+    worker as unknown as Worker,
+    post,
+  );
+  const stftJob: Omit<AnalysisJob, "id"> = {
+    ...job,
+    kind: "stft",
+    end: 1,
+    columns: 4,
+    hopMs: 10,
+    options: { ...job.options, fftBackend: "ooura" },
+  };
+  const pendingHost = hostClient.request(stftJob);
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  expect(post.mock.calls[0][0]).toMatchObject({
+    type: "compare.analysis",
+    job: { id: 1, kind: "stft", options: { fftBackend: "essentia" } },
+  });
+  hostClient.cancel();
+  await expect(pendingHost).resolves.toBeNull();
+  hostClient.dispose();
+
+  const offlineWorker = {
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+    postMessage: jest.fn(),
+    terminate: jest.fn(),
+  };
+  const offlineClient = new ComparisonAnalysisClient(
+    offlineWorker as unknown as Worker,
+  );
+  const pendingOffline = offlineClient.request({
+    ...stftJob,
+    options: { ...stftJob.options, fftBackend: "essentia" },
+  });
+  expect(offlineWorker.postMessage).toHaveBeenCalledTimes(1);
+  expect(offlineWorker.postMessage.mock.calls[0][0]).toMatchObject({
+    kind: "stft",
+    options: { fftBackend: "ooura" },
+  });
+  offlineClient.cancel();
+  await expect(pendingOffline).resolves.toBeNull();
+  offlineClient.dispose();
+});

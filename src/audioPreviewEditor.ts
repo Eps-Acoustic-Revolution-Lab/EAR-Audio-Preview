@@ -12,6 +12,7 @@ import {
   WebviewMessageType,
 } from "./message";
 import { analyzeSequenceFeaturesInHost } from "./extensionHost/sequenceFeatureHost";
+import { analyzeLoudnessInHost } from "./extensionHost/loudnessHost";
 import {
   analyzeFileChannelStftInHost,
   analyzeStftInHost,
@@ -220,7 +221,6 @@ export class AudioPreviewEditorProvider
     if (
       document.uri.scheme !== "file" ||
       !vscode.workspace.isTrusted ||
-      analyzeDefault.fftBackend !== 1 ||
       analyzeDefault.spectrogramVisible === false ||
       !isPrecomputableAudioExtension(fileExt) ||
       !isRustStftAvailable()
@@ -275,6 +275,7 @@ export class AudioPreviewEditorProvider
       sequenceWorkerUri: assetUri("dist", "sequenceWorker.js"),
       stftWorkerUri: assetUri("dist", "stftWorker.js"),
       stftHostAvailable: hasNodeHost,
+      rustEngineAvailable: isRustStftAvailable(),
       essentiaWasmUri: assetUri("dist", "essentia-wasm.web.wasm"),
       loudnessWorkletUri: assetUri("dist", "loudness.worklet.js"),
       omnitoneUri: assetUri("third-party", "omnitone", "omnitone.min.js"),
@@ -738,38 +739,44 @@ export class AudioPreviewEditorProvider
           const { requestId, samples, sampleRate, hopSec, harmonic } = msg.data;
           const buf = samples as ArrayBuffer;
           const mono = new Float32Array(buf, 0, buf.byteLength / 4);
-          await this.analysisTasks.run(
+          await this.runProfileTask(
             webview,
             requestId,
-            async (shouldCancel) => {
-              try {
-                const profile = await analyzeSequenceFeaturesInHost(
-                  mono,
-                  sampleRate,
-                  hopSec,
-                  undefined,
-                  shouldCancel,
-                  harmonic,
-                );
-                if (shouldCancel()) {
-                  return;
-                }
-                this.postMessage(webview, {
-                  type: ExtMessageType.SEQUENCE_FEATURES,
-                  data: { requestId, profile: profile ?? undefined },
-                });
-              } catch (err) {
-                if (shouldCancel()) {
-                  return;
-                }
-                const message =
-                  err instanceof Error ? err.message : String(err);
-                this.postMessage(webview, {
-                  type: ExtMessageType.SEQUENCE_FEATURES,
-                  data: { requestId, error: message },
-                });
-              }
-            },
+            false,
+            (shouldCancel) =>
+              analyzeSequenceFeaturesInHost(
+                mono,
+                sampleRate,
+                hopSec,
+                undefined,
+                shouldCancel,
+                Boolean(harmonic),
+              ),
+            (profile, error) => ({
+              type: ExtMessageType.SEQUENCE_FEATURES,
+              data: { requestId, profile, error },
+            }),
+          );
+        }
+        break;
+
+      case WebviewMessageType.ANALYZE_LOUDNESS:
+        if (WebviewMessageType.isAnalyzeLoudness(msg)) {
+          const { requestId, channels, sampleRate, hopSec } = msg.data;
+          const pcm = channels.map((raw) => {
+            const ab = raw as ArrayBuffer;
+            return new Float32Array(ab, 0, Math.floor(ab.byteLength / 4));
+          });
+          await this.runProfileTask(
+            webview,
+            requestId,
+            true,
+            (shouldCancel) =>
+              analyzeLoudnessInHost(pcm, sampleRate, hopSec, shouldCancel),
+            (profile, error) => ({
+              type: ExtMessageType.LOUDNESS_RESULT,
+              data: { requestId, profile, error },
+            }),
           );
         }
         break;
@@ -878,6 +885,38 @@ export class AudioPreviewEditorProvider
     }
   }
 
+  private async runProfileTask<T>(
+    webview: vscode.Webview,
+    requestId: string,
+    concurrent: boolean,
+    compute: (shouldCancel: () => boolean) => Promise<T | null>,
+    buildMessage: (profile?: T, error?: string) => ExtMessage,
+  ): Promise<void> {
+    const task = async (shouldCancel: () => boolean) => {
+      try {
+        const profile = await compute(shouldCancel);
+        if (!shouldCancel()) {
+          this.postMessage(webview, buildMessage(profile ?? undefined));
+        }
+      } catch (err) {
+        if (!shouldCancel()) {
+          this.postMessage(
+            webview,
+            buildMessage(
+              undefined,
+              err instanceof Error ? err.message : String(err),
+            ),
+          );
+        }
+      }
+    };
+    if (concurrent) {
+      await this.analysisTasks.runConcurrent(webview, requestId, task);
+    } else {
+      await this.analysisTasks.run(webview, requestId, task);
+    }
+  }
+
   private postMessage(webview: vscode.Webview, message: ExtMessage) {
     if (!this.webviewLifetimes.get(webview)?.active) {
       return;
@@ -912,40 +951,29 @@ export class AudioPreviewEditorProvider
     const nonce = getNonce();
     const serializedConfig = serializeInlineJson(initialConfig);
 
-    return `
-            <!DOCTYPE html>
-			<html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                
-                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'wasm-unsafe-eval' 'nonce-${nonce}' blob: ${webview.cspSource}; worker-src ${webview.cspSource} blob:; connect-src data: ${webview.cspSource} https://*.vscode-cdn.net;">
-                
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                
-                <title>EAR Audio Preview</title>
-            </head>
-            <body>
-                <div id="root"></div>
-                <script id="ear-initial-config" type="application/json">${serializedConfig}</script>
-                <script nonce="${nonce}" src="${scriptUri}"></script>
-            </body>
-			</html>
-        `;
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'wasm-unsafe-eval' 'nonce-${nonce}' blob: ${webview.cspSource}; worker-src ${webview.cspSource} blob:; connect-src data: ${webview.cspSource} https://*.vscode-cdn.net;">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EAR Audio Preview</title>
+</head>
+<body>
+<div id="root"></div>
+<script id="ear-initial-config" type="application/json">${serializedConfig}</script>
+<script nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`;
   }
 }
 
-/**
- * Tracks all webviews.
- */
 class WebviewCollection {
   private readonly _webviews = new Set<{
     readonly resource: string;
     readonly webviewPanel: vscode.WebviewPanel;
   }>();
 
-  /**
-   * Get all known webviews for a given uri.
-   */
   public *get(uri: vscode.Uri): Iterable<vscode.WebviewPanel> {
     const key = uri.toString();
     for (const entry of this._webviews) {
@@ -955,13 +983,9 @@ class WebviewCollection {
     }
   }
 
-  /**
-   * Add a new webview to the collection.
-   */
   public add(uri: vscode.Uri, webviewPanel: vscode.WebviewPanel) {
     const entry = { resource: uri.toString(), webviewPanel };
     this._webviews.add(entry);
-
     webviewPanel.onDidDispose(() => {
       this._webviews.delete(entry);
     });

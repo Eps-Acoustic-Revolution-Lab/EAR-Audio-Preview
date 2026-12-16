@@ -846,4 +846,127 @@ describe("SequenceFeatureService — effective key and hop", () => {
       rpc.dispose();
     }
   });
+
+  test("routes both F0/Onset and Harmonic to Extension Host Rust first when rustEngineAvailable is true", async () => {
+    const workerSpy = jest
+      .spyOn(SequenceWorkerClient.prototype, "analyze")
+      .mockRejectedValue(
+        new Error("worker should not be used when Rust host succeeds"),
+      );
+    const sent: unknown[] = [];
+    const rpc = new PageRpcClient((msg) => {
+      sent.push(msg);
+      if (WebviewMessageType.isAnalyzeSequenceFeatures(msg)) {
+        const wire = profileToWire({
+          timeSec: new Float32Array([0.1, 0.2]),
+          f0Hz: new Float32Array([220, 440]),
+          f0Confidence: new Float32Array([0.9, 0.9]),
+          onsetFlux: new Float32Array([0.1, 0.5]),
+          sampleRate: 44100,
+          hopSec: msg.data.hopSec,
+          ...(msg.data.harmonic
+            ? {
+                harmonic: {
+                  chroma: new Float32Array(24),
+                  chromaTimeSec: new Float32Array([0, 0.05]),
+                  melodyHz: new Float32Array([440, 440]),
+                  melodyConfidence: new Float32Array([0.9, 0.9]),
+                  melodyHopSec: 128 / 44100,
+                },
+              }
+            : {}),
+        });
+        rpc.handleResponse({
+          type: ExtMessageType.SEQUENCE_FEATURES,
+          data: { requestId: msg.data.requestId, payload: wire },
+        });
+      }
+    });
+    const service = new SequenceFeatureService(
+      makeAudioBuffer(44100),
+      rpc,
+      undefined,
+      {
+        sequenceWorkerUri: "https://example.test/sequenceWorker.js",
+        essentiaWasmUri: "https://example.test/essentia.wasm",
+        rustEngineAvailable: true,
+      },
+    );
+    try {
+      const seq = await service.analyzeProfile(0.1);
+      expect(seq?.f0Hz[0]).toBeCloseTo(220, 3);
+      const harm = await service.analyzeHarmonics();
+      expect(harm?.harmonic?.melodyHz[0]).toBeCloseTo(440, 3);
+      expect(workerSpy).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(2);
+    } finally {
+      service.dispose();
+      rpc.dispose();
+      workerSpy.mockRestore();
+    }
+  });
+
+  test("falls back to browser worker when rustEngineAvailable is false or host returns null", async () => {
+    const wire = profileToWire({
+      timeSec: new Float32Array([0.1]),
+      f0Hz: new Float32Array([330]),
+      f0Confidence: new Float32Array([0.85]),
+      onsetFlux: new Float32Array([0.2]),
+      sampleRate: 44100,
+      hopSec: 0.1,
+    });
+    const workerSpy = jest
+      .spyOn(SequenceWorkerClient.prototype, "analyze")
+      .mockResolvedValue(wire);
+
+    const webPost = jest.fn();
+    const webRpc = new PageRpcClient(webPost);
+    const webService = new SequenceFeatureService(
+      makeAudioBuffer(44100),
+      webRpc,
+      undefined,
+      {
+        sequenceWorkerUri: "https://example.test/sequenceWorker.js",
+        essentiaWasmUri: "https://example.test/essentia.wasm",
+        rustEngineAvailable: false,
+      },
+    );
+    try {
+      const profile = await webService.analyzeProfile(0.1);
+      expect(profile?.f0Hz[0]).toBeCloseTo(330, 3);
+      expect(workerSpy).toHaveBeenCalledTimes(1);
+      expect(webPost).not.toHaveBeenCalled();
+    } finally {
+      webService.dispose();
+      webRpc.dispose();
+    }
+
+    const hostNullRpc = new PageRpcClient((msg) => {
+      if (WebviewMessageType.isAnalyzeSequenceFeatures(msg)) {
+        hostNullRpc.handleResponse({
+          type: ExtMessageType.SEQUENCE_FEATURES,
+          data: { requestId: msg.data.requestId, payload: undefined },
+        });
+      }
+    });
+    const fallbackService = new SequenceFeatureService(
+      makeAudioBuffer(44100),
+      hostNullRpc,
+      undefined,
+      {
+        sequenceWorkerUri: "https://example.test/sequenceWorker.js",
+        essentiaWasmUri: "https://example.test/essentia.wasm",
+        rustEngineAvailable: true,
+      },
+    );
+    try {
+      const profile = await fallbackService.analyzeProfile(0.1);
+      expect(profile?.f0Hz[0]).toBeCloseTo(330, 3);
+      expect(workerSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fallbackService.dispose();
+      hostNullRpc.dispose();
+      workerSpy.mockRestore();
+    }
+  });
 });
