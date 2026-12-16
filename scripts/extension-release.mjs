@@ -315,6 +315,10 @@ function runNpmPrepublish(rootDir) {
   }
 }
 
+export function toPosixRelativePath(fromDir, toPath) {
+  return path.relative(fromDir, toPath).split(path.sep).join("/");
+}
+
 async function run(command, args) {
   if (command !== "package" && command !== "publish") {
     throw new Error("Expected a vsce package or publish command");
@@ -336,7 +340,7 @@ async function run(command, args) {
   try {
     const readmeTarget = path.join(temp, "marketplace.md");
     writeFileSync(readmeTarget, readme);
-    const relativeReadme = path.relative(root, readmeTarget);
+    const relativeReadme = toPosixRelativePath(root, readmeTarget);
 
     if (parsed.outPath) {
       mkdirSync(path.dirname(path.resolve(root, parsed.outPath)), {
