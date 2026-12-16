@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Existing tagged version, without v (e.g. 0.6.0)"
+        description: "Existing tagged version, without v (e.g. 0.8.1)"
         required: true
         type: string
 
@@ -23,6 +23,115 @@ jobs:
     with:
       checkout_ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', inputs.version) || github.ref }}
       release_version: ${{ inputs.version || github.ref_name }}
+
+  platform-vsix:
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            bin_name: ear-engine
+            native: true
+          - target: darwin-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            bin_name: ear-engine
+            native: true
+          - target: linux-x64
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-musl
+            bin_name: ear-engine
+            native: true
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-musl
+            bin_name: ear-engine
+            native: true
+          - target: win32-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            bin_name: ear-engine.exe
+            native: true
+          - target: web
+            os: ubuntu-latest
+            rust_target: ""
+            bin_name: ""
+            native: false
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Install Rust toolchain (${{ matrix.rust_target }})
+        if: matrix.native
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - name: Install musl-tools for static Linux binary
+        if: matrix.native && endsWith(matrix.rust_target, '-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Cache Cargo registry and ear-engine build (${{ matrix.rust_target }})
+        if: matrix.native
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/${{ matrix.rust_target }}/
+          key: ${{ runner.os }}-${{ runner.arch }}-ear-engine-${{ matrix.rust_target }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ear-engine-${{ matrix.rust_target }}-
+      - name: Build ear-engine (${{ matrix.rust_target }})
+        if: matrix.native
+        run: cargo build --release --manifest-path rust/Cargo.toml -p ear-engine --target ${{ matrix.rust_target }}
+      - name: Package platform VSIX (${{ matrix.target }})
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          NATIVE: ${{ matrix.native }}
+          RUST_TARGET: ${{ matrix.rust_target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          VERSION="${RELEASE_TAG#v}"
+          VSIX="artifacts/ear-audio-preview-${VERSION}-${TARGET}.vsix"
+          if [ "${NATIVE}" = "true" ]; then
+            BIN="rust/target/${RUST_TARGET}/release/${BIN_NAME}"
+            node scripts/extension-release.mjs package --target "${TARGET}" --engine-bin "${BIN}" --out "${VSIX}"
+          else
+            node scripts/extension-release.mjs package --target "${TARGET}" --out "${VSIX}"
+          fi
+      - name: Audit platform VSIX (${{ matrix.target }})
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          VSIX="artifacts/ear-audio-preview-${VERSION}-${TARGET}.vsix"
+          node scripts/package-audit.mjs "${VSIX}" --target "${TARGET}" --save "artifacts/package-audit-${TARGET}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ear-audio-preview-vsix-${{ matrix.target }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
 
   macos-monitor-app:
     needs: verify
@@ -68,29 +177,82 @@ jobs:
           retention-days: 14
 
   github-release:
-    needs: [verify, macos-monitor-app]
+    needs: [verify, platform-vsix, macos-monitor-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: actions/download-artifact@v4
         with:
           name: ear-audio-preview-package
+          path: release-meta/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ear-audio-preview-vsix-*
+          merge-multiple: true
           path: artifacts/
       - uses: actions/download-artifact@v4
         with:
           name: ear-macos-monitor-app
           path: artifacts/
+      - name: Validate platform VSIX batch (no conflicting universal VSIX)
+        run: >
+          node scripts/publish-platforms.mjs artifacts --dry-run
+          --expected-targets darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64,web
       - name: Create release with this version's bilingual highlights
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.verify.outputs.tag }}
           target_commitish: ${{ needs.verify.outputs.commit }}
           name: EAR Audio Preview ${{ needs.verify.outputs.tag }}
-          body_path: artifacts/release-notes.md
+          body_path: release-meta/release-notes.md
           files: |
-            artifacts/*.vsix
+            artifacts/ear-audio-preview-*.vsix
             artifacts/EAR-Monitor-*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ contains(needs.verify.outputs.tag, '-') }}
+
+  publish-marketplaces:
+    needs: [verify, platform-vsix, github-release]
+    if: ${{ !contains(needs.verify.outputs.tag, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ear-audio-preview-vsix-*
+          merge-multiple: true
+          path: artifacts/
+      - name: Publish platform VSIXs to VS Code Marketplace and Open VSX (if secrets configured)
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          set -euo pipefail
+          EXPECTED="darwin-arm64,darwin-x64,linux-x64,linux-arm64,win32-x64,web"
+          if [ -z "${VSCE_PAT:-}" ] && [ -z "${OVSX_PAT:-}" ]; then
+            echo "Neither VSCE_PAT nor OVSX_PAT is configured; skipping automated marketplace publish."
+            node scripts/publish-platforms.mjs artifacts --dry-run --expected-targets "${EXPECTED}"
+            exit 0
+          fi
+          npm ci
+          if [ -n "${VSCE_PAT:-}" ]; then
+            node scripts/publish-platforms.mjs artifacts --marketplace --skip-duplicate --expected-targets "${EXPECTED}"
+          fi
+          if [ -n "${OVSX_PAT:-}" ]; then
+            node scripts/publish-platforms.mjs artifacts --openvsx --expected-targets "${EXPECTED}"
+          fi
