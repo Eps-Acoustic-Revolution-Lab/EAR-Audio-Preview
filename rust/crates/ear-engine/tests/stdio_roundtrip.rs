@@ -820,3 +820,70 @@ fn file_stft_matches_pcm_stft_across_3s_mono_5s_stereo_60s_stereo_and_windows(
     let _ = std::fs::remove_dir_all(&tmp_dir);
     Ok(())
 }
+
+#[test]
+fn loudness_roundtrip_emits_summary_and_binary_curves() -> Result<(), Box<dyn std::error::Error>> {
+    let sr = 48_000_u32;
+    let total = (sr as usize) * 2;
+    let mut left = Vec::with_capacity(total);
+    let mut right = Vec::with_capacity(total);
+    for i in 0..total {
+        let t = (i as f32) / (sr as f32);
+        let sample = 0.25_f32 * (std::f32::consts::TAU * 1000.0 * t).sin();
+        left.push(sample);
+        right.push(sample * 0.9);
+    }
+    let mut req_builder = BinaryPayloadBuilder::with_capacity(total * 8);
+    let ch0 = req_builder.push_f32_slice(&left);
+    let ch1 = req_builder.push_f32_slice(&right);
+    let req_bytes = req_builder.into_bytes();
+
+    let mut session = EngineSession::new(8, 16 * 1024 * 1024);
+    let resp = session.dispatch_binary(
+        JobId::new(1),
+        EngineRequest::ComputeLoudness {
+            channels: vec![ch0, ch1],
+            sample_rate: sr,
+            hop_sec: 0.1,
+        },
+        &req_bytes,
+    );
+    let json = serde_json::to_value(&resp.meta)?;
+    assert_eq!(json["status"], "loudness_ready");
+    assert!(json["integrated_lufs"].as_f64().is_some());
+    assert!(json["max_true_peak_dbtp"].as_f64().is_some());
+    assert!(json["time_sec"]["byte_len"].as_u64().unwrap_or(0) > 0);
+
+    let (summary, t_s, m_s, st_s, tp_s) = match &resp.meta {
+        EngineResponse::LoudnessReady {
+            summary,
+            time_sec,
+            momentary_lufs,
+            short_term_lufs,
+            true_peak_dbtp,
+        } => (
+            summary,
+            *time_sec,
+            *momentary_lufs,
+            *short_term_lufs,
+            *true_peak_dbtp,
+        ),
+        other => return Err(format!("unexpected loudness response: {other:?}").into()),
+    };
+    assert!(summary.frame_count >= 15);
+    assert!(summary.integrated_lufs.is_finite() && summary.integrated_lufs > -40.0);
+    assert!(summary.max_true_peak_dbtp.is_finite() && summary.max_true_peak_dbtp > -20.0);
+
+    let reader = BinaryPayloadReader::new(&resp.binary);
+    let time_sec = reader.read_f32_vec(t_s)?;
+    let momentary = reader.read_f32_vec(m_s)?;
+    let short_term = reader.read_f32_vec(st_s)?;
+    let true_peak = reader.read_f32_vec(tp_s)?;
+    assert_eq!(time_sec.len(), summary.frame_count);
+    assert_eq!(momentary.len(), summary.frame_count);
+    assert_eq!(short_term.len(), summary.frame_count);
+    assert_eq!(true_peak.len(), summary.frame_count);
+    assert!(momentary.iter().any(|v| v.is_finite()));
+    assert!(true_peak.iter().any(|v| v.is_finite()));
+    Ok(())
+}

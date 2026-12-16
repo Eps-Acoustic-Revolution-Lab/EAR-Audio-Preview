@@ -163,4 +163,39 @@ describe("settingTabComponent", () => {
     expect(analyzeSettingsService.uiColorTheme).toBe("mono");
     expect(document.documentElement.dataset.earTheme).toBe("mono");
   });
+
+  test("replaces legacy FFT backend toggle with read-only DSP engine status badge", () => {
+    expect(document.querySelector(".js-seg-fftBackend")).toBeNull();
+    expect(document.querySelector(".js-analyzeSetting-fftBackend")).toBeNull();
+    const badge = document.querySelector(
+      ".js-analyzeSetting-dspEngine",
+    ) as HTMLElement | null;
+    expect(badge).not.toBeNull();
+    expect(badge?.dataset.engineMode).toBe("fallback");
+    expect(badge?.textContent?.trim()).toBe("WASM / JS Fallback");
+
+    const rustMount = document.createElement("div");
+    rustMount.id = "settingTabRust";
+    document.body.appendChild(rustMount);
+    const rustAnalyze = Object.create(analyzeService) as AnalyzeService;
+    Object.defineProperty(rustAnalyze, "rustEngineAvailable", {
+      get: () => true,
+    });
+    const rustTab = new SettingTab(
+      "#settingTabRust",
+      playerSettingService,
+      rustAnalyze,
+      analyzeSettingsService,
+    );
+    try {
+      const rustBadge = rustMount.querySelector(
+        ".js-analyzeSetting-dspEngine",
+      ) as HTMLElement | null;
+      expect(rustBadge?.dataset.engineMode).toBe("rust");
+      expect(rustBadge?.textContent?.trim()).toBe("Rust Native");
+    } finally {
+      rustTab.dispose();
+      rustMount.remove();
+    }
+  });
 });

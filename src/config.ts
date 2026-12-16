@@ -18,6 +18,7 @@ export interface Config {
   sequenceWorkerUri?: string;
   stftWorkerUri?: string;
   stftHostAvailable?: boolean;
+  rustEngineAvailable?: boolean;
   essentiaWasmUri?: string;
   /** True once the user has completed/skipped the cold-start onboarding tour. */
   onboardingSeen?: boolean;

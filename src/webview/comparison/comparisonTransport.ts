@@ -1,5 +1,6 @@
 import HeadphoneEqSettingsService from "../services/headphoneEqSettingsService";
 import { createEqChain, disposeEqNodes } from "../services/headphoneEqService";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
 import { ComparisonSession } from "./comparisonSession";
 import type { ITransport } from "../services/transportInterface";
 import {
@@ -298,7 +299,7 @@ export class ComparisonTransport extends EventTarget implements ITransport {
       let entry = this._sources.get(track.id);
       if (!entry && offset < track.buffer.duration) {
         const source = this.context.createBufferSource();
-        source.buffer = track.buffer;
+        source.buffer = materializeAudioBuffer(this.context, track.buffer);
         const gain = this.context.createGain();
         gain.gain.value = this.trackGain(track.id);
         source.connect(gain).connect(this._bus);

@@ -26,6 +26,7 @@ describe("message type contract", () => {
         "CONFIG",
         "DATA",
         "EQ_PRESET_OP_RESULT",
+        "LOUDNESS_RESULT",
         "RELOAD",
         "SEQUENCE_FEATURES",
         "STFT_RESULT",
@@ -37,6 +38,7 @@ describe("message type contract", () => {
   test("Webview → Extension types are locked", () => {
     expect(staticStringValues(WebviewMessageType as never).sort()).toEqual(
       [
+        "ANALYZE_LOUDNESS",
         "ANALYZE_SEQUENCE_FEATURES",
         "ANALYZE_STFT",
         "CANCEL_ANALYSIS",

@@ -642,12 +642,12 @@ export default class AnalyzeSettingsService extends Service {
     );
   }
 
-  private _fftBackend: FftBackend = FftBackend.Ooura;
+  private _fftBackend: FftBackend = FftBackend.Essentia;
   public get fftBackend() {
     return this._fftBackend;
   }
   public set fftBackend(value: FftBackend) {
-    this._fftBackend = getValueInEnum(value, FftBackend, FftBackend.Ooura);
+    this._fftBackend = getValueInEnum(value, FftBackend, FftBackend.Essentia);
     this.dispatchEvent(
       new CustomEvent(EventType.AS_UPDATE_FFT_BACKEND, {
         detail: { value: this._fftBackend },

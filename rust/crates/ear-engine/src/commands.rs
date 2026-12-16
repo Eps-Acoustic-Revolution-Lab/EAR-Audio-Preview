@@ -255,7 +255,14 @@ pub enum EngineResponse {
         end: f64,
         values: BinarySlice,
     },
-    LoudnessReady(LoudnessSummary),
+    LoudnessReady {
+        #[serde(flatten)]
+        summary: LoudnessSummary,
+        time_sec: BinarySlice,
+        momentary_lufs: BinarySlice,
+        short_term_lufs: BinarySlice,
+        true_peak_dbtp: BinarySlice,
+    },
     AlignmentReady(AlignmentResultSchema),
     ExportWavReady {
         byte_len: usize,

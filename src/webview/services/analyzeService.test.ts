@@ -194,4 +194,55 @@ describe("analyzeService", () => {
     );
     hostClient.dispose();
   });
+
+  test("prefers Host Rust STFT even when stale settings carry fftBackend Ooura", async () => {
+    const buffer = new MockAudioBuffer(1, 512, 8000) as unknown as AudioBuffer;
+    const service = new AnalyzeService(buffer);
+    const post = jest.fn();
+    const rpc = new PageRpcClient(post);
+    const hostClient = new EssentiaHostClient(rpc, {
+      hostAvailable: true,
+      rustEngineAvailable: true,
+    });
+    service.attachEssentiaHostClient(hostClient);
+    const staleSettings = {
+      waveformVerticalScale: 1,
+      spectrogramVerticalScale: 1,
+      windowSize: 256,
+      hopSize: 128,
+      minFrequency: 0,
+      maxFrequency: 4000,
+      minTime: 0,
+      maxTime: 512 / 8000,
+      minAmplitude: -1,
+      maxAmplitude: 1,
+      spectrogramAmplitudeRange: -90,
+      spectrogramAmplitudeLow: -90,
+      spectrogramAmplitudeHigh: 0,
+      frequencyScale: 0,
+      frequencyScaleHybridRatio: 0.5,
+      melFilterNum: 24,
+      windowType: WindowType.Hann,
+      fftBackend: FftBackend.Ooura,
+    };
+    expect(service.rustEngineAvailable).toBe(true);
+    expect(service.shouldUseHostStft(staleSettings)).toBe(true);
+    const pending = service.ensureHostStftReady(0, staleSettings);
+    expect(post).toHaveBeenCalledTimes(1);
+    const req = post.mock.calls[0][0].data;
+    rpc.handleResponse({
+      type: ExtMessageType.STFT_RESULT,
+      data: {
+        requestId: req.requestId,
+        payload: {
+          frameCount: 2,
+          binCount: 128,
+          dbValues: new Float32Array(256).buffer,
+        },
+      },
+    });
+    await pending;
+    hostClient.dispose();
+    rpc.dispose();
+  });
 });

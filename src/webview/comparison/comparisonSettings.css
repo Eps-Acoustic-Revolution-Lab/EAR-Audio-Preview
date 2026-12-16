@@ -221,6 +221,42 @@
   color: var(--text-secondary);
 }
 
+.compareSettings__engineBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 10px;
+  width: fit-content;
+  border: 1px solid var(--edge-line);
+  border-radius: var(--r-1);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.compareSettings__engineBadge[data-engine-mode="rust"] {
+  border-color: var(--edge-line-strong);
+  color: var(--text-primary);
+}
+
+.compareSettings__engineDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: 0 0 auto;
+}
+
+.compareSettings__engineBadge[data-engine-mode="rust"]
+  .compareSettings__engineDot {
+  background: var(--accent, #22c55e);
+  box-shadow: 0 0 6px var(--accent, #22c55e);
+}
+
 .compareSettings__srSelect {
   position: absolute;
   width: 1px;

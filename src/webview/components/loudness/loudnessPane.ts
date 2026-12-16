@@ -394,14 +394,8 @@ export default class LoudnessPane extends Component {
     }
   }
 
-  /**
-   * Both panes render the same shared state, so the inline and fullscreen views
-   * can never show different labels or contradictory lane errors.
-   */
   private _applySharedStatus(snapshot: LoudnessAnalysisSnapshot): void {
     if (snapshot.loudnessStatus === "analyzing") {
-      // The previous source is gone; clear the numbers so they cannot be read
-      // as if they described the new program.
       this._clearLoudness();
     }
     if (snapshot.sequenceStatus === "analyzing") {
@@ -480,7 +474,7 @@ export default class LoudnessPane extends Component {
   }
 
   private _updatePlayhead() {
-    if (!this._profile || this._durationSec <= 0) {
+    if ((!this._profile && !this._sequenceProfile) || this._durationSec <= 0) {
       this._playhead.style.display = "none";
       return;
     }
@@ -636,7 +630,7 @@ export default class LoudnessPane extends Component {
       this._stripsEl,
       EventType.MOUSE_MOVE,
       (event: MouseEvent) => {
-        if (!this._profile) {
+        if (!this._profile && !this._sequenceProfile && !this._isDragging) {
           return;
         }
         const rect = this._stripsEl.getBoundingClientRect();
@@ -646,22 +640,26 @@ export default class LoudnessPane extends Component {
         );
         const sec = this._secFromClientX(event.clientX);
         const { minTime, maxTime } = this._visibleTimeRange();
-        const marker = this._nearestPositiveTp(
-          sec,
-          ((maxTime - minTime) / Math.max(1, plot.width)) * 6,
-        );
-        const shortTerm = nearestValue(
-          this._profile.timeSec,
-          this._displayShort,
-          sec,
-        );
-        const momentary = nearestValue(
-          this._profile.timeSec,
-          this._displayMomentary,
-          sec,
-        );
-
-        let readout = `${formatTime(sec)} | S ${lufsLabel(shortTerm)} | M ${lufsLabel(momentary)}`;
+        const marker = this._profile
+          ? this._nearestPositiveTp(
+              sec,
+              ((maxTime - minTime) / Math.max(1, plot.width)) * 6,
+            )
+          : null;
+        let readout = formatTime(sec);
+        if (this._profile) {
+          const shortTerm = nearestValue(
+            this._profile.timeSec,
+            this._displayShort,
+            sec,
+          );
+          const momentary = nearestValue(
+            this._profile.timeSec,
+            this._displayMomentary,
+            sec,
+          );
+          readout += ` | S ${lufsLabel(shortTerm)} | M ${lufsLabel(momentary)}`;
+        }
         if (this._sequenceProfile) {
           const f0 = nearestValue(
             this._sequenceProfile.timeSec,
@@ -683,9 +681,12 @@ export default class LoudnessPane extends Component {
         this._hoverLine.style.left = `${plot.left + x * plot.width}px`;
         this._hoverReadout.style.visibility = "visible";
         this._hoverReadout.textContent = readout;
-        this._hoverReadout.style.left = `${Math.min(
-          event.clientX + 12,
-          window.innerWidth - this._hoverReadout.offsetWidth - 8,
+        this._hoverReadout.style.left = `${Math.max(
+          8,
+          Math.min(
+            event.clientX + 12,
+            window.innerWidth - this._hoverReadout.offsetWidth - 8,
+          ),
         )}px`;
         this._hoverReadout.style.top = `${Math.max(4, event.clientY - this._hoverReadout.offsetHeight - 10)}px`;
 
@@ -729,32 +730,35 @@ export default class LoudnessPane extends Component {
       },
     );
 
-    this._addEventlistener(
-      this._stripsEl,
-      EventType.MOUSE_UP,
-      (event: MouseEvent) => {
-        if (!this._isDragging) {
-          return;
-        }
-        this._isDragging = false;
-        this._selectionEl.style.display = "none";
-        const moved =
-          Math.abs(event.clientX - this._dragStartX) >= 3 ||
-          Math.abs(event.clientY - this._dragStartY) >= 3;
-        if (!moved) {
-          this._playerService.setPlaybackPosition(
-            this._secFromClientX(event.clientX),
-          );
-          return;
-        }
-        const t0 = this._secFromClientX(this._dragStartX);
-        const t1 = this._secFromClientX(event.clientX);
-        if (Math.abs(t1 - t0) > 0.01) {
-          this._analyzeSettingsService.minTime = Math.min(t0, t1);
-          this._analyzeSettingsService.maxTime = Math.max(t0, t1);
-        }
-      },
-    );
+    const finishDrag = (event: MouseEvent) => {
+      if (!this._isDragging) {
+        return;
+      }
+      this._isDragging = false;
+      this._selectionEl.style.display = "none";
+      const moved =
+        Math.abs(event.clientX - this._dragStartX) >= 3 ||
+        Math.abs(event.clientY - this._dragStartY) >= 3;
+      if (!moved) {
+        this._playerService.setPlaybackPosition(
+          this._secFromClientX(event.clientX),
+        );
+        return;
+      }
+      const t0 = this._secFromClientX(this._dragStartX);
+      const t1 = this._secFromClientX(event.clientX);
+      if (Math.abs(t1 - t0) > 0.01) {
+        this._analyzeSettingsService.minTime = Math.min(t0, t1);
+        this._analyzeSettingsService.maxTime = Math.max(t0, t1);
+      }
+    };
+    this._addEventlistener(this._stripsEl, EventType.MOUSE_UP, finishDrag);
+    if (typeof window !== "undefined") {
+      window.addEventListener("mouseup", finishDrag);
+      this._register({
+        dispose: () => window.removeEventListener("mouseup", finishDrag),
+      });
+    }
 
     this._addEventlistener(
       this._stripsEl,

@@ -43,6 +43,7 @@ interface Fixture {
   component: LoudnessComponent;
   state: LoudnessAnalysisState;
   loudnessService: LoudnessService;
+  analyzeSettings: AnalyzeSettingsService;
   profile: jest.Mock;
   sequence: jest.Mock;
   settings: SettingsSource;
@@ -65,6 +66,7 @@ function fixture(
     withSequence?: boolean;
     analysisLabel?: string;
     analyze?: () => Promise<typeof defaultProfile>;
+    analyzeSequence?: () => Promise<unknown>;
   } = {},
 ): Fixture {
   const mount = document.createElement("div");
@@ -73,7 +75,9 @@ function fixture(
   const profile = jest.fn(
     options.analyze ?? (() => Promise.resolve(defaultProfile)),
   );
-  const sequence = jest.fn().mockResolvedValue(null);
+  const sequence = jest.fn(
+    options.analyzeSequence ?? (() => Promise.resolve(null)),
+  );
   const loudnessService = {
     analyzeFileProfile: profile,
     analysisLabel: options.analysisLabel ?? "Source",
@@ -120,6 +124,7 @@ function fixture(
     component,
     state,
     loudnessService,
+    analyzeSettings,
     profile,
     sequence,
     settings,
@@ -246,6 +251,133 @@ describe("LoudnessComponent — inline and fullscreen share state", () => {
     for (const status of statuses) {
       expect(status).toContain("Analyzing loudness");
     }
+    f.component.dispose();
+    f.state.dispose();
+  });
+
+  test("drag-zoom selection shade and hover line render even when loudness profile is null and only sequence profile exists", async () => {
+    const f = fixture({
+      withSequence: true,
+      analyze: () => Promise.reject(new Error("loudness unavailable")),
+      analyzeSequence: () =>
+        Promise.resolve({
+          timeSec: Float32Array.from([0, 0.5, 1]),
+          f0Hz: Float32Array.from([220, 440, 330]),
+          f0Confidence: Float32Array.from([0.9, 0.9, 0.9]),
+          onsetFlux: Float32Array.from([0, 0.4, 0.2]),
+          sampleRate: 48000,
+          hopSec: 0.5,
+        }),
+    });
+    await settle();
+
+    const strips = f.mount.querySelector(".js-loudnessStrips") as HTMLElement;
+    const hoverLine = f.mount.querySelector(
+      ".js-loudnessHoverLine",
+    ) as HTMLElement;
+    const hoverReadout = f.mount.querySelector(
+      ".js-loudnessHoverReadout",
+    ) as HTMLElement;
+    const selection = f.mount.querySelector(
+      ".js-loudnessSelection",
+    ) as HTMLElement;
+    strips.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 400,
+        top: 0,
+        bottom: 240,
+        width: 400,
+        height: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    strips.dispatchEvent(
+      new MouseEvent("mousedown", { button: 0, clientX: 100, clientY: 80 }),
+    );
+    strips.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: 200, clientY: 80 }),
+    );
+    expect(hoverLine.style.display).toBe("block");
+    expect(hoverReadout.style.visibility).toBe("visible");
+    expect(hoverReadout.textContent).toContain("F0");
+    expect(hoverReadout.textContent).toContain("Onset");
+    expect(selection.style.display).toBe("block");
+    expect(parseFloat(selection.style.width)).toBeCloseTo(100, 0);
+
+    window.dispatchEvent(
+      new MouseEvent("mouseup", { button: 0, clientX: 200, clientY: 80 }),
+    );
+    expect(selection.style.display).toBe("none");
+    expect(f.analyzeSettings.minTime).toBeCloseTo(0.25, 2);
+    expect(f.analyzeSettings.maxTime).toBeCloseTo(0.5, 2);
+
+    f.component.dispose();
+    f.state.dispose();
+  });
+
+  test("hover line, readout, and subsequent drag selection continue working after zooming into a sub-range", async () => {
+    const f = fixture({ withSequence: false });
+    await settle();
+
+    const strips = f.mount.querySelector(".js-loudnessStrips") as HTMLElement;
+    const hoverLine = f.mount.querySelector(
+      ".js-loudnessHoverLine",
+    ) as HTMLElement;
+    const hoverReadout = f.mount.querySelector(
+      ".js-loudnessHoverReadout",
+    ) as HTMLElement;
+    const selection = f.mount.querySelector(
+      ".js-loudnessSelection",
+    ) as HTMLElement;
+    strips.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 400,
+        top: 0,
+        bottom: 240,
+        width: 400,
+        height: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    strips.dispatchEvent(
+      new MouseEvent("mousedown", { button: 0, clientX: 100, clientY: 60 }),
+    );
+    strips.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: 300, clientY: 60 }),
+    );
+    strips.dispatchEvent(
+      new MouseEvent("mouseup", { button: 0, clientX: 300, clientY: 60 }),
+    );
+
+    expect(f.analyzeSettings.minTime).toBeCloseTo(0.25, 2);
+    expect(f.analyzeSettings.maxTime).toBeCloseTo(0.75, 2);
+
+    strips.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: 200, clientY: 60 }),
+    );
+    expect(hoverLine.style.display).toBe("block");
+    expect(hoverReadout.style.visibility).toBe("visible");
+    expect(hoverReadout.textContent).toContain("0.50 s");
+
+    strips.dispatchEvent(
+      new MouseEvent("mousedown", { button: 0, clientX: 150, clientY: 60 }),
+    );
+    strips.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: 250, clientY: 60 }),
+    );
+    expect(selection.style.display).toBe("block");
+    expect(parseFloat(selection.style.width)).toBeCloseTo(100, 0);
+    window.dispatchEvent(
+      new MouseEvent("mouseup", { button: 0, clientX: 250, clientY: 60 }),
+    );
+    expect(selection.style.display).toBe("none");
+
     f.component.dispose();
     f.state.dispose();
   });

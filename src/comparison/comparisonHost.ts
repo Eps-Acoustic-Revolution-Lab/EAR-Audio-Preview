@@ -10,6 +10,7 @@ import {
   ComparisonResponse,
 } from "./protocol";
 import { analyzeSequenceFeaturesInHost } from "../extensionHost/sequenceFeatureHost";
+import { isRustStftAvailable } from "../extensionHost/stftHost";
 import type { HeadphoneEqPersistedState } from "../shared/headphoneEq";
 import { ExtMessageType } from "../message";
 
@@ -199,6 +200,7 @@ export class ComparisonHost implements vscode.Disposable {
               ),
             )
             .toString(),
+          rustEngineAvailable: isRustStftAvailable(),
           workerUri: webview
             .asWebviewUri(
               vscode.Uri.joinPath(
@@ -497,6 +499,7 @@ export class ComparisonHost implements vscode.Disposable {
                         message.hopSec,
                         undefined,
                         shouldCancel,
+                        Boolean(message.harmonic),
                       );
                       if (shouldCancel()) {
                         return;

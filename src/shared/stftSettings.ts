@@ -19,7 +19,7 @@ export interface ComparisonStftSettings {
 }
 export function defaultStftSettings(): ComparisonStftSettings {
   return {
-    fftBackend: "ooura",
+    fftBackend: "essentia",
     visible: true,
     highResolution: false,
     windowSamples: 0,

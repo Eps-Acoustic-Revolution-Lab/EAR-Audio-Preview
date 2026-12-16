@@ -9,6 +9,11 @@ import {
   ebur128TruePeakStereo,
 } from "../utils/ebur128Loader";
 import { loadLoudnessWorkletModule } from "../utils/loudnessWorkletLoader";
+import { materializeAudioBuffer } from "../utils/decodedAudioBuffer";
+import {
+  loudnessProfileFromWire,
+  type LoudnessProfileWire,
+} from "../../shared/loudnessWire";
 import Service from "../service";
 import { EventType } from "../events";
 import {
@@ -66,6 +71,16 @@ export interface LoudnessAnalysisContext {
     buffer: AudioBuffer,
     hopSec: number,
   ) => Promise<LoudnessProfile>;
+}
+
+export interface LoudnessHostContext {
+  readonly rustEngineAvailable?: boolean;
+  readonly requestLoudness?: (
+    channels: readonly Float32Array[],
+    sampleRate: number,
+    hopSec: number,
+  ) => Promise<LoudnessProfileWire | null>;
+  readonly cancelAll?: () => void;
 }
 
 /** Dispatched when the analysed source changes; old numbers must be dropped. */
@@ -191,6 +206,7 @@ export default class LoudnessService extends Service {
   /** Last effective key seen, used to skip a restart when samples are unchanged. */
   private _lastEffectiveKey: string | null = null;
   private readonly _monitor?: LoudnessAnalysisContext;
+  private readonly _host?: LoudnessHostContext;
   private readonly _createStereoBuffer: (
     left: Float32Array,
     right: Float32Array,
@@ -204,10 +220,15 @@ export default class LoudnessService extends Service {
     this._invalidateAnalysis();
   };
 
-  constructor(audioBuffer: AudioBuffer, monitor?: LoudnessAnalysisContext) {
+  constructor(
+    audioBuffer: AudioBuffer,
+    monitor?: LoudnessAnalysisContext,
+    host?: LoudnessHostContext,
+  ) {
     super();
     this._audioBuffer = audioBuffer;
     this._monitor = monitor;
+    this._host = host;
     this._createStereoBuffer =
       monitor?.createStereoBuffer ?? defaultStereoBuffer;
     this._runWorkletPass =
@@ -265,8 +286,8 @@ export default class LoudnessService extends Service {
     const pass = this._runWorkletPass;
     const promise = (
       program === null || !this._monitor
-        ? this._runSourceAnalysis(hopSec, pass)
-        : this._runMonitorAnalysis(hopSec, pass)
+        ? this._runSourceAnalysis(hopSec, pass, revision)
+        : this._runMonitorAnalysis(hopSec, pass, revision)
     )
       .then((profile) => {
         // Only the job that still owns this exact key may cache. A→B→A leaves
@@ -345,6 +366,7 @@ export default class LoudnessService extends Service {
       EventType.PS_UPDATE_FOA_MONITOR,
       this._onMonitorSettingsChanged,
     );
+    this._cancelHostRequests();
     this._profileCache = null;
     this._profilePromise = null;
     super.dispose();
@@ -384,6 +406,7 @@ export default class LoudnessService extends Service {
     }
     this._lastEffectiveKey = next;
     this._sourceRevision += 1;
+    this._cancelHostRequests();
     if (next === null) {
       // Going off drops queued FOA work: nothing may render for the monitor. A
       // pass already in `startRendering` cannot be aborted, so it finishes into
@@ -408,10 +431,67 @@ export default class LoudnessService extends Service {
     );
   }
 
+  private _cancelHostRequests(): void {
+    this._host?.cancelAll?.();
+  }
+
+  private async _tryHostLoudness(
+    channels: readonly Float32Array[],
+    sampleRate: number,
+    hopSec: number,
+    revision: number,
+  ): Promise<LoudnessProfile | null> {
+    if (
+      !this._host?.rustEngineAvailable ||
+      !this._host.requestLoudness ||
+      this._monitor?.runWorkletPass ||
+      channels.length === 0
+    ) {
+      return null;
+    }
+    try {
+      const wire = await this._host.requestLoudness(
+        channels,
+        sampleRate,
+        hopSec,
+      );
+      if (this._isDisposed || this._sourceRevision !== revision) {
+        throw new OfflineMonitorCancelledError();
+      }
+      if (!wire) {
+        return null;
+      }
+      return loudnessProfileFromWire(wire);
+    } catch (error) {
+      if (
+        error instanceof OfflineMonitorCancelledError ||
+        this._isDisposed ||
+        this._sourceRevision !== revision
+      ) {
+        throw new OfflineMonitorCancelledError();
+      }
+      return null;
+    }
+  }
+
   private async _runSourceAnalysis(
     hopSec: number,
     pass: (buffer: AudioBuffer, hopSec: number) => Promise<LoudnessProfile>,
+    revision: number,
   ): Promise<LoudnessProfile> {
+    const channels: Float32Array[] = [];
+    for (let ch = 0; ch < this._audioBuffer.numberOfChannels; ch++) {
+      channels.push(this._audioBuffer.getChannelData(ch));
+    }
+    const hostProfile = await this._tryHostLoudness(
+      channels,
+      this._audioBuffer.sampleRate,
+      hopSec,
+      revision,
+    );
+    if (hostProfile) {
+      return hostProfile;
+    }
     await this.ensureReady();
     const profile = await pass(this._audioBuffer, hopSec);
     const ch0 = this._audioBuffer.getChannelData(0);
@@ -430,12 +510,13 @@ export default class LoudnessService extends Service {
   private async _runMonitorAnalysis(
     hopSec: number,
     pass: (buffer: AudioBuffer, hopSec: number) => Promise<LoudnessProfile>,
+    revision: number,
   ): Promise<LoudnessProfile> {
     const context = this._monitor;
     const settings = this._monitorSettings();
     const program = activeMonitorProgram(settings);
     if (!context || !settings || !program) {
-      return this._runSourceAnalysis(hopSec, pass);
+      return this._runSourceAnalysis(hopSec, pass, revision);
     }
     const result = await context.provider.request(program, settings);
     if (result.status === "cancelled") {
@@ -450,8 +531,17 @@ export default class LoudnessService extends Service {
     if (this._effectiveSourceKey() !== monitorRenderKey(program, settings)) {
       throw new OfflineMonitorCancelledError();
     }
-    await this.ensureReady();
     const render = result.render;
+    const hostProfile = await this._tryHostLoudness(
+      [render.left, render.right],
+      render.sampleRate,
+      hopSec,
+      revision,
+    );
+    if (hostProfile) {
+      return hostProfile;
+    }
+    await this.ensureReady();
     const buffer = this._createStereoBuffer(
       render.left,
       render.right,
@@ -489,7 +579,8 @@ export default class LoudnessService extends Service {
       snapshots.push(e.data);
     };
 
-    const source = new AudioBufferSourceNode(ctx, { buffer });
+    const nativeBuffer = materializeAudioBuffer(ctx, buffer);
+    const source = new AudioBufferSourceNode(ctx, { buffer: nativeBuffer });
     source.connect(worklet).connect(ctx.destination);
     source.start();
     await ctx.startRendering();

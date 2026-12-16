@@ -46,7 +46,9 @@ export class ComparisonAnalysisClient {
     }
     const id = ++this._next;
     return new Promise((resolve) => {
-      const host = job.options.fftBackend === "essentia";
+      const wantsHost =
+        job.options.fftBackend === "essentia" || job.kind === "stft";
+      const host = Boolean(wantsHost && this._postHost);
       this._pending.set(id, { resolve, trackId: job.trackId, host });
       const transfer = [job.audio.left.buffer];
       if (job.audio.right) {
@@ -54,16 +56,25 @@ export class ComparisonAnalysisClient {
       }
       try {
         if (host) {
-          if (!this._postHost) {
-            throw new Error("Essentia analysis requires the extension host");
-          }
-          this._postHost({
+          this._postHost!({
             type: "compare.analysis",
-            job: { ...job, id },
+            job: {
+              ...job,
+              id,
+              options: { ...job.options, fftBackend: "essentia" },
+            },
             revision: job.audioRevision,
           });
         } else {
-          this._worker.postMessage({ ...job, id }, transfer);
+          const workerJob =
+            job.options.fftBackend === "essentia"
+              ? {
+                  ...job,
+                  id,
+                  options: { ...job.options, fftBackend: "ooura" as const },
+                }
+              : { ...job, id };
+          this._worker.postMessage(workerJob, transfer);
         }
       } catch (error) {
         this._pending.delete(id);

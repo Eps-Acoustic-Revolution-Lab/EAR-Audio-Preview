@@ -296,6 +296,7 @@ test("ANALYZE_STFT serves precomputed multi-channel STFT without PCM boomerang a
   await h.open();
   const inlineCfg = parseInlineConfig(h.webview.html);
   expect(inlineCfg["precomputedStftAvailable"]).toBe(true);
+  expect(inlineCfg["rustEngineAvailable"]).toBe(true);
 
   await Promise.all([
     h.receive({
@@ -400,4 +401,15 @@ test("ANALYZE_STFT serves precomputed multi-channel STFT without PCM boomerang a
   expect((zoomMsg?.data?.["wire"] as { dbValues: ArrayBuffer }).dbValues).toBe(
     missBuf,
   );
+});
+
+test("starts parallel Rust file STFT precompute even when stale globalState carries fftBackend 0", async () => {
+  jest.mocked(isRustStftAvailable).mockReturnValue(true);
+  jest.mocked(precomputeFileStftInHost).mockResolvedValueOnce(null);
+  const h = createHarness(undefined, { analyzeDefault: { fftBackend: 0 } });
+  await h.open();
+  expect(precomputeFileStftInHost).toHaveBeenCalledTimes(1);
+  const inlineCfg = parseInlineConfig(h.webview.html);
+  expect(inlineCfg["precomputedStftAvailable"]).toBe(true);
+  expect(inlineCfg["rustEngineAvailable"]).toBe(true);
 });

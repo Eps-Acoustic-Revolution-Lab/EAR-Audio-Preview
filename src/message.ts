@@ -2,6 +2,7 @@ import { Config } from "./config";
 import type { HeadphoneEqPersistedState } from "./shared/headphoneEq";
 import type { SequenceFeatureProfileWire } from "./shared/sequenceFeatureCompute";
 import type { StftSpectrogramWire } from "./shared/stftEssentiaCompute";
+import type { LoudnessProfileWire } from "./shared/loudnessWire";
 
 // Type of messages from Extension to Webview
 export class ExtMessageType {
@@ -9,6 +10,7 @@ export class ExtMessageType {
   public static readonly DATA = "DATA";
   public static readonly RELOAD = "RELOAD";
   public static readonly SEQUENCE_FEATURES = "SEQUENCE_FEATURES";
+  public static readonly LOUDNESS_RESULT = "LOUDNESS_RESULT";
   public static readonly STFT_RESULT = "STFT_RESULT";
   public static readonly AUTOEQ_RESULT = "AUTOEQ_RESULT";
   public static readonly EQ_PRESET_OP_RESULT = "EQ_PRESET_OP_RESULT";
@@ -30,6 +32,12 @@ export class ExtMessageType {
     msg: ExtMessage,
   ): msg is ExtSequenceFeaturesMessage {
     return msg.type === ExtMessageType.SEQUENCE_FEATURES;
+  }
+
+  public static isLoudnessResult(
+    msg: ExtMessage,
+  ): msg is ExtLoudnessResultMessage {
+    return msg.type === ExtMessageType.LOUDNESS_RESULT;
   }
 
   public static isStftResult(msg: ExtMessage): msg is ExtStftResultMessage {
@@ -58,6 +66,7 @@ export type ExtMessage =
   | ExtDataMessage
   | ExtReloadMessage
   | ExtSequenceFeaturesMessage
+  | ExtLoudnessResultMessage
   | ExtStftResultMessage
   | ExtAutoEqResultMessage
   | ExtEqPresetOpResultMessage
@@ -98,6 +107,17 @@ export interface ExtSequenceFeaturesMessageData {
 export class ExtSequenceFeaturesMessage {
   type = ExtMessageType.SEQUENCE_FEATURES;
   data: ExtSequenceFeaturesMessageData;
+}
+
+export interface ExtLoudnessResultMessageData {
+  requestId: string;
+  profile?: LoudnessProfileWire;
+  error?: string;
+}
+
+export class ExtLoudnessResultMessage {
+  type = ExtMessageType.LOUDNESS_RESULT;
+  data: ExtLoudnessResultMessageData;
 }
 
 export interface ExtStftResultMessageData {
@@ -189,6 +209,7 @@ export class WebviewMessageType {
   public static readonly SAVE_ONBOARDING_SEEN = "SAVE_ONBOARDING_SEEN";
   public static readonly ANALYZE_SEQUENCE_FEATURES =
     "ANALYZE_SEQUENCE_FEATURES";
+  public static readonly ANALYZE_LOUDNESS = "ANALYZE_LOUDNESS";
   public static readonly CANCEL_ANALYSIS = "CANCEL_ANALYSIS";
   public static readonly ANALYZE_STFT = "ANALYZE_STFT";
   public static readonly SAVE_EQ_SETTINGS = "SAVE_EQ_SETTINGS";
@@ -228,6 +249,12 @@ export class WebviewMessageType {
     msg: WebviewMessage,
   ): msg is WebviewAnalyzeSequenceFeaturesMessage {
     return msg.type === WebviewMessageType.ANALYZE_SEQUENCE_FEATURES;
+  }
+
+  public static isAnalyzeLoudness(
+    msg: WebviewMessage,
+  ): msg is WebviewAnalyzeLoudnessMessage {
+    return msg.type === WebviewMessageType.ANALYZE_LOUDNESS;
   }
 
   public static isCancelAnalysis(
@@ -276,6 +303,7 @@ export type WebviewMessage =
   | WebviewSaveOnboardingSeenMessage
   | WebviewCancelAnalysisMessage
   | WebviewAnalyzeSequenceFeaturesMessage
+  | WebviewAnalyzeLoudnessMessage
   | WebviewAnalyzeStftMessage
   | WebviewSaveEqSettingsMessage
   | WebviewWriteEqProfileMessage
@@ -341,6 +369,18 @@ export interface WebviewAnalyzeSequenceFeaturesMessageData {
 export class WebviewAnalyzeSequenceFeaturesMessage {
   type = WebviewMessageType.ANALYZE_SEQUENCE_FEATURES;
   data: WebviewAnalyzeSequenceFeaturesMessageData;
+}
+
+export interface WebviewAnalyzeLoudnessMessageData {
+  requestId: string;
+  channels: ArrayBufferLike[];
+  sampleRate: number;
+  hopSec: number;
+}
+
+export class WebviewAnalyzeLoudnessMessage {
+  type = WebviewMessageType.ANALYZE_LOUDNESS;
+  data: WebviewAnalyzeLoudnessMessageData;
 }
 
 export interface StftSettingsWireMessage {
