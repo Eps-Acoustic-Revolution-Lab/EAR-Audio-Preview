@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="EAR Audio Preview v0.8.0: physics-driven pixel-matrix showcase of GPU WebGL2 spectrogram, 8-track comparison with AutoEq, and live CQT spectrum with 180-degree polar stereo metering">
-  <title>EAR Audio Preview v0.8.0 — Physics-Driven Pixel-Matrix Showcase</title>
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="EAR Audio Preview v0.8.1: physics-driven pixel-matrix showcase of GPU WebGL2 spectrogram, 8-track comparison with AutoEq, and live CQT spectrum with 180-degree polar stereo metering">
+  <title>EAR Audio Preview v0.8.1 — Physics-Driven Pixel-Matrix Showcase</title>
   <defs>
     <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#090b0a"/>
@@ -398,7 +398,7 @@
     
   <text x="45" y="25" class="brand-title">EAR Audio Preview</text>
   <rect x="176" y="13" width="44" height="17" rx="2.5" fill="#0d1210" stroke="rgba(60, 168, 110,0.42)"/>
-  <text x="198" y="25" class="axis-micro" text-anchor="middle" fill="#88dfb0">v0.8.0</text>
+  <text x="198" y="25" class="axis-micro" text-anchor="middle" fill="#88dfb0">v0.8.1</text>
 
   <!-- Sliding Active Mode Rail -->
   <g transform="translate(338,10)">

@@ -29,7 +29,7 @@
   <p>
     <a href="#-quick-start">Quick Start</a> ·
     <a href="#-see-it-in-action">Workflows</a> ·
-    <a href="#whats-new">What's New (v0.8.0)</a> ·
+    <a href="#whats-new">What's New (v0.8.1)</a> ·
     <a href="#-macos-standalone-app">macOS App</a> ·
     <a href="#-why-ear">Why EAR?</a> ·
     <a href="#-under-the-hood">Architecture</a> ·
@@ -107,10 +107,12 @@ Inspect waveforms and anisotropic WebGL2 spectrograms, compare up to **eight tra
 <a id="whats-new"></a>
 
 <!-- release:en:start -->
-## What's new in v0.8.0
+## What's new in v0.8.1
 
-- **Rust-Powered Offline Analysis Engine & Instant File Opening (up to 113× faster & ultra-low memory).** Opening audio files, comparing multiple tracks, and computing STFT spectrograms, pitch ($F_0$), onset, and harmonic timelines are dramatically faster — measured up to **113×** faster for multi-track comparison STFT, **45×** faster for harmonic analysis, **40×** faster for 3-minute spectrograms, **~87 ms** typical file opening (~154 ms for 60-second stereo spectrograms, ~2.3 MiB renderer heap), and **~49×** lower peak working memory on 5-minute audio (staying flat at ~5.5 MB instead of 277 MB), with transparent fallback on VS Code for Web.
-- **New Standalone Native macOS App (`EAR Monitor.app`).** Monitor audio anywhere on macOS without opening VS Code — capture live system, DAW, or browser audio via CoreAudio & BlackHole, audition microphones, interfaces, or local audio files, or run calibrated test signals. Brings the full 60 Hz real-time metering suite (Spectrum, Sound Field, Phase Correlation, EBU R128 Loudness, Channel Stage, 5-band crossover), built-in AutoEq headphone calibration (`Cmd+Shift+E`), and native macOS Settings (`Cmd+,`) with ultra-low real-time CPU overhead (`< 0.5%` audio budget).
+- **Native Rust Engine Built Right Into Marketplace & Open VSX Installs.** EAR Audio Preview now ships platform-specific packages (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`, plus a `web` fallback) with the prebuilt native Rust engine bundled inside — install once and enjoy native-speed analysis immediately, with zero local compilation or setup.
+- **Full Rust-First Analysis Pipeline Across Single-File & Comparison Views.** STFT spectrograms (with parallel background precompute when opening files), offline EBU R128 loudness & True Peak, pitch ($F_0$), onset flux, and chroma/melody harmonic timelines now all run natively on the Rust engine by default across both single-file and multi-track comparison workflows.
+- **Streamlined Settings with Automatic Engine Selection.** Replaced the legacy `Ooura / Essentia` FFT backend toggle with automatic DSP engine selection and a clear read-only status indicator (`Rust Native` / `WASM / JS Fallback`), so you always get the fastest engine available on your platform without manual tuning.
+- **Loudness Analysis & Timeline Zoom Fixes.** Resolved an issue where single-file Loudness analysis could fail with `Could not analyze loudness.`, and restored the hover cursor guideline, live readout, and drag-to-zoom selection highlight on the Loudness & Feature timeline.
 <!-- release:en:end -->
 
 📜 [Explore Full Release History (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -234,6 +236,7 @@ In multi-file comparison, each track is analyzed natively at its decoded sample 
 * [x] **v0.7.0:** Offline analysis of the selected decode, plus reliable reloads, comparison loading and host-acknowledged WAV export.
 * [x] **v0.7.1:** Five curated dark studio themes, direct-manipulation polar stereo & 5-band bandpass monitor, full-canvas Curve Correction, unified dot-matrix comparison & export cockpits, adaptive ripple loading, and Hybrid frequency scale default.
 * [x] **v0.8.0:** Native Rust offline analysis engine (up to **113×** faster STFT & constant-memory streaming) and standalone native macOS real-time monitoring app (`EAR Monitor.app`).
+* [x] **v0.8.1:** Platform-specific Marketplace & Open VSX packages with prebuilt Rust engine out-of-the-box, full Rust-first STFT/loudness/F0/harmonic pipeline, streamlined automatic DSP engine indicator, and loudness/zoom fixes.
 
 📋 [Release History](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [Request a Feature](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 

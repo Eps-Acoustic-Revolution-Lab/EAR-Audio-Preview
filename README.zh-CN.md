@@ -28,7 +28,7 @@
   <p>
     <a href="#-快速开始">快速开始</a> ·
     <a href="#-核心工作流">核心工作流</a> ·
-    <a href="#whats-new">版本更新 (v0.8.0)</a> ·
+    <a href="#whats-new">版本更新 (v0.8.1)</a> ·
     <a href="#-macos-原生独立监听应用">macOS 应用</a> ·
     <a href="#-为什么选择-ear">核心优势</a> ·
     <a href="#-底层技术架构">底层架构</a> ·
@@ -106,10 +106,12 @@ codium --install-extension Eps-Acoustic-Revolution-Lab.ear-audio-preview
 <a id="whats-new"></a>
 
 <!-- release:zh:start -->
-## v0.8.0 更新
+## v0.8.1 更新
 
-- **原生 Rust 离线分析引擎与极速开文件体验（最高提速 113×，超低内存占用）。** 打开音频文件、并行对比多条音轨，以及计算 STFT 时频谱图、基频（$F_0$）、起音点与谐波时间线的响应速度大幅提升——实测多轨对比 STFT 提速高达 **113×**，谐波分析提速 **45×**，3 分钟时频谱图提速 **40×**；常规单文件打开仅约 **87 ms**（60 秒立体声频谱图约 **154 ms**，界面堆内存仅约 **2.3 MiB**），处理 5 分钟音频时工作内存稳定在约 **5.5 MB**（对比旧版 277 MB 降低约 **49×**），并在 VS Code 网页端自动兼容回退。
-- **全新独立原生 macOS 监听应用（`EAR Monitor.app`）。** 无需打开 VS Code，即可在 macOS 上随时监听音频——支持通过 CoreAudio 与 BlackHole 实时采集系统、DAW 或浏览器声音，也支持外接声卡、本地音频文件播放及校准测试信号。完整内置 60 Hz 实时仪表套件（频谱、立体声场、相位相关性、EBU R128 响度、通道监控与五段分频）、AutoEq 耳机频响校准（`Cmd+Shift+E`）以及原生设置面板（`Cmd+,`），全链路实时回调仅占不到 **0.5%** 的音频预算。
+- **原生 Rust 引擎开箱即用，通过平台专属包直接分发。** 现已通过 VS Code Marketplace 与 Open VSX 提供分平台安装包（`darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`、`win32-x64` 及 `web` 网页端兼容包），内置预编译原生 Rust 分析引擎——安装即可直接体验原生级分析性能，无需本地编译或额外配置。
+- **单文件与多轨对比全面启用 Rust 优先分析链路。** STFT 时频谱图（含打开文件时的并行后台预计算）、离线 EBU R128 响度与真峰值、基频（$F_0$）、起音点以及 Chroma/主旋律谐波时间线，现已在单文件与多轨对比视图中默认由原生 Rust 引擎统一驱动。
+- **更简洁的设置体验：自动引擎切换与状态指示。** 移除旧版 `Ooura / Essentia` FFT 后端手动切换开关，改为自动选择最优 DSP 引擎并展示简洁的只读状态标识（`Rust Native` / `WASM / JS Fallback`），无需手动配置即可在各平台自动获得最佳性能。
+- **修复响度分析报错与时间轴框选缩放显示。** 修复单文件模式下离线响度分析可能报错 `Could not analyze loudness.` 的问题，同时恢复响度与声学特征时间轴上的悬停参考线、实时读数以及拖拽缩放选区高亮显示。
 <!-- release:zh:end -->
 
 📜 [查看完整版本历史 (CHANGELOG)](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md)
@@ -234,6 +236,7 @@ open "apps/ear-macos-monitor/dist/EAR Monitor.app"
 - [x] **v0.7.0：** 离线分析使用选中解码结果，并改进重载、对比加载与宿主确认导出流程的可靠性。
 - [x] **v0.7.1：** 五套低饱和度工作室配色主题、直操式极坐标声场与五段分频监听、全画布 Curve Correction、统一的点阵对比与双栏导出控制台、自适应像素涟漪加载及默认 Hybrid 频标。
 - [x] **v0.8.0：** 原生 Rust 离线分析引擎（STFT 最高提速 **113×**，长音频恒定低内存）与独立原生 macOS 实时监听应用（`EAR Monitor.app`）。
+- [x] **v0.8.1：** 分平台 Marketplace / Open VSX 安装包开箱内置原生 Rust 引擎、单文件与多轨对比全面启用 Rust 优先分析链路、简化自动引擎状态指示并修复响度分析与时间轴缩放显示。
 
 📋 [版本历史](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/blob/main/CHANGELOG.md) · 💡 [提交功能建议](https://github.com/Eps-Acoustic-Revolution-Lab/EAR-Audio-Preview/issues)
 

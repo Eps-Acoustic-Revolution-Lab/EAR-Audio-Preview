@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.1] - 2026-12-16
+
+### Added
+
+- **Platform-specific Marketplace & Open VSX packages with bundled Rust engine:** Desktop installs now ship prebuilt native Rust `ear-engine` binaries directly inside target-platform VSIXs (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`), alongside a dedicated `web` fallback package — delivering native-speed offline DSP out of the box with zero local build steps.
+- **Rust-first offline EBU R128 loudness & True Peak analysis:** Offline loudness profiling (integrated/short-term/momentary LUFS, LRA, PLR, and True Peak) now runs natively on the Rust engine by default, seamlessly falling back to the browser WASM/JS path when running on VS Code for Web.
+- **Read-only DSP engine status indicator:** Settings in both single-file and multi-track comparison views now display the active offline analysis engine (`Rust Native` or `WASM / JS Fallback`) clearly at a glance.
+
+### Changed
+
+- **Full Rust-first offline analysis pipeline:** STFT spectrograms (including parallel background file precompute on open), offline loudness, pitch ($F_0$), onset flux, and chroma/melody harmonic analysis now default to the native Rust backend across both single-file and multi-track comparison workflows.
+- **Streamlined Settings:** Removed the legacy `Ooura / Essentia` FFT backend toggle in favor of automatic DSP engine selection.
+- **Marketplace discoverability:** Expanded extension keywords (`ear`, `spectrogram`, `waveform`, `lufs`, `ogg`, `opus`, `autoeq`, `eq`) for improved search visibility on VS Code Marketplace and Open VSX.
+
+### Fixed
+
+- **Single-file Loudness analysis reliability:** Fixed an issue where offline loudness computation on single-file views could fail with `Could not analyze loudness.` when reading decoded audio buffers.
+- **Loudness & Feature timeline cursor and zoom interaction:** Fixed missing hover cursor guideline, live cursor readout, and drag-to-zoom selection shading on the Loudness/Feature timeline canvas.
+
+### Engineering & Internal
+
+- **Platform VSIX packaging, audit, and multi-OS release pipeline:** Extended `scripts/extension-release.mjs` and `scripts/package-audit.mjs` to build, stage (with POSIX `0755` executable verification), and audit platform-specific VSIXs plus `web` and universal packages; added `scripts/publish-platforms.mjs` and updated `.github/workflows/release.yml` with a multi-OS build/package/publish matrix. Bumped `engines.vscode` to `^1.61.0` to meet VS Code's platform-specific extension requirement.
+- **Rust binary `LoudnessReady` wire protocol & host bridge:** Extended `ear-engine` `LoudnessReady` responses with binary momentary/short-term loudness curve payloads, wired through `src/shared/loudnessWire.ts`, `src/extensionHost/loudnessHost.ts`, and `src/webview/bridge/hostLoudnessClient.ts` with `stdio_roundtrip.rs` and Jest unit coverage.
+- **Safe `AudioBuffer` materialization:** Routed Web Audio fallback loudness analysis through `materializeAudioBuffer` so fast-decoded PCM buffers work cleanly with `OfflineAudioContext`.
+- **Isolated installed-VSIX Rust smoke test:** Added `bench/plugins/rustInstalledSmoke.mjs` to install a freshly built platform VSIX into an isolated VS Code profile and verify live native `ear-engine` execution end-to-end.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

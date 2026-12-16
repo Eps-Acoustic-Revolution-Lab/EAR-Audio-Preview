@@ -2,7 +2,7 @@
   "name": "ear-audio-preview",
   "displayName": "EAR Audio Preview",
   "description": "EAR Audio Preview — play, preview & analyze audio files in VS Code. (wav,mp3,ogg,aac,flac,opus,m4a,sph)",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "engines": {
     "vscode": "^1.61.0"
   },
@@ -13,12 +13,20 @@
   "keywords": [
     "audio",
     "sound",
+    "ear",
+    "spectrogram",
+    "waveform",
+    "lufs",
     "wav",
     "mp3",
+    "ogg",
+    "opus",
     "aac",
     "flac",
     "m4a",
-    "sph"
+    "sph",
+    "autoeq",
+    "eq"
   ],
   "icon": "ear_audio.png",
   "repository": {
